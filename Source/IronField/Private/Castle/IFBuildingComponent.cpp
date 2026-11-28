@@ -28,8 +28,7 @@ namespace
 	{
 		return Rule == EIFPlacementRule::WallWalkwayOnly
 			|| Rule == EIFPlacementRule::CornerWalkwayOnly
-			|| Rule == EIFPlacementRule::GateOpeningOnly
-			|| Rule == EIFPlacementRule::StairMountOrFree;
+			|| Rule == EIFPlacementRule::GateOpeningOnly;
 	}
 }
 
@@ -408,7 +407,6 @@ bool UIFBuildingComponent::BeginBuildPlacementInternal(UIFStructureDataAsset* St
 	bLastCursorTraceHit = false;
 	bIsCurrentlySnapped = false;
 	ConnectorFlipIndex = 0;
-	StairMountMode = 0;
 	LastSnapSideSign = 0;
 	LastKnownStructureCount = INDEX_NONE;
 	LastValidationRealTime = 0.0;
@@ -468,7 +466,6 @@ void UIFBuildingComponent::CancelBuildPlacement()
 	bLastCursorTraceHit = false;
 	bIsCurrentlySnapped = false;
 	ConnectorFlipIndex = 0;
-	StairMountMode = 0;
 	LastSnapSideSign = 0;
 	LastKnownStructureCount = INDEX_NONE;
 	LastValidationRealTime = 0.0;
@@ -508,21 +505,25 @@ void UIFBuildingComponent::RotateBuildPreview(bool bReverse)
 
 	if (bIsCurrentlySnapped)
 	{
-		if (Data->PlacementRule == EIFPlacementRule::WallWalkwayOnly || Data->PlacementRule == EIFPlacementRule::CornerWalkwayOnly)
+		switch (Data->SnappedRotationMode)
 		{
-			// Cursor side selects the walkway face, so rotate input is ignored while mounted.
-			return;
-		}
-		if (Data->PlacementRule == EIFPlacementRule::StairMountOrFree)
-		{
-			StairMountMode = (StairMountMode + (bReverse ? 2 : 1)) % 3;
+		case EIFSnappedRotationMode::PerpendicularWallEnd:
+		case EIFSnappedRotationMode::StairParallel3Way:
+			ConnectorFlipIndex = (ConnectorFlipIndex + (bReverse ? 2 : 1)) % 3;
 			UpdatePlacementPreview(/*bForceFullRefresh=*/true);
 			return;
-		}
-		if (Data->Connectors.Num() >= 2)
-		{
-			ConnectorFlipIndex = (ConnectorFlipIndex + (bReverse ? Data->Connectors.Num() - 1 : 1)) % Data->Connectors.Num();
-			UpdatePlacementPreview(/*bForceFullRefresh=*/true);
+
+		case EIFSnappedRotationMode::ConnectorFlip:
+			if (Data->Connectors.Num() >= 2)
+			{
+				ConnectorFlipIndex = (ConnectorFlipIndex + (bReverse ? Data->Connectors.Num() - 1 : 1)) % Data->Connectors.Num();
+				UpdatePlacementPreview(/*bForceFullRefresh=*/true);
+			}
+			return;
+
+		case EIFSnappedRotationMode::None:
+		default:
+			// Walkways, corner walkways, gates, and gate doors ignore rotate input while snapped.
 			return;
 		}
 	}
@@ -575,7 +576,6 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		&& bHasPreviewCache
 		&& LastPreviewFreeYawIndex == FreeYawIndex
 		&& LastPreviewConnectorFlipIndex == ConnectorFlipIndex
-		&& LastPreviewStairMountMode == StairMountMode
 		&& LastPreviewBuildData.Get() == Data
 		&& LastPreviewRelocatingStructure.Get() == RelocatingStructure.Get()
 		&& FVector2D::DistSquared(CurrentMousePos, LastPreviewMousePos) <= FMath::Square(0.5f)
@@ -608,7 +608,6 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		LastPreviewRayDir = RayDir;
 		LastPreviewFreeYawIndex = FreeYawIndex;
 		LastPreviewConnectorFlipIndex = ConnectorFlipIndex;
-		LastPreviewStairMountMode = StairMountMode;
 		LastPreviewBuildData = const_cast<UIFStructureDataAsset*>(Data);
 		LastPreviewRelocatingStructure = RelocatingStructure;
 		bHasPreviewCache = true;
@@ -673,7 +672,6 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		SnapQuery.CursorGroundLocation = bHitGround ? GroundHit.ImpactPoint : HoveredImpactPoint;
 		SnapQuery.FreeYawIndex = FreeYawIndex;
 		SnapQuery.ConnectorFlipIndex = ConnectorFlipIndex;
-		SnapQuery.StairMountMode = StairMountMode;
 		SnapQuery.SnapRadiusCm = SnapRadiusCm;
 		SnapQuery.MountSnapRadiusCm = MountSnapRadiusCm;
 		SnapQuery.PreviousSnapHost = LastSnapHostStructure.Get();
@@ -691,7 +689,12 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 
 	const EIFPlacementSnapState PrevSnapState = CurrentSnapState;
 	const bool PrevValidState = bIsCurrentPlacementValid;
+	const bool bWasSnapped = bIsCurrentlySnapped;
 	bIsCurrentlySnapped = CachedSnapResult.bSnapped;
+	if (bWasSnapped && !bIsCurrentlySnapped)
+	{
+		ConnectorFlipIndex = 0;
+	}
 	CurrentSnapState = CachedSnapResult.bSnapped ? CachedSnapResult.SnapState : EIFPlacementSnapState::Free;
 	CurrentPreviewLocation = CachedSnapResult.Location;
 	CurrentPreviewYaw = CachedSnapResult.YawDegrees;
@@ -739,58 +742,6 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 	}
 }
 
-FText UIFBuildingComponent::GetPlacementStatusText() const
-{
-	if (bIsCurrentPlacementValid)
-	{
-		switch (CurrentSnapState)
-		{
-		case EIFPlacementSnapState::SnappedToCorner:
-			return NSLOCTEXT("IronFieldTactical", "BuildSnapCorner", "SNAPPED TO CORNER");
-		case EIFPlacementSnapState::SnappedToWall:
-			return NSLOCTEXT("IronFieldTactical", "BuildSnapWall", "SNAPPED TO WALL");
-		case EIFPlacementSnapState::SnappedToWalkway:
-			return NSLOCTEXT("IronFieldTactical", "BuildSnapWalkway", "SNAPPED TO WALKWAY");
-		case EIFPlacementSnapState::SnappedToGate:
-			return NSLOCTEXT("IronFieldTactical", "BuildSnapGate", "SNAPPED TO GATE ARCHWAY");
-		case EIFPlacementSnapState::Free:
-		default:
-			return NSLOCTEXT("IronFieldTactical", "BuildReady", "READY TO PLACE");
-		}
-	}
-
-	switch (LastInvalidReason)
-	{
-	case EIFPlacementInvalidReason::RequiresWallAttachment:
-		return NSLOCTEXT("IronFieldTactical", "BuildReqWall", "ATTACH TO AN EXISTING WALL");
-	case EIFPlacementInvalidReason::RequiresCornerAttachment:
-		return NSLOCTEXT("IronFieldTactical", "BuildReqCorner", "ATTACH TO A WALL CORNER");
-	case EIFPlacementInvalidReason::RequiresGateArchway:
-		return NSLOCTEXT("IronFieldTactical", "BuildReqGate", "ATTACH INSIDE A GATE ARCHWAY");
-	case EIFPlacementInvalidReason::GateAlreadyHasDoor:
-		return NSLOCTEXT("IronFieldTactical", "BuildGateHasDoor", "GATE ALREADY HAS A DOOR");
-	case EIFPlacementInvalidReason::HostHasMountedChildren:
-		return NSLOCTEXT("IronFieldTactical", "BuildHostHasChildren", "REMOVE MOUNTED PIECES FIRST");
-	case EIFPlacementInvalidReason::OutsideOwnedTerritory:
-		return NSLOCTEXT("IronFieldTactical", "BuildOutsideTerr", "OUTSIDE TERRITORY");
-	case EIFPlacementInvalidReason::HeroNotInTerritory:
-		return NSLOCTEXT("IronFieldTactical", "BuildHeroOut", "MOVE COMMANDER INTO TERRITORY");
-	case EIFPlacementInvalidReason::KeepAlreadyExists:
-		return NSLOCTEXT("IronFieldTactical", "BuildKeepExists", "TERRITORY ALREADY HAS A KEEP");
-	case EIFPlacementInvalidReason::TooCloseToFlag:
-		return NSLOCTEXT("IronFieldTactical", "BuildFlag", "TOO CLOSE TO FLAG");
-	case EIFPlacementInvalidReason::SlopeTooSteep:
-		return NSLOCTEXT("IronFieldTactical", "BuildSlopeSteep", "TERRAIN TOO STEEP");
-	case EIFPlacementInvalidReason::BlockedByObstacle:
-		return NSLOCTEXT("IronFieldTactical", "BuildBlockedStruct", "BLOCKED BY STRUCTURE");
-	case EIFPlacementInvalidReason::BlockedByUnit:
-		return NSLOCTEXT("IronFieldTactical", "BuildBlockedUnit", "UNIT IN THE WAY");
-	case EIFPlacementInvalidReason::InvalidLocation:
-	default:
-		return NSLOCTEXT("IronFieldTactical", "BuildInvalidLoc", "INVALID LOCATION");
-	}
-}
-
 bool UIFBuildingComponent::TryConfirmPlacement()
 {
 	UpdatePlacementPreview(/*bForceFullRefresh=*/true);
@@ -821,8 +772,7 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 
 	const bool bIsMountedSnap = (Data->PlacementRule == EIFPlacementRule::WallWalkwayOnly)
 		|| (Data->PlacementRule == EIFPlacementRule::CornerWalkwayOnly)
-		|| (Data->PlacementRule == EIFPlacementRule::GateOpeningOnly)
-		|| (Data->PlacementRule == EIFPlacementRule::StairMountOrFree && bIsCurrentlySnapped);
+		|| (Data->PlacementRule == EIFPlacementRule::GateOpeningOnly);
 
 	if (bIsRelocatingMode)
 	{
@@ -876,6 +826,7 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 
 	if (Data->bContinuousPlacement)
 	{
+		ConnectorFlipIndex = 0;
 		UpdatePlacementPreview(/*bForceFullRefresh=*/true);
 	}
 	else

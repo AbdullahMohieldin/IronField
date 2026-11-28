@@ -16,7 +16,13 @@ enum class EIFStructureType : uint8
 	Farm,
 	GoldMine,
 	GuardTower,
-	WallSegment
+	WallSegment,
+	WallCorner,
+	Gate,
+	GateDoor,
+	WoodWalkway,
+	CornerWalkway,
+	WallStairs
 };
 
 UENUM(BlueprintType)

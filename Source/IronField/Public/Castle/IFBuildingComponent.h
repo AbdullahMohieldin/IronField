@@ -73,7 +73,13 @@ public:
 	bool IsCurrentPlacementValid() const { return bIsCurrentPlacementValid; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Build")
-	FText GetPlacementStatusText() const;
+	bool IsCurrentPlacementSnapped() const { return IsInBuildPlacementMode() && bIsCurrentlySnapped; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Build")
+	EIFPlacementSnapState GetCurrentSnapState() const { return CurrentSnapState; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Build")
+	EIFPlacementInvalidReason GetLastInvalidReason() const { return LastInvalidReason; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Build")
 	UIFStructureDataAsset* GetActiveBuildData() const { return ActiveBuildData.Get(); }
@@ -195,7 +201,6 @@ private:
 	FVector LastPreviewRayDir = FVector::ForwardVector;
 	int32 LastPreviewFreeYawIndex = INDEX_NONE;
 	int32 LastPreviewConnectorFlipIndex = INDEX_NONE;
-	int32 LastPreviewStairMountMode = INDEX_NONE;
 	int32 LastKnownStructureCount = INDEX_NONE;
 	double LastValidationRealTime = 0.0;
 	TWeakObjectPtr<UIFStructureDataAsset> LastPreviewBuildData;
@@ -203,7 +208,6 @@ private:
 
 	int32 FreeYawIndex = 0;
 	int32 ConnectorFlipIndex = 0;
-	int32 StairMountMode = 0;
 	int8 LastSnapSideSign = 0;
 
 	bool bBuildableStructuresInitialized = false;

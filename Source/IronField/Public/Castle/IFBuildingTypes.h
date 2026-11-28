@@ -12,8 +12,16 @@ enum class EIFPlacementRule : uint8
 	FreeOrEndSnap,
 	WallWalkwayOnly,
 	CornerWalkwayOnly,
-	StairMountOrFree,
 	GateOpeningOnly
+};
+
+UENUM(BlueprintType)
+enum class EIFSnappedRotationMode : uint8
+{
+	None,
+	PerpendicularWallEnd,
+	StairParallel3Way,
+	ConnectorFlip
 };
 
 UENUM(BlueprintType)

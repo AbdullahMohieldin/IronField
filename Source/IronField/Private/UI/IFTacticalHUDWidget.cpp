@@ -351,34 +351,58 @@ void UIFTacticalHUDWidget::UpdateControlsHintText(int32 SelectedUnitCount, bool 
 					"[LMB] Place inside Gate Archway  ·  [RMB / Esc] Cancel"));
 				break;
 			case EIFPlacementRule::WallWalkwayOnly:
-				ControlsHintText->SetText(NSLOCTEXT(
-					"IronFieldTactical",
-					"HintBuildWalkway",
-					"[LMB] Place on Wall  ·  Move Cursor for Side  ·  [RMB / Esc] Cancel"));
-				break;
-			case EIFPlacementRule::StairMountOrFree:
-				ControlsHintText->SetText(NSLOCTEXT(
-					"IronFieldTactical",
-					"HintBuildStairs",
-					"[LMB] Place  ·  [R] Cycle Orientation  ·  [RMB / Esc] Cancel"));
-				break;
-			case EIFPlacementRule::FreeOrEndSnap:
-			default:
-				if (!ActiveDA->Connectors.IsEmpty())
+				if (ActiveDA->SnappedRotationMode == EIFSnappedRotationMode::StairParallel3Way)
 				{
 					ControlsHintText->SetText(NSLOCTEXT(
 						"IronFieldTactical",
-						"HintBuildModular",
-						"[LMB] Place  ·  [R] Rotate / Flip  ·  [RMB / Esc] Cancel"));
+						"HintBuildWallStairs",
+						"[LMB] Place on Wall / Walkway  ·  [R] Rotate  ·  [RMB / Esc] Cancel"));
 				}
 				else
 				{
 					ControlsHintText->SetText(NSLOCTEXT(
 						"IronFieldTactical",
-						"HintBuildStandalone",
-						"[LMB] Place  ·  [R] Rotate 90°  ·  [RMB / Esc] Cancel"));
+						"HintBuildWalkway",
+						"[LMB] Place on Wall  ·  Move Cursor for Side  ·  [RMB / Esc] Cancel"));
 				}
 				break;
+			case EIFPlacementRule::FreeOrEndSnap:
+			default:
+			{
+				const bool bIsSnapped = IsValid(Building) && Building->IsCurrentPlacementSnapped();
+				if (!bIsSnapped)
+				{
+					ControlsHintText->SetText(NSLOCTEXT(
+						"IronFieldTactical",
+						"HintBuildStandalone",
+						"[LMB] Place  ·  [R] Rotate 90°  ·  [RMB / Esc] Cancel"));
+					break;
+				}
+
+				switch (ActiveDA->SnappedRotationMode)
+				{
+				case EIFSnappedRotationMode::PerpendicularWallEnd:
+					ControlsHintText->SetText(NSLOCTEXT(
+						"IronFieldTactical",
+						"HintBuildWallSegmentSnapped",
+						"[LMB] Place  ·  [R] Rotate  ·  [RMB / Esc] Cancel"));
+					break;
+				case EIFSnappedRotationMode::ConnectorFlip:
+					ControlsHintText->SetText(NSLOCTEXT(
+						"IronFieldTactical",
+						"HintBuildModular",
+						"[LMB] Place  ·  [R] Rotate / Flip  ·  [RMB / Esc] Cancel"));
+					break;
+				case EIFSnappedRotationMode::None:
+				default:
+					ControlsHintText->SetText(NSLOCTEXT(
+						"IronFieldTactical",
+						"HintBuildGateSnapped",
+						"[LMB] Place  ·  [RMB / Esc] Cancel"));
+					break;
+				}
+				break;
+			}
 			}
 		}
 		else
@@ -883,12 +907,18 @@ void UIFTacticalHUDWidget::RefreshTacticalAndPromptVisibility(bool bTacticalActi
 
 void UIFTacticalHUDWidget::HandleBuildPlacementValidityChanged(bool bIsValid, EIFPlacementInvalidReason InvalidReason)
 {
+	const UIFBuildingComponent* const Building = BoundBuildingComponent.Get();
+	if (IsValid(Building) && Building->IsInBuildPlacementMode())
+	{
+		const UIFTacticalCommandComponent* const Tactical = BoundTacticalComponent.Get();
+		UpdateControlsHintText(IsValid(Tactical) ? Tactical->GetSelectedSoldierCount() : 0, true);
+	}
+
 	if (!IsValid(BuildPlacementStatusBorder))
 	{
 		return;
 	}
 
-	const UIFBuildingComponent* const Building = BoundBuildingComponent.Get();
 	if (!IsValid(Building) || !Building->IsInBuildPlacementMode())
 	{
 		EndStatusFlash();
@@ -898,7 +928,64 @@ void UIFTacticalHUDWidget::HandleBuildPlacementValidityChanged(bool bIsValid, EI
 
 	if (IsValid(BuildPlacementStatusText))
 	{
-		BuildPlacementStatusText->SetText(Building->GetPlacementStatusText());
+		auto ResolvePlacementStatusText = [](const UIFBuildingComponent* InBuilding) -> FText
+		{
+			if (!IsValid(InBuilding))
+			{
+				return FText::GetEmpty();
+			}
+
+			if (InBuilding->IsCurrentPlacementValid())
+			{
+				switch (InBuilding->GetCurrentSnapState())
+				{
+				case EIFPlacementSnapState::SnappedToCorner:
+					return NSLOCTEXT("IronFieldTactical", "BuildSnapCorner", "SNAPPED TO CORNER");
+				case EIFPlacementSnapState::SnappedToWall:
+					return NSLOCTEXT("IronFieldTactical", "BuildSnapWall", "SNAPPED TO WALL");
+				case EIFPlacementSnapState::SnappedToWalkway:
+					return NSLOCTEXT("IronFieldTactical", "BuildSnapWalkway", "SNAPPED TO WALKWAY");
+				case EIFPlacementSnapState::SnappedToGate:
+					return NSLOCTEXT("IronFieldTactical", "BuildSnapGate", "SNAPPED TO GATE ARCHWAY");
+				case EIFPlacementSnapState::Free:
+				default:
+					return NSLOCTEXT("IronFieldTactical", "BuildReady", "READY TO PLACE");
+				}
+			}
+
+			switch (InBuilding->GetLastInvalidReason())
+			{
+			case EIFPlacementInvalidReason::RequiresWallAttachment:
+				return NSLOCTEXT("IronFieldTactical", "BuildReqWall", "ATTACH TO AN EXISTING WALL");
+			case EIFPlacementInvalidReason::RequiresCornerAttachment:
+				return NSLOCTEXT("IronFieldTactical", "BuildReqCorner", "ATTACH TO A WALL CORNER");
+			case EIFPlacementInvalidReason::RequiresGateArchway:
+				return NSLOCTEXT("IronFieldTactical", "BuildReqGate", "ATTACH INSIDE A GATE ARCHWAY");
+			case EIFPlacementInvalidReason::GateAlreadyHasDoor:
+				return NSLOCTEXT("IronFieldTactical", "BuildGateHasDoor", "GATE ALREADY HAS A DOOR");
+			case EIFPlacementInvalidReason::HostHasMountedChildren:
+				return NSLOCTEXT("IronFieldTactical", "BuildHostHasChildren", "REMOVE MOUNTED PIECES FIRST");
+			case EIFPlacementInvalidReason::OutsideOwnedTerritory:
+				return NSLOCTEXT("IronFieldTactical", "BuildOutsideTerr", "OUTSIDE TERRITORY");
+			case EIFPlacementInvalidReason::HeroNotInTerritory:
+				return NSLOCTEXT("IronFieldTactical", "BuildHeroOut", "MOVE COMMANDER INTO TERRITORY");
+			case EIFPlacementInvalidReason::KeepAlreadyExists:
+				return NSLOCTEXT("IronFieldTactical", "BuildKeepExists", "TERRITORY ALREADY HAS A KEEP");
+			case EIFPlacementInvalidReason::TooCloseToFlag:
+				return NSLOCTEXT("IronFieldTactical", "BuildFlag", "TOO CLOSE TO FLAG");
+			case EIFPlacementInvalidReason::SlopeTooSteep:
+				return NSLOCTEXT("IronFieldTactical", "BuildSlopeSteep", "TERRAIN TOO STEEP");
+			case EIFPlacementInvalidReason::BlockedByObstacle:
+				return NSLOCTEXT("IronFieldTactical", "BuildBlockedStruct", "BLOCKED BY STRUCTURE");
+			case EIFPlacementInvalidReason::BlockedByUnit:
+				return NSLOCTEXT("IronFieldTactical", "BuildBlockedUnit", "UNIT IN THE WAY");
+			case EIFPlacementInvalidReason::InvalidLocation:
+			default:
+				return NSLOCTEXT("IronFieldTactical", "BuildInvalidLoc", "INVALID LOCATION");
+			}
+		};
+
+		BuildPlacementStatusText->SetText(ResolvePlacementStatusText(Building));
 		BuildPlacementStatusText->SetColorAndOpacity(FSlateColor(
 			bIsValid ? FLinearColor(0.68f, 1.0f, 0.74f, 1.0f) : FLinearColor(1.0f, 0.84f, 0.78f, 1.0f)));
 	}

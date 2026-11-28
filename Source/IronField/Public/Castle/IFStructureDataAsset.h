@@ -52,15 +52,21 @@ public:
 	EIFPlacementRule PlacementRule = EIFPlacementRule::FreeOrEndSnap;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
+	EIFSnappedRotationMode SnappedRotationMode = EIFSnappedRotationMode::None;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
+	bool bIsStairMount = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
+	bool bCanHostWallEndpointJunction = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
 	bool bSupportsGateDoor = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "1.0"))
 	float AttachmentDepthHalfExtent = 62.5f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "10.0", EditCondition = "PlacementRule == EIFPlacementRule::StairMountOrFree"))
-	float StairHalfLength = 172.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0", EditCondition = "PlacementRule == EIFPlacementRule::StairMountOrFree"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0"))
 	float StairParallelLandingShift = 52.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Footprint")
