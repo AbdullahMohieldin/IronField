@@ -16,6 +16,7 @@ public:
 	AIFGameMode();
 
 	void EndMatch(EIFGameResult Result);
+	void EvaluateTerritoryMatchOutcome();
 	void RequestHeroRespawn(AIFPlayerCharacter* DeadHero);
 
 	UFUNCTION(Exec)

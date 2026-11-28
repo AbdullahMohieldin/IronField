@@ -144,6 +144,9 @@ private:
 	void HandleSelectedStructureDestroyed(AIFStructure* DestroyedStructure, AActor* KillerActor);
 
 	UFUNCTION()
+	void HandleSelectedTerritoryOwnershipChanged(AIFTerritory* Territory, uint8 PreviousTeamId, uint8 NewTeamId);
+
+	UFUNCTION()
 	void HandleRelocatingStructureDestroyed(AIFStructure* DestroyedStructure, AActor* KillerActor);
 
 	void RequestBuildAssets();
@@ -183,6 +186,7 @@ private:
 	TWeakObjectPtr<UIFStructureDataAsset> ActiveBuildData;
 	TWeakObjectPtr<AIFStructure> SelectedStructure;
 	TWeakObjectPtr<AIFStructure> RelocatingStructure;
+	TWeakObjectPtr<AIFTerritory> SelectedStructureTerritory;
 	TWeakObjectPtr<AIFStructure> LastSnapHostStructure;
 	TWeakObjectPtr<AIFTerritory> LastValidBuildTerritory;
 	TWeakObjectPtr<AActor> LastGroundActor;

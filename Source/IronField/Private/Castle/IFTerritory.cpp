@@ -14,6 +14,7 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "NavigationSystem.h"
 #include "TimerManager.h"
 
 namespace
@@ -76,7 +77,6 @@ AIFTerritory::AIFTerritory()
 
 	FlagBannerMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlagBanner"));
 	FlagBannerMesh->SetupAttachment(FlagPoleMesh);
-	FlagBannerMesh->ComponentTags.Add(AIFStructure::TeamColoredComponentTag);
 	ConfigureCosmeticMesh(FlagBannerMesh);
 
 	FlagZoneRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlagZoneRing"));
@@ -142,6 +142,12 @@ void AIFTerritory::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		TerritoryAssetsLoadHandle.Reset();
 	}
 
+	if (IsValid(FlagCaptureZone))
+	{
+		FlagCaptureZone->OnComponentBeginOverlap.RemoveDynamic(this, &AIFTerritory::HandleFlagZoneBeginOverlap);
+		FlagCaptureZone->OnComponentEndOverlap.RemoveDynamic(this, &AIFTerritory::HandleFlagZoneEndOverlap);
+	}
+
 	for (const TWeakObjectPtr<AIFStructure>& StructPtr : OwnedStructures)
 	{
 		if (AIFStructure* const Structure = StructPtr.Get())
@@ -205,8 +211,64 @@ FVector AIFTerritory::GetFlagWorldLocation() const
 
 FTransform AIFTerritory::GetHeroRespawnTransform() const
 {
-	const FVector WorldLoc = GetActorTransform().TransformPosition(HeroRespawnLocalOffset);
-	return FTransform(GetActorRotation(), WorldLoc);
+	auto IsClearOfOwnedStructures = [this](const FVector& Point) -> bool
+	{
+		for (const TWeakObjectPtr<AIFStructure>& Ptr : OwnedStructures)
+		{
+			if (const AIFStructure* const Struct = Ptr.Get(); IsValid(Struct) && Struct->IsStructureAlive())
+			{
+				if (Struct->GetHorizontalSurfaceDistance(Point) <= 60.f)
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+
+	const FTransform ActorXf = GetActorTransform();
+	FVector SelectedPoint = ActorXf.TransformPosition(HeroRespawnLocalOffset);
+
+	if (!IsClearOfOwnedStructures(SelectedPoint))
+	{
+		const FVector FlagCenter = GetFlagWorldLocation();
+		const float Radii[] = { 350.f, 520.f };
+		bool bFoundClear = false;
+		for (float Radius : Radii)
+		{
+			for (int32 i = 0; i < 8; ++i)
+			{
+				const float AngleRad = FMath::DegreesToRadians(i * 45.f);
+				const FVector Candidate(
+					FlagCenter.X + FMath::Cos(AngleRad) * Radius,
+					FlagCenter.Y + FMath::Sin(AngleRad) * Radius,
+					SelectedPoint.Z);
+				if (ContainsPoint2D(Candidate) && IsClearOfOwnedStructures(Candidate))
+				{
+					SelectedPoint = Candidate;
+					bFoundClear = true;
+					break;
+				}
+			}
+			if (bFoundClear)
+			{
+				break;
+			}
+		}
+	}
+
+	if (const UNavigationSystemV1* const NavSys = UNavigationSystemV1::GetCurrent(GetWorld()))
+	{
+		FNavLocation Projected;
+		if (NavSys->ProjectPointToNavigation(SelectedPoint, Projected, FVector(150.f, 150.f, 200.f)))
+		{
+			SelectedPoint.X = Projected.Location.X;
+			SelectedPoint.Y = Projected.Location.Y;
+			SelectedPoint.Z = FMath::Max(SelectedPoint.Z, Projected.Location.Z + 95.f);
+		}
+	}
+
+	return FTransform(GetActorRotation(), SelectedPoint);
 }
 
 bool AIFTerritory::HasActiveKeep() const
@@ -281,7 +343,13 @@ void AIFTerritory::SetTerritoryOwner(FGenericTeamId NewTeamID, bool bPreserveStr
 
 	if (bPreserveStructures)
 	{
-		for (const TWeakObjectPtr<AIFStructure>& StructPtr : OwnedStructures)
+		if (IsValid(FlagCaptureZone))
+	{
+		FlagCaptureZone->OnComponentBeginOverlap.RemoveDynamic(this, &AIFTerritory::HandleFlagZoneBeginOverlap);
+		FlagCaptureZone->OnComponentEndOverlap.RemoveDynamic(this, &AIFTerritory::HandleFlagZoneEndOverlap);
+	}
+
+	for (const TWeakObjectPtr<AIFStructure>& StructPtr : OwnedStructures)
 		{
 			if (AIFStructure* const Structure = StructPtr.Get(); IsValid(Structure) && Structure->IsStructureAlive())
 			{
@@ -354,7 +422,8 @@ void AIFTerritory::HandleRegisteredStructureDestroyed(AIFStructure* DestroyedStr
 		return;
 	}
 
-	// Method B — Violent Keep Destruction: collapse all remaining structures in this territory.
+	// Method B — Violent Keep Destruction: snapshot OwnedStructures and guard re-entrancy because
+	// CollapseStructure() fires EndPlay -> UnregisterStructure() while iterating.
 	bIsCollapsingTerritory = true;
 
 	const TArray<TWeakObjectPtr<AIFStructure>> Snapshot = OwnedStructures;
@@ -381,6 +450,7 @@ void AIFTerritory::HandleRegisteredStructureDestroyed(AIFStructure* DestroyedStr
 	CaptureProgress = 0.f;
 	CapturingTeamID = FGenericTeamId(IFTeamIds::Neutral);
 	SetCaptureState(EIFTerritoryCaptureState::Idle);
+	OnCaptureProgressChanged.Broadcast(this, CaptureState, CapturingTeamID.GetId(), CaptureProgress);
 	SetTerritoryOwner(KillerTeam, /*bPreserveStructures*/ false);
 }
 
@@ -413,9 +483,9 @@ void AIFTerritory::StopCaptureTimer()
 
 void AIFTerritory::TickFlagCapture()
 {
-	// Safeguard 1: explicitly prune invalid or dead characters so corpses never capture or contest.
-	int32 PlayerCount = 0;
-	int32 EnemyCount = 0;
+	// Prune invalid or dead characters so corpses never capture or contest.
+	int32 DawnCount = 0;
+	int32 DuskCount = 0;
 	for (auto It = OverlappingCharacters.CreateIterator(); It; ++It)
 	{
 		const AIFBaseCharacter* const Char = It->Get();
@@ -428,11 +498,11 @@ void AIFTerritory::TickFlagCapture()
 		const uint8 CharTeam = Char->GetGenericTeamId().GetId();
 		if (CharTeam == IFTeamIds::Dawn)
 		{
-			++PlayerCount;
+			++DawnCount;
 		}
 		else if (CharTeam == IFTeamIds::Dusk)
 		{
-			++EnemyCount;
+			++DuskCount;
 		}
 	}
 
@@ -445,7 +515,7 @@ void AIFTerritory::TickFlagCapture()
 	// - Equal non-zero counts -> Contested (progress frozen, dominant color kept visible).
 	// - Strictly greater count -> Dominant team drains rival progress to 0 first, then fills.
 	// - Empty -> Decays back to 0 and shuts down timer (Zero Idle Tick).
-	if (PlayerCount > 0 && PlayerCount == EnemyCount)
+	if (DawnCount > 0 && DawnCount == DuskCount)
 	{
 		SetCaptureState(EIFTerritoryCaptureState::Contested);
 		if (CaptureState != PrevState)
@@ -457,11 +527,11 @@ void AIFTerritory::TickFlagCapture()
 	}
 
 	FGenericTeamId DominantTeam = FGenericTeamId(IFTeamIds::Neutral);
-	if (PlayerCount > EnemyCount)
+	if (DawnCount > DuskCount)
 	{
 		DominantTeam = FGenericTeamId(IFTeamIds::Dawn);
 	}
-	else if (EnemyCount > PlayerCount)
+	else if (DuskCount > DawnCount)
 	{
 		DominantTeam = FGenericTeamId(IFTeamIds::Dusk);
 	}
@@ -590,28 +660,28 @@ void AIFTerritory::UpdatePerimeterGeometry()
 
 void AIFTerritory::ApplyFactionVisuals()
 {
-	auto ResolveMaterial = [](const TSoftObjectPtr<UMaterialInterface>& SoftMat) -> UMaterialInterface*
+	auto ResolveLoadedMaterial = [](const TSoftObjectPtr<UMaterialInterface>& SoftMat) -> UMaterialInterface*
 	{
-		if (SoftMat.IsNull())
-		{
-			return nullptr;
-		}
-		UMaterialInterface* Mat = SoftMat.Get();
-		return IsValid(Mat) ? Mat : SoftMat.LoadSynchronous();
+		return SoftMat.IsNull() ? nullptr : SoftMat.Get();
 	};
 
-	UMaterialInterface* BorderMat = ResolveMaterial(NeutralBorderMaterial);
-	UMaterialInterface* FlagMat = ResolveMaterial(NeutralFlagMaterial);
 	const uint8 RawTeamId = TeamID.GetId();
+	UMaterialInterface* BorderMat = nullptr;
+	UMaterialInterface* FlagMat = nullptr;
 	if (RawTeamId == IFTeamIds::Dawn)
 	{
-		BorderMat = ResolveMaterial(DawnBorderMaterial);
-		FlagMat = ResolveMaterial(DawnFlagMaterial);
+		BorderMat = ResolveLoadedMaterial(DawnBorderMaterial);
+		FlagMat = ResolveLoadedMaterial(DawnFlagMaterial);
 	}
 	else if (RawTeamId == IFTeamIds::Dusk)
 	{
-		BorderMat = ResolveMaterial(DuskBorderMaterial);
-		FlagMat = ResolveMaterial(DuskFlagMaterial);
+		BorderMat = ResolveLoadedMaterial(DuskBorderMaterial);
+		FlagMat = ResolveLoadedMaterial(DuskFlagMaterial);
+	}
+	else
+	{
+		BorderMat = ResolveLoadedMaterial(NeutralBorderMaterial);
+		FlagMat = ResolveLoadedMaterial(NeutralFlagMaterial);
 	}
 
 	if (IsValid(BorderMat))
@@ -765,6 +835,11 @@ void AIFTerritory::DiscoverPrePlacedStructures()
 		AIFStructure* const Structure = *It;
 		if (IsValid(Structure) && Structure->IsStructureAlive() && ContainsPoint2D(Structure->GetActorLocation()))
 		{
+			if (Structure->GetGenericTeamId() != TeamID)
+			{
+				UE_LOG(LogIronField, Warning, TEXT("[IF-Territory] Pre-placed %s (Team %u) inside %s (Team %u) has mismatched team."),
+					*Structure->GetName(), Structure->GetGenericTeamId().GetId(), *GetName(), TeamID.GetId());
+			}
 			RegisterStructure(Structure);
 		}
 	}

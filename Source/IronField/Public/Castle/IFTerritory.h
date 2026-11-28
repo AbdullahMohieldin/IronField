@@ -16,7 +16,6 @@ class USceneComponent;
 class USphereComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
-class UWidgetComponent;
 struct FStreamableHandle;
 
 /**

@@ -16,6 +16,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "NavigationSystem.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Sight.h"
 #include "Perception/AISense_Sight.h"
@@ -362,6 +363,26 @@ bool AIFSoldierAIController::EvaluateMoveOrder(AIFSoldierCharacter& Soldier, flo
 bool AIFSoldierAIController::EvaluateAttackOrder(AIFSoldierCharacter& Soldier, float Now, AActor* PreviousTarget)
 {
 	AActor* Ordered = CurrentOrder.TargetActor.Get();
+	if (const AIFStructure* const OrderedStruct = Cast<AIFStructure>(Ordered))
+	{
+		const FVector SurfacePt = OrderedStruct->GetClosestSurfacePoint(Soldier.GetActorLocation());
+		if (FMath::Abs(SurfacePt.Z - Soldier.GetActorLocation().Z) > Soldier.GetMaxMeleeVerticalDistance())
+		{
+			bool bReachableByNav = false;
+			if (const UNavigationSystemV1* const NavSys = UNavigationSystemV1::GetCurrent(GetWorld()))
+			{
+				const FVector ApproachPt = Soldier.GetCombatApproachPoint(OrderedStruct);
+				const FPathFindingQuery Query(&Soldier, *NavSys->GetDefaultNavDataInstance(), Soldier.GetActorLocation(), ApproachPt);
+				bReachableByNav = NavSys->TestPathSync(Query, EPathFindingMode::Regular);
+			}
+			if (!bReachableByNav)
+			{
+				AIFStructure* const HostStruct = OrderedStruct->GetHostStructure();
+				Ordered = (IsValid(HostStruct) && IsTargetValidForCombat(HostStruct)) ? HostStruct : nullptr;
+				CurrentOrder.TargetActor = Ordered;
+			}
+		}
+	}
 	if (!IsTargetValidForCombat(Ordered))
 	{
 		// Anchor near current ground so autonomous defence fights surrounding enemies instead of retreating home.
@@ -670,7 +691,34 @@ void AIFSoldierAIController::GatherValidCombatCandidates(TArray<AActor*>& OutCan
 
 	OutCandidates.RemoveAll([this](AActor* Candidate)
 	{
-		return !IsTargetValidForCombat(Candidate);
+		if (!IsTargetValidForCombat(Candidate))
+		{
+			return true;
+		}
+
+		if (const AIFStructure* const StructureTarget = Cast<AIFStructure>(Candidate))
+		{
+			if (const AIFSoldierCharacter* const Soldier = GetSoldier(); IsValid(Soldier))
+			{
+				const FVector SurfacePt = StructureTarget->GetClosestSurfacePoint(Soldier->GetActorLocation());
+				if (FMath::Abs(SurfacePt.Z - Soldier->GetActorLocation().Z) > Soldier->GetMaxMeleeVerticalDistance())
+				{
+					const UNavigationSystemV1* const NavSys = UNavigationSystemV1::GetCurrent(GetWorld());
+					if (!IsValid(NavSys) || !IsValid(NavSys->GetDefaultNavDataInstance()))
+					{
+						return true;
+					}
+					const FVector ApproachPt = Soldier->GetCombatApproachPoint(StructureTarget);
+					const FPathFindingQuery Query(Soldier, *NavSys->GetDefaultNavDataInstance(), Soldier->GetActorLocation(), ApproachPt);
+					if (!NavSys->TestPathSync(Query, EPathFindingMode::Regular))
+					{
+						return true;
+					}
+				}
+			}
+		}
+
+		return false;
 	});
 }
 

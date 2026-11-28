@@ -16,6 +16,7 @@ class AIFSoldierCharacter;
 class AIFStructure;
 class AIFTacticalCameraRig;
 class AIFTacticalHUD;
+class AIFTerritory;
 class UIFBuildingComponent;
 class UIFStructureDataAsset;
 class UIFTacticalHUDWidget;
@@ -270,6 +271,9 @@ private:
 	void HandleHighlightedStructureDestroyed(AIFStructure* DestroyedStructure, AActor* KillerActor);
 
 	UFUNCTION()
+	void HandleHighlightedTerritoryOwnershipChanged(AIFTerritory* Territory, uint8 PreviousTeamId, uint8 NewTeamId);
+
+	UFUNCTION()
 	void HandleBuildPlacementModeChanged(bool bIsPlacementActive, UIFStructureDataAsset* ActiveStructureData);
 
 	void PerformSingleClickSelection();
@@ -312,6 +316,7 @@ private:
 	TObjectPtr<UIFTacticalHUDWidget> TacticalHUDWidget;
 
 	TWeakObjectPtr<UParticleSystemComponent> ActiveOrderMarkerPSC;
+	TWeakObjectPtr<AIFTerritory> HighlightedStructureTerritory;
 	FTimerHandle OrderMarkerTimerHandle;
 	double OrderMarkerExpireRealTime = 0.0;
 

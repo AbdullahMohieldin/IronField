@@ -203,9 +203,17 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 	}
 
 	AActor* InstigatorActor = IsValid(EventInstigator) ? static_cast<AActor*>(EventInstigator->GetPawn()) : nullptr;
-	if (!IsValid(InstigatorActor))
+	if (!IsValid(InstigatorActor) && IsValid(DamageCauser))
 	{
-		InstigatorActor = DamageCauser;
+		// Tower bolts pass the projectile as DamageCauser for directional hit-reacts; resolve OwningTower via Owner for retaliation aggro.
+		if (AActor* const CauserOwner = DamageCauser->GetOwner(); IsValid(CauserOwner) && IFTeamUtils::AreHostile(this, CauserOwner))
+		{
+			InstigatorActor = CauserOwner;
+		}
+		else
+		{
+			InstigatorActor = DamageCauser;
+		}
 	}
 
 	FVector PushDir = (IsValid(InstigatorActor) && InstigatorActor != this)

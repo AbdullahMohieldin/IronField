@@ -2,6 +2,7 @@
 
 #include "Castle/IFBuildingComponent.h"
 #include "Castle/IFStructure.h"
+#include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFPlayerCharacter.h"
 #include "Character/IFSoldierCharacter.h"
@@ -1040,11 +1041,22 @@ void UIFTacticalCommandComponent::BindStructureDestroyed(AIFStructure* Structure
 	if (IsValid(Structure))
 	{
 		Structure->OnStructureDestroyed.AddUniqueDynamic(this, &UIFTacticalCommandComponent::HandleHighlightedStructureDestroyed);
+		if (AIFTerritory* const Territory = Structure->GetOwningTerritory(); IsValid(Territory))
+		{
+			HighlightedStructureTerritory = Territory;
+			Territory->OnTerritoryOwnershipChanged.AddUniqueDynamic(this, &UIFTacticalCommandComponent::HandleHighlightedTerritoryOwnershipChanged);
+		}
 	}
 }
 
 void UIFTacticalCommandComponent::UnbindStructureDestroyed(AIFStructure* Structure)
 {
+	if (AIFTerritory* const PrevTerritory = HighlightedStructureTerritory.Get(); IsValid(PrevTerritory))
+	{
+		PrevTerritory->OnTerritoryOwnershipChanged.RemoveDynamic(this, &UIFTacticalCommandComponent::HandleHighlightedTerritoryOwnershipChanged);
+	}
+	HighlightedStructureTerritory.Reset();
+
 	if (IsValid(Structure))
 	{
 		Structure->OnStructureDestroyed.RemoveDynamic(this, &UIFTacticalCommandComponent::HandleHighlightedStructureDestroyed);
@@ -1071,6 +1083,17 @@ void UIFTacticalCommandComponent::HandleHighlightedHostileDied(AIFBaseCharacter*
 void UIFTacticalCommandComponent::HandleHighlightedStructureDestroyed(AIFStructure* DestroyedStructure, AActor*)
 {
 	if (SelectionState.GetHighlightedHostileStructure() == DestroyedStructure)
+	{
+		ClearHighlightedHostileStructure();
+	}
+}
+
+void UIFTacticalCommandComponent::HandleHighlightedTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
+{
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
+	if (const AIFStructure* const Highlighted = SelectionState.GetHighlightedHostileStructure();
+		!IsValid(Highlighted) || !Highlighted->IsStructureAlive() || !IsValid(PlayerPawn) || !IFTeamUtils::AreHostile(PlayerPawn, Highlighted))
 	{
 		ClearHighlightedHostileStructure();
 	}

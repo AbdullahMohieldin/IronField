@@ -2,6 +2,8 @@
 
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
+#include "Core/IFGameMode.h"
+#include "Engine/World.h"
 
 void AIFGameState::ApplyMatchResult(EIFGameResult NewResult)
 {
@@ -22,11 +24,40 @@ void AIFGameState::RegisterTerritory(AIFTerritory* Territory)
 	}
 
 	RegisteredTerritories.AddUnique(Territory);
+	Territory->OnTerritoryOwnershipChanged.AddUniqueDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
 }
 
 void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
 {
+	if (IsValid(Territory))
+	{
+		Territory->OnTerritoryOwnershipChanged.RemoveDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
+	}
 	RegisteredTerritories.RemoveSingleSwap(Territory);
+}
+
+int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
+{
+	int32 Count = 0;
+	for (const TWeakObjectPtr<AIFTerritory>& Ptr : RegisteredTerritories)
+	{
+		if (const AIFTerritory* const Territory = Ptr.Get(); IsValid(Territory) && Territory->GetGenericTeamId() == TeamID)
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+void AIFGameState::HandleTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		if (AIFGameMode* const GM = World->GetAuthGameMode<AIFGameMode>())
+		{
+			GM->EvaluateTerritoryMatchOutcome();
+		}
+	}
 }
 
 AIFTerritory* AIFGameState::FindTerritoryAtLocation(const FVector& WorldLocation) const

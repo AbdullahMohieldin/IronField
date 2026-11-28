@@ -24,11 +24,15 @@ public:
 
 	void RegisterTerritory(AIFTerritory* Territory);
 	void UnregisterTerritory(AIFTerritory* Territory);
+	int32 CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const;
+	const TArray<TWeakObjectPtr<AIFTerritory>>& GetRegisteredTerritories() const { return RegisteredTerritories; }
 	AIFTerritory* FindTerritoryAtLocation(const FVector& WorldLocation) const;
 	AIFTerritory* FindTerritoryContainingBox(const FVector& WorldCenter, const FVector2D& HalfExtents, float YawDegrees) const;
 	AIFTerritory* FindNearestOwnedTerritoryWithKeep(FGenericTeamId TeamID, const FVector& ReferenceLocation) const;
 
 private:
+	UFUNCTION()
+	void HandleTerritoryOwnershipChanged(AIFTerritory* Territory, uint8 PreviousTeamId, uint8 NewTeamId);
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
 	EIFGameResult MatchResult = EIFGameResult::None;
 

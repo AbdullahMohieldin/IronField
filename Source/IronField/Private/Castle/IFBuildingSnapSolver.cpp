@@ -180,7 +180,7 @@ namespace
 	}
 
 	void ComputePerpendicularWallJunction(
-		const FIFModularConnector& TargetConn,
+		const FIFWorldConnector& TargetConn,
 		const FVector2D& TargetNormal,
 		float HostHalfThickness,
 		float GhostHalfThickness,
@@ -188,7 +188,7 @@ namespace
 		FVector2D& OutJunctionAnchor,
 		FVector2D& OutExtendDir)
 	{
-		OutJunctionAnchor = TargetConn.LocalPosition;
+		OutJunctionAnchor = TargetConn.WorldPosition;
 		OutExtendDir = TargetNormal;
 		if (SnapMode == 0)
 		{
@@ -342,7 +342,7 @@ namespace
 		const float ClampedSnapRadius = FMath::Max(50.f, SnapRadiusCm);
 		float BestScoreDistSq = FMath::Square(ClampedSnapRadius);
 		const AIFStructure* BestTargetStruct = nullptr;
-		FIFModularConnector BestTargetConn;
+		FIFWorldConnector BestTargetConn;
 
 		for (const AIFStructure* const TargetStruct : FriendlyStructures)
 		{
@@ -361,14 +361,14 @@ namespace
 			Scratch.TargetConnectors.Reset();
 			TargetStruct->GetWorldConnectors(Scratch.TargetConnectors);
 
-			for (const FIFModularConnector& TargetConn : Scratch.TargetConnectors)
+			for (const FIFWorldConnector& TargetConn : Scratch.TargetConnectors)
 			{
 				if (TargetConn.Channel != Channel)
 				{
 					continue;
 				}
 
-				const float RawDistSq = FVector2D::DistSquared(FVector2D(CursorGroundLocation), TargetConn.LocalPosition);
+				const float RawDistSq = FVector2D::DistSquared(FVector2D(CursorGroundLocation), TargetConn.WorldPosition);
 				if (RawDistSq >= FMath::Square(ClampedSnapRadius))
 				{
 					continue;
@@ -381,8 +381,8 @@ namespace
 				}
 
 				// Skip connectors whose outward space along the active snap direction is already occupied on this channel.
-				const FVector2D TargetNormal = TargetConn.LocalOutwardNormal.GetSafeNormal();
-				FVector2D JunctionAnchor = TargetConn.LocalPosition;
+				const FVector2D TargetNormal = TargetConn.WorldOutwardNormal.GetSafeNormal();
+				FVector2D JunctionAnchor = TargetConn.WorldPosition;
 				FVector2D ProbeDir = TargetNormal;
 				if (bPerpWallMode && PerpSnapMode != 0)
 				{
@@ -448,7 +448,7 @@ namespace
 			return false;
 		}
 
-		const FVector2D TargetNormal = BestTargetConn.LocalOutwardNormal.GetSafeNormal();
+		const FVector2D TargetNormal = BestTargetConn.WorldOutwardNormal.GetSafeNormal();
 		const float TargetAngleRad = FMath::Atan2(-TargetNormal.Y, -TargetNormal.X);
 
 		if (bPerpWallMode)
@@ -508,8 +508,8 @@ namespace
 		const FVector2D RotatedLocal = Rotate2D(GhostConn.LocalPosition, RequiredYaw);
 		OutResult.bSnapped = true;
 		OutResult.Location = FVector(
-			BestTargetConn.LocalPosition.X - RotatedLocal.X,
-			BestTargetConn.LocalPosition.Y - RotatedLocal.Y,
+			BestTargetConn.WorldPosition.X - RotatedLocal.X,
+			BestTargetConn.WorldPosition.Y - RotatedLocal.Y,
 			BestTargetStruct->GetActorLocation().Z);
 		OutResult.YawDegrees = RequiredYaw;
 		OutResult.HostStructure = BestTargetStruct;

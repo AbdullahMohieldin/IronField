@@ -42,6 +42,28 @@ void AIFGameMode::EndMatch(EIFGameResult Result)
 	GS->ApplyMatchResult(Result);
 }
 
+void AIFGameMode::EvaluateTerritoryMatchOutcome()
+{
+	const AIFGameState* const GS = GetGameState<AIFGameState>();
+	if (!IsValid(GS) || GS->GetMatchResult() != EIFGameResult::None)
+	{
+		return;
+	}
+
+	const int32 DuskTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::Dusk));
+	if (DuskTerritories == 0)
+	{
+		EndMatch(EIFGameResult::Victory);
+		return;
+	}
+
+	const int32 DawnTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::Dawn));
+	if (DawnTerritories == 0)
+	{
+		EndMatch(EIFGameResult::Defeat);
+	}
+}
+
 void AIFGameMode::RequestHeroRespawn(AIFPlayerCharacter* DeadHero)
 {
 	AIFGameState* const GS = GetGameState<AIFGameState>();

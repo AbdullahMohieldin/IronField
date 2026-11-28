@@ -135,6 +135,15 @@ void AIFTowerProjectile::HandleSphereHit(
 		return;
 	}
 
+	if (IsValid(OtherActor) && IFTeamUtils::AreFriendly(this, OtherActor))
+	{
+		if (IsValid(CollisionSphere))
+		{
+			CollisionSphere->IgnoreActorWhenMoving(OtherActor, true);
+		}
+		return;
+	}
+
 	bHasImpacted = true;
 	Destroy();
 }

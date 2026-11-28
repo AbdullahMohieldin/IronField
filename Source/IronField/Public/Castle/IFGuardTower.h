@@ -34,7 +34,7 @@ protected:
 	float TowerDamage = 20.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|GuardTower")
-	FVector MuzzleOffset = FVector(0.f, 0.f, 420.f);
+	FVector MuzzleOffset = FVector(0.f, 0.f, 932.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|GuardTower")
 	TSubclassOf<AIFTowerProjectile> ProjectileClass;

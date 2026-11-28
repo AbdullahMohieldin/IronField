@@ -5,15 +5,13 @@
 #include "Core/IFInteractable.h"
 #include "IFGateDoor.generated.h"
 
-class AIFGateDoor;
-class UGeometryCollection;
+class UBoxComponent;
+class UPrimitiveComponent;
 class USceneComponent;
 class UStaticMeshComponent;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnGateDoorStateChanged, AIFGateDoor*, GateDoor, bool, bIsOpen);
-
 /**
- * Double-leaf destructible castle gate door mounted inside a Gate archway (SM_Gate_Single).
+ * Double-leaf destructible castle gate door mounted inside a Gate archway.
  * Zero idle tick: ticks only during the 0.35s open/close swing interpolation.
  */
 UCLASS()
@@ -23,9 +21,6 @@ class IRONFIELD_API AIFGateDoor : public AIFStructure, public IIFInteractable
 
 public:
 	AIFGateDoor();
-
-	UPROPERTY(BlueprintAssignable, Category = "IronField|GateDoor|Events")
-	FOnGateDoorStateChanged OnGateDoorStateChanged;
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|GateDoor")
 	void ToggleGateOpen();
@@ -39,8 +34,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|GateDoor")
 	AIFStructure* GetHostGate() const { return GetHostStructure(); }
 
-	void SetHostGate(AIFStructure* InHostGate);
-
 	// IIFInteractable
 	virtual bool CanInteract(AActor* Interactor) const override;
 	virtual void Interact(AActor* Interactor) override;
@@ -50,8 +43,14 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-	virtual void TriggerDestructionFeedback() override;
-	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnStructureDestroyedFeedback() override;
+	virtual bool IsFootprintColliderBox(const UBoxComponent* Box) const override;
+	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const override;
+	virtual bool ShouldBlockNavigation() const override { return IsStructureAlive() && !bIsGateOpen; }
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
+	TObjectPtr<UBoxComponent> InteractionBox;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
 	TObjectPtr<USceneComponent> LeftDoorPivot;
@@ -71,14 +70,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Config", meta = (ClampMin = "0.05"))
 	float SwingDurationSeconds = 0.35f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Destruction")
-	TSoftObjectPtr<UGeometryCollection> LeftDoorDestructionGC;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Destruction")
-	TSoftObjectPtr<UGeometryCollection> RightDoorDestructionGC;
-
 private:
 	void ApplyDoorLeafYaw(float Alpha);
+	void ApplyGatePassability(bool bOpen);
+	bool HasBlockingPawnsInDoorway() const;
+	void RetryCloseWhenClear();
+
+	FTimerHandle CloseRetryTimerHandle;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|GateDoor|State", meta = (AllowPrivateAccess = "true"))
 	bool bIsGateOpen = false;

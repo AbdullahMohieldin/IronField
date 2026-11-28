@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GenericTeamAgentInterface.h"
 #include "IFCastleTypes.generated.h"
 
 class AActor;
@@ -12,9 +11,6 @@ UENUM(BlueprintType)
 enum class EIFStructureType : uint8
 {
 	Keep,
-	Barracks,
-	Farm,
-	GoldMine,
 	GuardTower,
 	WallSegment,
 	WallCorner,
@@ -28,7 +24,6 @@ enum class EIFStructureType : uint8
 UENUM(BlueprintType)
 enum class EIFStructureState : uint8
 {
-	UnderConstruction,
 	Active,
 	Destroyed
 };
@@ -41,15 +36,6 @@ enum class EIFTerritoryCaptureState : uint8
 	Contested,
 	Decaying
 };
-
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
-	FOnStructureStateChanged,
-	AIFStructure*,
-	Structure,
-	EIFStructureState,
-	PreviousState,
-	EIFStructureState,
-	NewState);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FOnStructureDestroyed,

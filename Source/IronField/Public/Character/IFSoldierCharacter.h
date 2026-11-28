@@ -73,6 +73,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Soldier|AI")
 	float GetAdvanceStopDistance() const { return AdvanceStopDistance; }
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Soldier|Combat")
+	float GetMaxMeleeVerticalDistance() const { return MaxMeleeVerticalDistance; }
+
 	virtual void GetActorEyesViewPoint(FVector& OutLocation, FRotator& OutRotation) const override;
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Soldier|Tactical")

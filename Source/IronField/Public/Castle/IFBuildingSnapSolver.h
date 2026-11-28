@@ -20,7 +20,7 @@ struct IRONFIELD_API FIFSnapSolverScratch
 	TArray<FIFWorldCollisionBox> CandidateBoxes;
 	TArray<FIFWorldCollisionBox> ExistingBoxes;
 	TArray<FIFWorldCollisionBox> OtherBoxes;
-	TArray<FIFModularConnector> TargetConnectors;
+	TArray<FIFWorldConnector> TargetConnectors;
 	TArray<FOverlapResult> OverlapResults;
 };
 

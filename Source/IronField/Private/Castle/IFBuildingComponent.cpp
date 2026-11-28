@@ -815,7 +815,7 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 	}
 
 	// InitializeStructure and SetHostStructure must run before FinishSpawning because AIFStructure::BeginPlay reads data, team, and territory.
-	NewStructure->InitializeStructure(Data, ResolveBuilderTeamId(), Territory, Data->bInstantBuild);
+	NewStructure->InitializeStructure(Data, ResolveBuilderTeamId(), Territory, true);
 	if (bIsMountedSnap)
 	{
 		NewStructure->SetHostStructure(LastSnapHostStructure.Get());
@@ -856,12 +856,23 @@ void UIFBuildingComponent::SelectFriendlyStructure(AIFStructure* Structure)
 
 	SelectedStructure = Structure;
 	Structure->OnStructureDestroyed.AddUniqueDynamic(this, &UIFBuildingComponent::HandleSelectedStructureDestroyed);
+	if (AIFTerritory* const Territory = Structure->GetOwningTerritory(); IsValid(Territory))
+	{
+		SelectedStructureTerritory = Territory;
+		Territory->OnTerritoryOwnershipChanged.AddUniqueDynamic(this, &UIFBuildingComponent::HandleSelectedTerritoryOwnershipChanged);
+	}
 	Structure->SetFriendlySelected(true);
 	OnSelectedStructureChanged.Broadcast(Structure);
 }
 
 void UIFBuildingComponent::ClearSelectedStructure()
 {
+	if (AIFTerritory* const PrevTerritory = SelectedStructureTerritory.Get(); IsValid(PrevTerritory))
+	{
+		PrevTerritory->OnTerritoryOwnershipChanged.RemoveDynamic(this, &UIFBuildingComponent::HandleSelectedTerritoryOwnershipChanged);
+	}
+	SelectedStructureTerritory.Reset();
+
 	AIFStructure* const PrevSelected = SelectedStructure.Get();
 	if (IsValid(PrevSelected))
 	{
@@ -881,6 +892,15 @@ void UIFBuildingComponent::ClearSelectedStructure()
 void UIFBuildingComponent::HandleSelectedStructureDestroyed(AIFStructure* DestroyedStructure, AActor*)
 {
 	if (SelectedStructure.Get() == DestroyedStructure)
+	{
+		ClearSelectedStructure();
+	}
+}
+
+void UIFBuildingComponent::HandleSelectedTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
+{
+	if (const AIFStructure* const Selected = SelectedStructure.Get();
+		!IsValid(Selected) || !Selected->IsStructureAlive() || !IFTeamUtils::AreFriendly(GetOwner(), Selected))
 	{
 		ClearSelectedStructure();
 	}

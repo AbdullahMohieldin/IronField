@@ -1,19 +1,36 @@
 #include "Castle/IFGateDoor.h"
 
-#include "Castle/IFStructureDataAsset.h"
+#include "AI/NavigationSystemBase.h"
 #include "Character/IFBaseCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Core/IFLog.h"
+#include "Core/IFGameTypes.h"
 #include "Engine/CollisionProfile.h"
-#include "GeometryCollection/GeometryCollectionObject.h"
+#include "Engine/World.h"
+#include "NavAreas/NavArea_Default.h"
+#include "NavAreas/NavArea_Null.h"
+#include "TimerManager.h"
 
 AIFGateDoor::AIFGateDoor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	InteractionBox = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBox"));
+	InteractionBox->SetupAttachment(BoundsCollision);
+	InteractionBox->InitBoxExtent(FVector(100.f, 75.f, 115.f));
+	InteractionBox->SetRelativeLocation(FVector(0.f, 0.f, 115.f));
+	InteractionBox->SetCollisionObjectType(ECC_WorldDynamic);
+	InteractionBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	InteractionBox->SetCollisionResponseToAllChannels(ECR_Ignore);
+	InteractionBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Overlap);
+	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Overlap);
+	InteractionBox->SetGenerateOverlapEvents(true);
+	InteractionBox->SetCanEverAffectNavigation(false);
+	InteractionBox->bDynamicObstacle = false;
 
 	LeftDoorPivot = CreateDefaultSubobject<USceneComponent>(TEXT("LeftDoorPivot"));
 	LeftDoorPivot->SetupAttachment(VisualRoot);
@@ -42,23 +59,27 @@ void AIFGateDoor::BeginPlay()
 {
 	Super::BeginPlay();
 
-	TInlineComponentArray<UBoxComponent*> CollisionBoxes;
-	GetComponents(CollisionBoxes);
-	for (UBoxComponent* const Box : CollisionBoxes)
-	{
-		if (IsValid(Box))
-		{
-			Box->SetGenerateOverlapEvents(true);
-		}
-	}
-
 	ApplyDoorLeafYaw(bIsGateOpen ? 1.f : 0.f);
-	SetStructureCollisionBlocking(!bIsGateOpen);
+	ApplyGatePassability(bIsGateOpen);
 }
 
-void AIFGateDoor::SetHostGate(AIFStructure* InHostGate)
+void AIFGateDoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	SetHostStructure(InHostGate);
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(CloseRetryTimerHandle);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+bool AIFGateDoor::IsFootprintColliderBox(const UBoxComponent* Box) const
+{
+	return Box != InteractionBox && Super::IsFootprintColliderBox(Box);
+}
+
+bool AIFGateDoor::IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const
+{
+	return Prim == InteractionBox;
 }
 
 void AIFGateDoor::ToggleGateOpen()
@@ -73,16 +94,127 @@ void AIFGateDoor::SetGateOpen(bool bNewOpen)
 		return;
 	}
 
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(CloseRetryTimerHandle);
+	}
+
 	if (bIsGateOpen == bNewOpen)
 	{
 		return;
 	}
 
+	if (!bNewOpen && HasBlockingPawnsInDoorway())
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(
+				CloseRetryTimerHandle,
+				this,
+				&AIFGateDoor::RetryCloseWhenClear,
+				0.2f,
+				false);
+		}
+		return;
+	}
+
 	bIsGateOpen = bNewOpen;
 	TargetOpenAlpha = bIsGateOpen ? 1.f : 0.f;
-	SetStructureCollisionBlocking(!bIsGateOpen);
+	ApplyGatePassability(bIsGateOpen);
 	SetActorTickEnabled(true);
-	OnGateDoorStateChanged.Broadcast(this, bIsGateOpen);
+}
+
+void AIFGateDoor::RetryCloseWhenClear()
+{
+	if (IsStructureAlive() && bIsGateOpen)
+	{
+		SetGateOpen(false);
+	}
+}
+
+bool AIFGateDoor::HasBlockingPawnsInDoorway() const
+{
+	const UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return false;
+	}
+
+	const FCollisionObjectQueryParams PawnParams = IFCollision::MakePawnObjectQueryParams();
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFGateDoorCloseCheck), false);
+	QueryParams.AddIgnoredActor(this);
+
+	auto CheckBox = [&](const UBoxComponent* Box) -> bool
+	{
+		if (!IsValid(Box))
+		{
+			return false;
+		}
+		return World->OverlapAnyTestByObjectType(
+			Box->GetComponentLocation(),
+			Box->GetComponentQuat(),
+			PawnParams,
+			FCollisionShape::MakeBox(Box->GetUnscaledBoxExtent()),
+			QueryParams);
+	};
+
+	if (!FootprintCollisionBoxes.IsEmpty())
+	{
+		for (const UBoxComponent* const Box : FootprintCollisionBoxes)
+		{
+			if (CheckBox(Box))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	return CheckBox(BoundsCollision);
+}
+
+void AIFGateDoor::ApplyGatePassability(bool bOpen)
+{
+	const bool bAlive = IsStructureAlive();
+
+	// Open doors disable Damageable/Visibility collision so tower bolts, melee sweeps, and cursor traces pass
+	// through the empty archway, while toggling bDynamicObstacle area class avoids full NavMesh tile revoxelization.
+	auto UpdateGateBox = [bOpen, bAlive](UBoxComponent* Box)
+	{
+		if (!IsValid(Box))
+		{
+			return;
+		}
+		if (bOpen || !bAlive)
+		{
+			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Box->bDynamicObstacle = true;
+			Box->SetAreaClassOverride(UNavArea_Default::StaticClass());
+			Box->SetCanEverAffectNavigation(false);
+		}
+		else
+		{
+			Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Box->SetCollisionResponseToAllChannels(ECR_Block);
+			Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			Box->bDynamicObstacle = true;
+			Box->SetAreaClassOverride(UNavArea_Null::StaticClass());
+			Box->SetCanEverAffectNavigation(true);
+		}
+		FNavigationSystem::UpdateComponentData(*Box);
+	};
+
+	if (!FootprintCollisionBoxes.IsEmpty())
+	{
+		for (UBoxComponent* const Box : FootprintCollisionBoxes)
+		{
+			UpdateGateBox(Box);
+		}
+	}
+	else
+	{
+		UpdateGateBox(BoundsCollision);
+	}
 }
 
 bool AIFGateDoor::CanInteract(AActor* Interactor) const
@@ -146,41 +278,18 @@ void AIFGateDoor::ApplyDoorLeafYaw(float Alpha)
 	}
 }
 
-void AIFGateDoor::GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const
-{
-	Super::GatherStructureAssetPaths(OutAssetPaths);
-
-	if (!LeftDoorDestructionGC.IsNull())
-	{
-		OutAssetPaths.AddUnique(LeftDoorDestructionGC.ToSoftObjectPath());
-	}
-	if (!RightDoorDestructionGC.IsNull())
-	{
-		OutAssetPaths.AddUnique(RightDoorDestructionGC.ToSoftObjectPath());
-	}
-}
-
-void AIFGateDoor::TriggerDestructionFeedback()
+void AIFGateDoor::OnStructureDestroyedFeedback()
 {
 	SetActorTickEnabled(false);
-
-	auto CaptureLeafWorldTransform = [](const UStaticMeshComponent* LeafMesh, const FTransform& FallbackTransform) -> FTransform
+	if (UWorld* const World = GetWorld())
 	{
-		if (IsValid(LeafMesh))
-		{
-			FTransform WorldXf = LeafMesh->GetComponentTransform();
-			// Scale is baked into GC_Structure_GateDoorLeaf_L / _R so Chaos simulates at unit (1,1,1) scale.
-			WorldXf.SetScale3D(FVector::OneVector);
-			return WorldXf;
-		}
-		FTransform SafeFallback = FallbackTransform;
-		SafeFallback.SetScale3D(FVector::OneVector);
-		return SafeFallback;
-	};
-
-	const FTransform LeftLeafWorldXf = CaptureLeafWorldTransform(LeftDoorMesh, GetActorTransform());
-	const FTransform RightLeafWorldXf = CaptureLeafWorldTransform(RightDoorMesh, GetActorTransform());
-
+		World->GetTimerManager().ClearTimer(CloseRetryTimerHandle);
+	}
+	if (IsValid(InteractionBox))
+	{
+		InteractionBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		InteractionBox->SetGenerateOverlapEvents(false);
+	}
 	if (IsValid(LeftDoorMesh))
 	{
 		LeftDoorMesh->SetVisibility(false, true);
@@ -189,50 +298,4 @@ void AIFGateDoor::TriggerDestructionFeedback()
 	{
 		RightDoorMesh->SetVisibility(false, true);
 	}
-
-	auto LoadOrFallbackGC = [this](const TSoftObjectPtr<UGeometryCollection>& LeafRef) -> UGeometryCollection*
-	{
-		UGeometryCollection* LoadedGC = LeafRef.Get();
-		if (!IsValid(LoadedGC) && !LeafRef.IsNull())
-		{
-			LoadedGC = LeafRef.LoadSynchronous();
-		}
-		if (!IsValid(LoadedGC) && IsValid(StructureData))
-		{
-			LoadedGC = StructureData->DestructionGeometryCollection.Get();
-			if (!IsValid(LoadedGC) && !StructureData->DestructionGeometryCollection.IsNull())
-			{
-				LoadedGC = StructureData->DestructionGeometryCollection.LoadSynchronous();
-			}
-		}
-		return LoadedGC;
-	};
-
-	UGeometryCollection* const LeftGC = LoadOrFallbackGC(LeftDoorDestructionGC);
-	UGeometryCollection* const RightGC = LoadOrFallbackGC(RightDoorDestructionGC);
-
-	const float LeafHeightHalf = IsValid(StructureData) ? StructureData->FootprintExtent.Z * 0.5f : 110.f;
-	const float LeafImpulseRadius = IsValid(StructureData) ? StructureData->ChaosRadialFalloffRadius : 300.f;
-
-	if (IsValid(LeftGC))
-	{
-		const FVector LeftImpulseOrigin = LeftLeafWorldXf.TransformPosition(FVector(-44.f, 0.f, LeafHeightHalf));
-		SpawnFracturedGC(LeftGC, LeftLeafWorldXf, /*bIsWorldTransform=*/true, LeftImpulseOrigin, LeafImpulseRadius);
-	}
-	else
-	{
-		UE_LOG(LogIronField, Warning, TEXT("[IF-GateDoor] %s has no LeftDoorDestructionGC or fallback GC assigned."), *GetName());
-	}
-
-	if (IsValid(RightGC))
-	{
-		const FVector RightImpulseOrigin = RightLeafWorldXf.TransformPosition(FVector(44.f, 0.f, LeafHeightHalf));
-		SpawnFracturedGC(RightGC, RightLeafWorldXf, /*bIsWorldTransform=*/true, RightImpulseOrigin, LeafImpulseRadius);
-	}
-	else
-	{
-		UE_LOG(LogIronField, Warning, TEXT("[IF-GateDoor] %s has no RightDoorDestructionGC or fallback GC assigned."), *GetName());
-	}
-
-	SpawnDestructionVFX();
 }

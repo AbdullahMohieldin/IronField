@@ -179,6 +179,13 @@ struct IRONFIELD_API FIFWorldCollisionBox
 	EIFCollisionRole Role = EIFCollisionRole::SolidUnwalkable;
 };
 
+struct IRONFIELD_API FIFWorldConnector
+{
+	EIFConnectorChannel Channel = EIFConnectorChannel::StoneWall;
+	FVector2D WorldPosition = FVector2D::ZeroVector;
+	FVector2D WorldOutwardNormal = FVector2D(1.f, 0.f);
+};
+
 struct IRONFIELD_API FIFSnapResult
 {
 	bool bSnapped = false;
