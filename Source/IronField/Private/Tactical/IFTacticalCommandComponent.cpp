@@ -1252,14 +1252,14 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		return;
 	}
 
-	FHitResult GroundHit;
-	if (FIFTacticalCursorQuery::TraceGroundUnderCursor(
-		GetWorld(), RayOrigin, RayDir, CommandTraceDistance, TacticalCameraRig, GroundHit, &GroundTraceScratchHits))
+	FHitResult SurfaceHit;
+	if (FIFTacticalCursorQuery::TraceWalkableSurfaceUnderCursor(
+		GetWorld(), RayOrigin, RayDir, CommandTraceDistance, TacticalCameraRig, SurfaceHit, &GroundTraceScratchHits))
 	{
 		bIsCommandPressed = true;
 		bIsFormationDragging = false;
-		FormationDragStartPoint = GroundHit.ImpactPoint;
-		FormationDragCurrentPoint = GroundHit.ImpactPoint;
+		FormationDragStartPoint = SurfaceHit.ImpactPoint;
+		FormationDragCurrentPoint = SurfaceHit.ImpactPoint;
 	}
 }
 
@@ -1283,14 +1283,14 @@ void UIFTacticalCommandComponent::HandleCommandTriggered()
 		return;
 	}
 
-	FHitResult GroundHit;
-	if (!FIFTacticalCursorQuery::TraceGroundUnderCursor(
-		GetWorld(), RayOrigin, RayDir, CommandTraceDistance, TacticalCameraRig, GroundHit, &GroundTraceScratchHits))
+	FHitResult SurfaceHit;
+	if (!FIFTacticalCursorQuery::TraceWalkableSurfaceUnderCursor(
+		GetWorld(), RayOrigin, RayDir, CommandTraceDistance, TacticalCameraRig, SurfaceHit, &GroundTraceScratchHits))
 	{
 		return;
 	}
 
-	FormationDragCurrentPoint = GroundHit.ImpactPoint;
+	FormationDragCurrentPoint = SurfaceHit.ImpactPoint;
 	if (!bIsFormationDragging && FVector::Dist2D(FormationDragStartPoint, FormationDragCurrentPoint) >= FormationDragThresholdCm)
 	{
 		bIsFormationDragging = true;
@@ -1373,6 +1373,8 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview(const FVector& Curr
 		&& LastPreviewUnitCount == ActiveSquad.Num()
 		&& FVector::DistSquared2D(FormationDragStartPoint, LastPreviewAnchorPoint) < FMath::Square(1.f)
 		&& FVector::DistSquared2D(CurrentGroundPoint, LastPreviewGroundPoint) < FMath::Square(1.f)
+		&& FMath::Abs(FormationDragStartPoint.Z - LastPreviewAnchorPoint.Z) < 1.f
+		&& FMath::Abs(CurrentGroundPoint.Z - LastPreviewGroundPoint.Z) < 1.f
 		&& FMath::Abs(FRotator::NormalizeAxis(DragFacingYaw - LastPreviewFacingYaw)) < 0.15f;
 	if (bInputsUnchanged)
 	{
@@ -1560,20 +1562,17 @@ void UIFTacticalCommandComponent::SpawnOrderMarkerVFX(EIFTacticalOrderType Order
 	else
 	{
 		FVector SpawnLocation = Location;
-		FHitResult GroundHit;
-		FCollisionQueryParams GroundParams(SCENE_QUERY_STAT(IFTacticalOrderVFXGround), false);
-		if (IsValid(TacticalCameraRig))
-		{
-			GroundParams.AddIgnoredActor(TacticalCameraRig);
-		}
-		if (World->LineTraceSingleByChannel(
-			GroundHit,
+		FHitResult SurfaceHit;
+		if (FIFTacticalCursorQuery::TraceWalkableSurfaceUnderCursor(
+			World,
 			Location + FVector(0.f, 0.f, 150.f),
-			Location - FVector(0.f, 0.f, 300.f),
-			ECC_WorldStatic,
-			GroundParams))
+			FVector::DownVector,
+			450.f,
+			TacticalCameraRig,
+			SurfaceHit,
+			&GroundTraceScratchHits))
 		{
-			SpawnLocation = GroundHit.ImpactPoint + FVector(0.f, 0.f, 5.f);
+			SpawnLocation = SurfaceHit.ImpactPoint + FVector(0.f, 0.f, 5.f);
 		}
 
 		SpawnedPSC = UGameplayStatics::SpawnEmitterAtLocation(

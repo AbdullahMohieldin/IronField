@@ -4,6 +4,7 @@
 #include "AITypes.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFSoldierCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Navigation/PathFollowingComponent.h"
 
@@ -210,7 +211,8 @@ void UIFBTTask_SoldierMove::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* N
 	const bool bGoalActorChanged = (CurrentGoalActor != Memory->TrackedGoalActor.Get())
 		|| (IsValid(CurrentGoalActor) != Memory->bTrackedActorGoal);
 	const bool bStaticPointMoved = !IsValid(CurrentGoalActor)
-		&& FVector::DistSquared2D(CurrentGoalLocation, Memory->TrackedGoalLocation) > FMath::Square(15.f);
+		&& (FVector::DistSquared2D(CurrentGoalLocation, Memory->TrackedGoalLocation) > FMath::Square(15.f)
+			|| FMath::Abs(CurrentGoalLocation.Z - Memory->TrackedGoalLocation.Z) > 40.f);
 
 	bool bSurroundPointMoved = false;
 	FVector LiveApproachPoint = FVector::ZeroVector;
@@ -259,9 +261,15 @@ void UIFBTTask_SoldierMove::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* N
 	const float Dist2D = (IsValid(CurrentGoalActor) && IsValid(Soldier))
 		? Soldier->GetHorizontalDistanceToTarget(CurrentGoalActor)
 		: FVector::Dist2D(PawnLocation, CurrentGoalLocation);
+	const float CapsuleHalfHeight = (IsValid(Soldier) && IsValid(Soldier->GetCapsuleComponent()))
+		? Soldier->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()
+		: 88.f;
+	// Compare foot height against static NavMesh goal Z so ground soldiers directly beneath a walkway do not arrive early.
+	const bool bWithinStaticPointHeight = IsValid(CurrentGoalActor)
+		|| FMath::Abs((PawnLocation.Z - CapsuleHalfHeight) - CurrentGoalLocation.Z) <= 85.f;
 	const bool bArrived = (IsValid(CurrentGoalActor) && IsValid(Soldier) && CurrentGoalActor == Controller->GetCurrentTarget())
 		? Soldier->IsTargetInMeleeReach(CurrentGoalActor, false)
-		: (Dist2D <= Radius);
+		: (Dist2D <= Radius && bWithinStaticPointHeight);
 	if (bArrived)
 	{
 		FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
@@ -310,7 +318,8 @@ void UIFBTTask_SoldierMove::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* N
 	// Dynamic Recast tile rebuilds or partial paths drop PathFollowingComponent to Idle early.
 	if (Controller->GetMoveStatus() == EPathFollowingStatus::Idle)
 	{
-		if (Dist2D > (Radius + 5.f) && Memory->RepathRetryCount < MaxDynamicRepathRetries)
+		const bool bCloseEnoughAtIdle = (Dist2D <= (Radius + 5.f)) && bWithinStaticPointHeight;
+		if (!bCloseEnoughAtIdle && Memory->RepathRetryCount < MaxDynamicRepathRetries)
 		{
 			if (Memory->RepathCooldownSeconds <= 0.f)
 			{
@@ -333,7 +342,7 @@ void UIFBTTask_SoldierMove::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* N
 			}
 		}
 
-		const EBTNodeResult::Type Result = (Dist2D <= (Radius + 5.f))
+		const EBTNodeResult::Type Result = bCloseEnoughAtIdle
 			? EBTNodeResult::Succeeded
 			: EBTNodeResult::Failed;
 		FinishLatentTask(OwnerComp, Result);

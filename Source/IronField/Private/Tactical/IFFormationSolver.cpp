@@ -9,6 +9,25 @@
 namespace
 {
 	constexpr float MinAcceptedSlotClearanceCm = 88.f;
+	constexpr float ElevatedSurfaceZThresholdCm = 100.f;
+	const FVector ElevatedAnchorNavExtent(80.f, 80.f, 75.f);
+	const FVector WideAnchorNavExtent(250.f, 250.f, 400.f);
+	const FVector ElevatedSlotNavExtent(65.f, 65.f, 75.f);
+
+	bool ProjectPointPreservingElevation(
+		const UNavigationSystemV1& NavSys,
+		const FVector& Point,
+		FNavLocation& OutLocation,
+		const FVector& WideExtent,
+		const FVector& TightElevatedExtent,
+		bool bPreferElevated)
+	{
+		if (bPreferElevated && NavSys.ProjectPointToNavigation(Point, OutLocation, TightElevatedExtent))
+		{
+			return true;
+		}
+		return NavSys.ProjectPointToNavigation(Point, OutLocation, WideExtent);
+	}
 
 	FVector ResolveFallbackForward(const FIFFormationSolveParams& Params, const FVector& ReferenceAnchor)
 	{
@@ -128,6 +147,7 @@ namespace
 		BuildCenterOutwardColumnOrder(Columns, ColOrder);
 
 		OutCandidates.Reserve(MaxCandidates);
+		const float ColDenom = (Columns > 1) ? static_cast<float>(Columns - 1) : 1.f;
 		for (int32 RowIndex = 0; OutCandidates.Num() < MaxCandidates; ++RowIndex)
 		{
 			const FVector RowOrigin = FrontRankCenter - FormationForward * (static_cast<float>(RowIndex) * RankSpacing);
@@ -141,6 +161,11 @@ namespace
 				const float RightOffset = (static_cast<float>(ColIndex) - ColCenterOffset) * LateralSpacing;
 				FIFFormationSlot Slot;
 				Slot.Location = RowOrigin + FormationRight * RightOffset;
+				if (Params.bIsDrag && Columns > 1)
+				{
+					const float ColAlpha = static_cast<float>(ColIndex) / ColDenom;
+					Slot.Location.Z = FMath::Lerp(Params.AnchorPoint.Z, Params.DragEndPoint.Z, ColAlpha);
+				}
 				Slot.FacingYaw = FacingYaw;
 				OutCandidates.Add(Slot);
 			}
@@ -428,11 +453,14 @@ bool FIFFormationSolver::SolveFormation(
 	}
 
 	UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const bool bIsElevatedOrder = (Params.AnchorPoint.Z > ElevatedSurfaceZThresholdCm)
+		|| (Params.bIsDrag && Params.DragEndPoint.Z > ElevatedSurfaceZThresholdCm);
+
 	FVector ProjectedAnchor = Params.AnchorPoint;
 	if (IsValid(NavSys))
 	{
 		FNavLocation NavAnchor;
-		if (NavSys->ProjectPointToNavigation(Params.AnchorPoint, NavAnchor, FVector(250.f, 250.f, 400.f)))
+		if (ProjectPointPreservingElevation(*NavSys, Params.AnchorPoint, NavAnchor, WideAnchorNavExtent, ElevatedAnchorNavExtent, bIsElevatedOrder))
 		{
 			ProjectedAnchor = NavAnchor.Location;
 		}
@@ -463,7 +491,7 @@ bool FIFFormationSolver::SolveFormation(
 	}
 
 	FNavLocation ProjectedCenter;
-	if (NavSys->ProjectPointToNavigation(OutFormationCenter, ProjectedCenter, FVector(250.f, 250.f, 400.f)))
+	if (ProjectPointPreservingElevation(*NavSys, OutFormationCenter, ProjectedCenter, WideAnchorNavExtent, ElevatedAnchorNavExtent, bIsElevatedOrder))
 	{
 		OutFormationCenter = ProjectedCenter.Location;
 	}
@@ -471,6 +499,11 @@ bool FIFFormationSolver::SolveFormation(
 	{
 		OutFormationCenter = ProjectedAnchor;
 	}
+
+	const bool bLockSlotsToElevatedDeck = bIsElevatedOrder && (OutFormationCenter.Z > ElevatedSurfaceZThresholdCm);
+	const FVector SlotQueryExtent = bLockSlotsToElevatedDeck
+		? FVector(FMath::Max(Params.NavQueryExtent.X, ElevatedSlotNavExtent.X), FMath::Max(Params.NavQueryExtent.Y, ElevatedSlotNavExtent.Y), ElevatedSlotNavExtent.Z)
+		: Params.NavQueryExtent;
 
 	const ANavigationData* const NavData = NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate);
 	const float MinClearanceSq = FMath::Square(MinAcceptedSlotClearanceCm);
@@ -485,7 +518,7 @@ bool FIFFormationSolver::SolveFormation(
 		}
 
 		FNavLocation NavSlot;
-		if (!NavSys->ProjectPointToNavigation(Candidate.Location, NavSlot, Params.NavQueryExtent))
+		if (!NavSys->ProjectPointToNavigation(Candidate.Location, NavSlot, SlotQueryExtent))
 		{
 			continue;
 		}
@@ -518,7 +551,7 @@ bool FIFFormationSolver::SolveFormation(
 			const FVector SamplePos = OutFormationCenter + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Radius;
 
 			FNavLocation NavSlot;
-			if (!NavSys->ProjectPointToNavigation(SamplePos, NavSlot, Params.NavQueryExtent))
+			if (!NavSys->ProjectPointToNavigation(SamplePos, NavSlot, SlotQueryExtent))
 			{
 				continue;
 			}

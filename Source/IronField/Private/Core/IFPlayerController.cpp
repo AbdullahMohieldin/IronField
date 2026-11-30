@@ -12,6 +12,7 @@
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
 #include "Tactical/IFTacticalCommandComponent.h"
+#include "UI/IFGameOverWidget.h"
 #include "UI/IFTacticalHUDWidget.h"
 #include "UI/IFVitalBarsWidget.h"
 
@@ -260,6 +261,11 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 		return;
 	}
 
+	if (IsValid(BuildingSystem))
+	{
+		BuildingSystem->CancelBuildPlacement();
+		BuildingSystem->ClearSelectedStructure();
+	}
 	if (IsValid(TacticalCommandComponent))
 	{
 		TacticalCommandComponent->ExitTacticalMode(true);
@@ -268,7 +274,7 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 
 	if (GameOverScreenWidgetClass)
 	{
-		GameOverScreenWidget = CreateWidget<UUserWidget>(this, GameOverScreenWidgetClass);
+		GameOverScreenWidget = CreateWidget<UIFGameOverWidget>(this, GameOverScreenWidgetClass);
 	}
 
 	if (!IsValid(GameOverScreenWidget))
@@ -279,9 +285,10 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 	}
 
 	bIsGameOver = true;
+	GameOverScreenWidget->SetMatchResult(Result);
 	ApplyUIInputMode();
 	UGameplayStatics::SetGamePaused(this, true);
-	GameOverScreenWidget->AddToViewport();
+	GameOverScreenWidget->AddToViewport(100);
 
 	UE_LOG(LogIronField, Log, TEXT("[IF-Flow] Game over (result=%d)."), static_cast<int32>(Result));
 }
@@ -289,11 +296,17 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 void AIFPlayerController::RestartMatch()
 {
 	bIsGameOver = false;
+	if (IsValid(GameOverScreenWidget))
+	{
+		GameOverScreenWidget->RemoveFromParent();
+		GameOverScreenWidget = nullptr;
+	}
 	if (IsValid(TacticalCommandComponent))
 	{
 		TacticalCommandComponent->ExitTacticalMode(true);
 	}
 	UGameplayStatics::SetGamePaused(this, false);
+	ApplyGameplayInputMode(true);
 	RestartLevel();
 }
 

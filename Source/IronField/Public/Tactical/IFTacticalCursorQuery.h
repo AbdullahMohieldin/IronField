@@ -41,4 +41,14 @@ struct IRONFIELD_API FIFTacticalCursorQuery
 		const AActor* IgnoredActor,
 		FHitResult& OutHit,
 		TArray<FHitResult>* ScratchHits = nullptr);
+
+	/** Traces WorldStatic ground and walkable structure decks/ramps (rejecting unwalkable wall tops). */
+	static bool TraceWalkableSurfaceUnderCursor(
+		const UWorld* World,
+		const FVector& RayOrigin,
+		const FVector& RayDir,
+		float MaxDistance,
+		const AActor* IgnoredActor,
+		FHitResult& OutHit,
+		TArray<FHitResult>* ScratchHits = nullptr);
 };

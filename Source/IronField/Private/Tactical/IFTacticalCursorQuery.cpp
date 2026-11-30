@@ -3,6 +3,7 @@
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
 #include "Combat/IFTeamTypes.h"
+#include "Components/PrimitiveComponent.h"
 #include "Core/IFGameTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -210,6 +211,75 @@ bool FIFTacticalCursorQuery::TraceGroundUnderCursor(
 			OutHit = Hit;
 			return true;
 		}
+	}
+
+	return false;
+}
+
+bool FIFTacticalCursorQuery::TraceWalkableSurfaceUnderCursor(
+	const UWorld* World,
+	const FVector& RayOrigin,
+	const FVector& RayDir,
+	float MaxDistance,
+	const AActor* IgnoredActor,
+	FHitResult& OutHit,
+	TArray<FHitResult>* ScratchHits)
+{
+	if (!IsValid(World))
+	{
+		return false;
+	}
+
+	FCollisionObjectQueryParams SurfaceObjectParams;
+	SurfaceObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	SurfaceObjectParams.AddObjectTypesToQuery(IFCollision::Damageable);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFTacticalWalkableTrace), false);
+	if (IsValid(IgnoredActor))
+	{
+		QueryParams.AddIgnoredActor(IgnoredActor);
+	}
+
+	TArray<FHitResult> LocalHits;
+	TArray<FHitResult>& Hits = ScratchHits ? *ScratchHits : LocalHits;
+	Hits.Reset();
+
+	if (!World->LineTraceMultiByObjectType(Hits, RayOrigin, RayOrigin + RayDir * MaxDistance, SurfaceObjectParams, QueryParams))
+	{
+		return false;
+	}
+
+	const FHitResult* BestHit = nullptr;
+	float BestDistance = TNumericLimits<float>::Max();
+
+	for (const FHitResult& Hit : Hits)
+	{
+		if (!Hit.bBlockingHit || Cast<APawn>(Hit.GetActor()))
+		{
+			continue;
+		}
+
+		if (Cast<AIFStructure>(Hit.GetActor()))
+		{
+			const UPrimitiveComponent* const HitComp = Hit.GetComponent();
+			// Accept only walkable decks and stairs (~43.3 deg ramp has ImpactNormal.Z ~= 0.728), rejecting wall tops.
+			if (!IsValid(HitComp) || HitComp->CanCharacterStepUpOn != ECB_Yes || Hit.ImpactNormal.Z < 0.7f)
+			{
+				continue;
+			}
+		}
+
+		if (Hit.Distance < BestDistance)
+		{
+			BestDistance = Hit.Distance;
+			BestHit = &Hit;
+		}
+	}
+
+	if (BestHit)
+	{
+		OutHit = *BestHit;
+		return true;
 	}
 
 	return false;

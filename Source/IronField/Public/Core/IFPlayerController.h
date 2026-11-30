@@ -10,6 +10,7 @@ class AIFGameState;
 class UInputAction;
 class UInputMappingContext;
 class UIFBuildingComponent;
+class UIFGameOverWidget;
 class UIFTacticalCommandComponent;
 class UUserWidget;
 class UIFVitalBarsWidget;
@@ -60,7 +61,7 @@ protected:
 	TSubclassOf<UUserWidget> PauseMenuWidgetClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI")
-	TSubclassOf<UUserWidget> GameOverScreenWidgetClass;
+	TSubclassOf<UIFGameOverWidget> GameOverScreenWidgetClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Input")
 	TObjectPtr<UInputAction> PauseInputAction;
@@ -79,7 +80,7 @@ private:
 	TObjectPtr<UUserWidget> PauseMenuWidget;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UUserWidget> GameOverScreenWidget;
+	TObjectPtr<UIFGameOverWidget> GameOverScreenWidget;
 
 	void EnsurePlayerHUDCreatedAndBound(APawn* InPawn);
 	void ShowPauseMenu();
