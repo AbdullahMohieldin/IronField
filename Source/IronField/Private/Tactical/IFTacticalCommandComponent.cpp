@@ -189,7 +189,6 @@ void UIFTacticalCommandComponent::HandleTacticalAssetsLoaded()
 	EnsureTacticalHUDWidgetCreated();
 	if (IsValid(TacticalHUDWidget))
 	{
-		TacticalHUDWidget->RefreshBuildBar();
 		TacticalHUDWidget->RefreshTacticalAndPromptVisibility(bIsTacticalModeActive);
 	}
 	if (const AIFPlayerController* const PC = GetOwningPlayerController())
@@ -604,7 +603,6 @@ void UIFTacticalCommandComponent::EnsureTacticalHUDWidgetCreated()
 	if (IsValid(TacticalHUDWidget))
 	{
 		TacticalHUDWidget->BindToTacticalComponent(this);
-		TacticalHUDWidget->BindToBuildingComponent(GetBuildingComponent());
 		TacticalHUDWidget->AddToViewport();
 		TacticalHUDWidget->RefreshTacticalAndPromptVisibility(bIsTacticalModeActive);
 	}

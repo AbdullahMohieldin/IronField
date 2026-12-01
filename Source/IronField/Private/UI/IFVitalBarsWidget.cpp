@@ -1,9 +1,15 @@
 #include "UI/IFVitalBarsWidget.h"
 
+#include "Components/Border.h"
+#include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Core/IFGameState.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Stats/IFHealthComponent.h"
 #include "Stats/IFStaminaComponent.h"
+#include "UI/IFUIStyleDataAsset.h"
 
 void UIFVitalBarsWidget::BindToVitalComponents(UIFHealthComponent* InHealthComp, UIFStaminaComponent* InStaminaComp)
 {
@@ -13,7 +19,7 @@ void UIFVitalBarsWidget::BindToVitalComponents(UIFHealthComponent* InHealthComp,
 	{
 		BoundHealthComponent = InHealthComp;
 		InHealthComp->OnHealthChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleHealthChanged);
-		UpdateHealthDisplay(InHealthComp->GetHealthPercent());
+		UpdateHealthDisplay(InHealthComp->GetHealthPercent(), true);
 	}
 
 	if (IsValid(InStaminaComp))
@@ -49,6 +55,10 @@ void UIFVitalBarsWidget::SetHealthBarColor(const FLinearColor& Color)
 	{
 		HealthBar->SetFillColorAndOpacity(Color);
 	}
+	if (IsValid(HealthBarMID))
+	{
+		HealthBarMID->SetVectorParameterValue(TEXT("FillColor"), Color);
+	}
 }
 
 void UIFVitalBarsWidget::UnbindVitalComponents()
@@ -56,6 +66,32 @@ void UIFVitalBarsWidget::UnbindVitalComponents()
 	UnsubscribeVitalDelegates();
 	BoundHealthComponent.Reset();
 	BoundStaminaComponent.Reset();
+	LastDisplayedHealth = INDEX_NONE;
+	LastDisplayedMaxHealth = INDEX_NONE;
+	LastDisplayedStamina = INDEX_NONE;
+	LastDisplayedMaxStamina = INDEX_NONE;
+}
+
+void UIFVitalBarsWidget::SetInteractionPrompt(const FText& PromptText)
+{
+	ActiveInteractionPromptText = PromptText;
+	if (IsValid(InteractionPromptText))
+	{
+		InteractionPromptText->SetText(PromptText);
+	}
+	RefreshInteractionPromptVisibility();
+}
+
+void UIFVitalBarsWidget::SetTacticalOverlayActive(bool bTacticalActive)
+{
+	bIsTacticalOverlayActive = bTacticalActive;
+	RefreshInteractionPromptVisibility();
+
+	// Keep the minimal Territory Pip Strip unobtrusive in Action Mode and tucked cleanly in Tactical Mode.
+	if (IsValid(TerritoryStripBorder))
+	{
+		TerritoryStripBorder->SetRenderTranslation(bTacticalActive ? FVector2D(0.f, 40.f) : FVector2D::ZeroVector);
+	}
 }
 
 void UIFVitalBarsWidget::UnsubscribeVitalDelegates()
@@ -75,11 +111,13 @@ void UIFVitalBarsWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	EnsureHealthTrailMID();
+
 	// Re-subscribe cleanly if a Screen-space UWidgetComponent ever removes and re-adds the widget.
 	if (UIFHealthComponent* const Health = BoundHealthComponent.Get())
 	{
 		Health->OnHealthChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleHealthChanged);
-		UpdateHealthDisplay(Health->GetHealthPercent());
+		UpdateHealthDisplay(Health->GetHealthPercent(), true);
 	}
 
 	if (UIFStaminaComponent* const Stamina = BoundStaminaComponent.Get())
@@ -106,18 +144,108 @@ void UIFVitalBarsWidget::NativeConstruct()
 			StaminaText->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
+
+	BindTerritoryState();
+	RefreshInteractionPromptVisibility();
 }
 
 void UIFVitalBarsWidget::NativeDestruct()
 {
 	// Keep weak component references intact so NativeConstruct can re-bind if re-added to viewport.
 	UnsubscribeVitalDelegates();
+	UnbindTerritoryState();
 	Super::NativeDestruct();
+}
+
+void UIFVitalBarsWidget::EnsureHealthTrailMID()
+{
+	if (!IsValid(HealthBarFillImage) || IsValid(HealthBarMID))
+	{
+		return;
+	}
+
+	if (IsValid(StyleAsset) && IsValid(StyleAsset->VitalBarMaterial))
+	{
+		HealthBarMID = UMaterialInstanceDynamic::Create(StyleAsset->VitalBarMaterial, this);
+		if (IsValid(HealthBarMID))
+		{
+			HealthBarMID->SetVectorParameterValue(TEXT("FillColor"), StyleAsset->VitalHealthFill);
+			HealthBarMID->SetVectorParameterValue(TEXT("TrailColor"), StyleAsset->VitalHealthTrail);
+			HealthBarMID->SetVectorParameterValue(TEXT("TrackColor"), StyleAsset->SurfaceIronElevated);
+			HealthBarMID->SetScalarParameterValue(TEXT("HoldDuration"), 0.18f);
+			HealthBarMID->SetScalarParameterValue(TEXT("DrainDuration"), 0.45f);
+			HealthBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), LastHealthPercent);
+			HealthBarMID->SetScalarParameterValue(TEXT("PrevPercent"), LastHealthPercent);
+			HealthBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), -10.f);
+			HealthBarFillImage->SetBrushFromMaterial(HealthBarMID);
+		}
+	}
+}
+
+void UIFVitalBarsWidget::BindTerritoryState()
+{
+	if (!IsValid(TerritoryStripBorder))
+	{
+		return;
+	}
+
+	if (const UWorld* const World = GetWorld())
+	{
+		if (AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
+		{
+			BoundGameState = GS;
+			GS->OnTerritoryCountsChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
+			int32 Dawn = 0, Neutral = 0, Dusk = 0;
+			GS->GetTerritoryCounts(Dawn, Neutral, Dusk);
+			HandleTerritoryCountsChanged(Dawn, Neutral, Dusk);
+		}
+	}
+}
+
+void UIFVitalBarsWidget::UnbindTerritoryState()
+{
+	if (AIFGameState* const GS = BoundGameState.Get())
+	{
+		GS->OnTerritoryCountsChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
+	}
+	BoundGameState.Reset();
+}
+
+void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 DawnCount, int32 NeutralCount, int32 DuskCount)
+{
+	if (IsValid(DawnTerritoryCountText))
+	{
+		DawnTerritoryCountText->SetText(FText::AsNumber(DawnCount));
+	}
+	if (IsValid(NeutralTerritoryCountText))
+	{
+		NeutralTerritoryCountText->SetText(FText::AsNumber(NeutralCount));
+	}
+	if (IsValid(DuskTerritoryCountText))
+	{
+		DuskTerritoryCountText->SetText(FText::AsNumber(DuskCount));
+	}
+	if (IsValid(TerritoryStripBorder))
+	{
+		const bool bHasTerritories = (DawnCount + NeutralCount + DuskCount) > 0;
+		TerritoryStripBorder->SetVisibility(bHasTerritories ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UIFVitalBarsWidget::RefreshInteractionPromptVisibility()
+{
+	if (!IsValid(InteractionPromptBorder))
+	{
+		return;
+	}
+
+	const bool bShow = !bIsTacticalOverlayActive && !ActiveInteractionPromptText.IsEmpty();
+	InteractionPromptBorder->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void UIFVitalBarsWidget::HandleHealthChanged(float Percent)
 {
-	UpdateHealthDisplay(Percent);
+	UpdateHealthDisplay(Percent, false);
 }
 
 void UIFVitalBarsWidget::HandleStaminaChanged(float Percent)
@@ -125,21 +253,47 @@ void UIFVitalBarsWidget::HandleStaminaChanged(float Percent)
 	UpdateStaminaDisplay(Percent);
 }
 
-void UIFVitalBarsWidget::UpdateHealthDisplay(float Percent)
+void UIFVitalBarsWidget::UpdateHealthDisplay(float Percent, bool bSnapTrail)
 {
+	const float Clamped = FMath::Clamp(Percent, 0.f, 1.f);
+
 	if (IsValid(HealthBar))
 	{
-		HealthBar->SetPercent(FMath::Clamp(Percent, 0.f, 1.f));
+		HealthBar->SetPercent(Clamped);
 	}
+
+	EnsureHealthTrailMID();
+	if (IsValid(HealthBarMID))
+	{
+		if (bSnapTrail || Clamped >= LastHealthPercent)
+		{
+			HealthBarMID->SetScalarParameterValue(TEXT("PrevPercent"), Clamped);
+			HealthBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), Clamped);
+			HealthBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), -10.f);
+		}
+		else
+		{
+			// GPU-driven trailing drain via Material Time node keeps this widget strictly zero-tick.
+			const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+			HealthBarMID->SetScalarParameterValue(TEXT("PrevPercent"), LastHealthPercent);
+			HealthBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), Clamped);
+			HealthBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), Now);
+		}
+	}
+	LastHealthPercent = Clamped;
 
 	if (IsValid(HealthText))
 	{
 		if (const UIFHealthComponent* const Health = BoundHealthComponent.Get())
 		{
-			HealthText->SetText(FText::FromString(FString::Printf(
-				TEXT("%d / %d"),
-				FMath::RoundToInt(Health->GetCurrentHealth()),
-				FMath::RoundToInt(Health->GetMaxHealth()))));
+			const int32 Cur = FMath::RoundToInt(Health->GetCurrentHealth());
+			const int32 Max = FMath::RoundToInt(Health->GetMaxHealth());
+			if (Cur != LastDisplayedHealth || Max != LastDisplayedMaxHealth)
+			{
+				LastDisplayedHealth = Cur;
+				LastDisplayedMaxHealth = Max;
+				HealthText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), Cur, Max)));
+			}
 		}
 	}
 }
@@ -155,10 +309,14 @@ void UIFVitalBarsWidget::UpdateStaminaDisplay(float Percent)
 	{
 		if (const UIFStaminaComponent* const Stamina = BoundStaminaComponent.Get())
 		{
-			StaminaText->SetText(FText::FromString(FString::Printf(
-				TEXT("%d / %d"),
-				FMath::RoundToInt(Stamina->GetCurrentStamina()),
-				FMath::RoundToInt(Stamina->GetMaxStamina()))));
+			const int32 Cur = FMath::RoundToInt(Stamina->GetCurrentStamina());
+			const int32 Max = FMath::RoundToInt(Stamina->GetMaxStamina());
+			if (Cur != LastDisplayedStamina || Max != LastDisplayedMaxStamina)
+			{
+				LastDisplayedStamina = Cur;
+				LastDisplayedMaxStamina = Max;
+				StaminaText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), Cur, Max)));
+			}
 		}
 	}
 }

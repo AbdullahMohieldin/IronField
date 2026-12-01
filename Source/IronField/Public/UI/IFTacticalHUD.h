@@ -22,16 +22,16 @@ public:
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD")
-	FLinearColor MarqueeFillColor = FLinearColor(0.15f, 0.65f, 1.f, 0.16f);
+	FLinearColor MarqueeFillColor = FLinearColor(0.068f, 0.198f, 0.386f, 0.14f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD")
-	FLinearColor MarqueeBorderColor = FLinearColor(0.35f, 0.82f, 1.f, 0.92f);
+	FLinearColor MarqueeBorderColor = FLinearColor(0.068f, 0.198f, 0.386f, 0.90f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD", meta = (ClampMin = "0.5"))
 	float MarqueeBorderThickness = 1.5f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD")
-	FLinearColor FormationFacingArrowColor = FLinearColor(0.95f, 0.78f, 0.30f, 0.95f);
+	FLinearColor FormationFacingArrowColor = FLinearColor(0.665f, 0.429f, 0.102f, 0.95f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD", meta = (ClampMin = "0.5"))
 	float FormationFacingArrowThickness = 2.0f;

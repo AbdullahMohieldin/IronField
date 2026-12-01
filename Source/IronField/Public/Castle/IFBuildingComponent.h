@@ -105,6 +105,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "IronField|Build")
 	bool DemolishSelectedStructure();
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Build|Selection")
+	class AIFGateDoor* ResolveGateDoorForStructure(AIFStructure* TargetStructure) const;
+
 	// Invoked by AIFPlacementGhost::Tick ONLY while placement mode is active.
 	void UpdatePlacementPreview(bool bForceFullRefresh = false);
 

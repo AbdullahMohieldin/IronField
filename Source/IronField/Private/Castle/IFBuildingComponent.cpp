@@ -1,6 +1,7 @@
 #include "Castle/IFBuildingComponent.h"
 
 #include "Castle/IFBuildingSnapSolver.h"
+#include "Castle/IFGateDoor.h"
 #include "Castle/IFPlacementGhost.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureDataAsset.h"
@@ -378,6 +379,42 @@ bool UIFBuildingComponent::DemolishSelectedStructure()
 	TargetStructure->DemolishStructure();
 	OnStructureActionCompleted.Broadcast(EIFTacticalOrderType::DemolishStructure, DemolishLocation);
 	return true;
+}
+
+AIFGateDoor* UIFBuildingComponent::ResolveGateDoorForStructure(AIFStructure* TargetStructure) const
+{
+	if (!IsValid(TargetStructure) || !TargetStructure->IsStructureAlive())
+	{
+		return nullptr;
+	}
+
+	if (AIFGateDoor* const DirectDoor = Cast<AIFGateDoor>(TargetStructure))
+	{
+		return DirectDoor;
+	}
+
+	const UIFStructureDataAsset* const StructDA = TargetStructure->GetStructureData();
+	if (IsValid(StructDA) && StructDA->bSupportsGateDoor)
+	{
+		if (const UWorld* const World = GetWorld())
+		{
+			for (TActorIterator<AIFGateDoor> It(World); It; ++It)
+			{
+				AIFGateDoor* const Door = *It;
+				if (!IsValid(Door) || !Door->IsStructureAlive())
+				{
+					continue;
+				}
+				if (Door->GetHostGate() == TargetStructure
+					|| FVector::DistSquared2D(Door->GetActorLocation(), TargetStructure->GetActorLocation()) < FMath::Square(60.f))
+				{
+					return Door;
+				}
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 void UIFBuildingComponent::UnbindRelocatingStructureDelegate()

@@ -25,6 +25,7 @@ AIFGateDoor::AIFGateDoor()
 	InteractionBox->SetCollisionObjectType(ECC_WorldDynamic);
 	InteractionBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	InteractionBox->SetCollisionResponseToAllChannels(ECR_Ignore);
+	InteractionBox->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Overlap);
 	InteractionBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Overlap);
 	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Overlap);

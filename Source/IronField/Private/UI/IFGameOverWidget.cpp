@@ -1,9 +1,11 @@
 #include "UI/IFGameOverWidget.h"
 
+#include "Animation/WidgetAnimation.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Core/IFPlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "UI/IFUIStyleDataAsset.h"
 
 void UIFGameOverWidget::NativeConstruct()
 {
@@ -12,6 +14,7 @@ void UIFGameOverWidget::NativeConstruct()
 	if (IsValid(RestartButton))
 	{
 		RestartButton->OnClicked.AddUniqueDynamic(this, &UIFGameOverWidget::HandleRestartClicked);
+		RestartButton->SetKeyboardFocus();
 	}
 	if (IsValid(QuitButton))
 	{
@@ -19,6 +22,11 @@ void UIFGameOverWidget::NativeConstruct()
 	}
 
 	RefreshDisplay();
+
+	if (IsValid(Anim_ModalOpen))
+	{
+		PlayAnimationForward(Anim_ModalOpen);
+	}
 }
 
 void UIFGameOverWidget::NativeDestruct()
@@ -48,7 +56,10 @@ void UIFGameOverWidget::RefreshDisplay()
 	if (IsValid(ResultTitleText))
 	{
 		ResultTitleText->SetText(bVictory ? VictoryTitle : DefeatTitle);
-		ResultTitleText->SetColorAndOpacity(FSlateColor(bVictory ? VictoryTitleColor : DefeatTitleColor));
+		const FLinearColor TitleColor = IsValid(StyleAsset)
+			? (bVictory ? StyleAsset->BorderGoldActive : StyleAsset->TeamDuskHostile)
+			: (bVictory ? FLinearColor(0.665f, 0.429f, 0.102f, 1.f) : FLinearColor(0.366f, 0.032f, 0.032f, 1.f));
+		ResultTitleText->SetColorAndOpacity(FSlateColor(TitleColor));
 	}
 
 	if (IsValid(ResultSubtitleText))

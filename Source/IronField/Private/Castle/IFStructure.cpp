@@ -83,7 +83,7 @@ AIFStructure::AIFStructure()
 	OverheadWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("OverheadVitals"));
 	OverheadWidgetComponent->SetupAttachment(BoundsCollision);
 	OverheadWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
-	OverheadWidgetComponent->SetDrawSize(FVector2D(110.f, 16.f));
+	OverheadWidgetComponent->SetDrawSize(FVector2D(76.f, 7.f));
 	OverheadWidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, 340.f));
 	OverheadWidgetComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	OverheadWidgetComponent->SetCollisionResponseToAllChannels(ECR_Ignore);

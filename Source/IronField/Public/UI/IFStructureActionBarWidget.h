@@ -1,0 +1,85 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "IFStructureActionBarWidget.generated.h"
+
+class AIFGateDoor;
+class AIFStructure;
+class UButton;
+class UImage;
+class UProgressBar;
+class UTextBlock;
+class UIFHealthComponent;
+class UIFUIStyleDataAsset;
+
+DECLARE_DELEGATE(FOnIFStructureActionSimple);
+
+/**
+ * Dock Index 2: Selected Structure Inspector Bar.
+ * Shows structure silhouette, serif name, inline HP readout, and click-only action buttons
+ * (Move, Toggle Gate when applicable, Demolish disabled on Keep) — zero runtime NewObject widgets.
+ */
+UCLASS(Abstract)
+class IRONFIELD_API UIFStructureActionBarWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	void SetStyleAsset(const UIFUIStyleDataAsset* InStyle);
+	void BindToStructure(AIFStructure* Structure, AIFGateDoor* ResolvedGateDoor);
+	void ClearStructure();
+	void RefreshGateDoorLabel(const AIFGateDoor* GateDoor);
+
+	FOnIFStructureActionSimple OnMoveRequested;
+	FOnIFStructureActionSimple OnDemolishRequested;
+	FOnIFStructureActionSimple OnToggleGateRequested;
+
+protected:
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> StructureIconImage;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> StructureNameText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UProgressBar> StructureHealthBar;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> StructureHealthText;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> MoveStructureButton;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> DemolishStructureButton;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> ToggleGateButton;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> ToggleGateLabel;
+
+private:
+	UFUNCTION()
+	void HandleMoveClicked();
+
+	UFUNCTION()
+	void HandleDemolishClicked();
+
+	UFUNCTION()
+	void HandleToggleGateClicked();
+
+	UFUNCTION()
+	void HandleStructureHealthChanged(float Percent);
+
+	void UnbindHealth();
+	void UpdateHealthDisplay(float Percent);
+	void ReturnFocusToViewport() const;
+
+	TWeakObjectPtr<const UIFUIStyleDataAsset> CachedStyle;
+	TWeakObjectPtr<UIFHealthComponent> BoundHealthComponent;
+};

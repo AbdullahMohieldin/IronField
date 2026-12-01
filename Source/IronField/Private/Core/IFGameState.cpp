@@ -2,6 +2,7 @@
 
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
+#include "Combat/IFTeamTypes.h"
 #include "Core/IFGameMode.h"
 #include "Engine/World.h"
 
@@ -25,6 +26,10 @@ void AIFGameState::RegisterTerritory(AIFTerritory* Territory)
 
 	RegisteredTerritories.AddUnique(Territory);
 	Territory->OnTerritoryOwnershipChanged.AddUniqueDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
+
+	int32 Dawn = 0, Neutral = 0, Dusk = 0;
+	GetTerritoryCounts(Dawn, Neutral, Dusk);
+	OnTerritoryCountsChanged.Broadcast(Dawn, Neutral, Dusk);
 }
 
 void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
@@ -34,6 +39,10 @@ void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
 		Territory->OnTerritoryOwnershipChanged.RemoveDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
 	}
 	RegisteredTerritories.RemoveSingleSwap(Territory);
+
+	int32 Dawn = 0, Neutral = 0, Dusk = 0;
+	GetTerritoryCounts(Dawn, Neutral, Dusk);
+	OnTerritoryCountsChanged.Broadcast(Dawn, Neutral, Dusk);
 }
 
 int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
@@ -49,8 +58,38 @@ int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
 	return Count;
 }
 
+void AIFGameState::GetTerritoryCounts(int32& OutDawnCount, int32& OutNeutralCount, int32& OutDuskCount) const
+{
+	OutDawnCount = 0;
+	OutNeutralCount = 0;
+	OutDuskCount = 0;
+	for (const TWeakObjectPtr<AIFTerritory>& Ptr : RegisteredTerritories)
+	{
+		if (const AIFTerritory* const Territory = Ptr.Get(); IsValid(Territory))
+		{
+			const uint8 RawTeam = Territory->GetGenericTeamId().GetId();
+			if (RawTeam == IFTeamIds::Dawn)
+			{
+				++OutDawnCount;
+			}
+			else if (RawTeam == IFTeamIds::Dusk)
+			{
+				++OutDuskCount;
+			}
+			else
+			{
+				++OutNeutralCount;
+			}
+		}
+	}
+}
+
 void AIFGameState::HandleTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
 {
+	int32 Dawn = 0, Neutral = 0, Dusk = 0;
+	GetTerritoryCounts(Dawn, Neutral, Dusk);
+	OnTerritoryCountsChanged.Broadcast(Dawn, Neutral, Dusk);
+
 	if (const UWorld* const World = GetWorld())
 	{
 		if (AIFGameMode* const GM = World->GetAuthGameMode<AIFGameMode>())

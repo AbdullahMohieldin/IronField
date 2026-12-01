@@ -181,13 +181,13 @@ protected:
 	FGenericTeamId TeamID = FGenericTeamId(IFTeamIds::Dawn);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
-	FLinearColor DawnHealthBarColor = FLinearColor(0.18f, 0.56f, 1.0f, 1.0f);
+	FLinearColor DawnHealthBarColor = FLinearColor(0.068f, 0.198f, 0.386f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
-	FLinearColor DuskHealthBarColor = FLinearColor(0.85f, 0.16f, 0.16f, 1.0f);
+	FLinearColor DuskHealthBarColor = FLinearColor(0.366f, 0.032f, 0.032f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
-	FLinearColor NeutralHealthBarColor = FLinearColor(0.75f, 0.75f, 0.75f, 1.0f);
+	FLinearColor NeutralHealthBarColor = FLinearColor(0.254f, 0.235f, 0.198f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Tactical")
 	TSoftObjectPtr<UStaticMesh> SelectionRingMesh;

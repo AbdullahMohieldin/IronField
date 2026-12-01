@@ -7,34 +7,25 @@
 #include "Tactical/IFTacticalTypes.h"
 #include "IFTacticalHUDWidget.generated.h"
 
-class AIFGateDoor;
 class AIFStructure;
 class UBorder;
-class UButton;
-class UIFBuildingComponent;
-class UIFStructureDataAsset;
-class UIFTacticalCommandComponent;
-class UIFTacticalHUDWidget;
 class UTextBlock;
 class UWidget;
-
-UCLASS()
-class IRONFIELD_API UIFBuildSlotButtonProxy : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	int32 SlotIndex = INDEX_NONE;
-	TWeakObjectPtr<UIFTacticalHUDWidget> OwnerWidget;
-
-	UFUNCTION()
-	void HandleClicked();
-};
+class UWidgetAnimation;
+class UWidgetSwitcher;
+class UIFBuildPaletteWidget;
+class UIFBuildingComponent;
+class UIFSquadCommandBarWidget;
+class UIFStructureActionBarWidget;
+class UIFStructureDataAsset;
+class UIFTacticalCommandComponent;
+class UIFUIStyleDataAsset;
 
 /**
- * Contextual, event-driven Tactical Mode overlay (zero tick, zero Blueprint logic).
- * Supports progressive disclosure for squad badge, transient order confirmation toast,
- * adaptive control hints, and non-focusable clickable formation selector buttons.
+ * Zero-tick, event-driven Tactical Command Mode HUD coordinator.
+ * Orchestrates the Top Mode Crest and the Unified Bottom Context Dock
+ * (Slot 1: integrated Placement Status / Order Toast strip, Slot 2: ContextDockSwitcher
+ * between Build Palette / Squad Command Bar / Structure Action Bar, Slot 3: compact Hints).
  */
 UCLASS(Abstract)
 class IRONFIELD_API UIFTacticalHUDWidget : public UUserWidget
@@ -57,128 +48,68 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "IronField|Tactical|UI")
 	void RefreshBuildBar();
 
-	UFUNCTION(BlueprintCallable, Category = "IronField|Tactical|UI")
-	void SetInteractionPrompt(const FText& PromptText);
-
 	void RefreshTacticalAndPromptVisibility(bool bTacticalActive);
-
-	void HandleDynamicBuildSlotClicked(int32 SlotIndex);
 
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Tactical|UI")
+	TObjectPtr<UIFUIStyleDataAsset> StyleAsset;
+
+	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UWidget> TopModeBorder;
 
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> ModeStatusText;
 
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> SelectionBadgeBorder;
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UWidget> BottomDockRoot;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UBorder> StatusStripBorder;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> SelectedSquadText;
+	TObjectPtr<UBorder> StatusStripOutline;
 
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> OrderToastBorder;
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UTextBlock> StatusStripText;
 
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> LastOrderText;
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UWidgetSwitcher> ContextDockSwitcher;
 
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UIFBuildPaletteWidget> BuildPaletteWidget;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UIFSquadCommandBarWidget> SquadCommandBarWidget;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UIFStructureActionBarWidget> StructureActionBarWidget;
+
+	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UWidget> HintBannerBorder;
 
-	UPROPERTY(meta = (BindWidgetOptional))
+	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> ControlsHintText;
 
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> FormationBarContainer;
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> Anim_DockEnter;
 
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> LineFormationButton;
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> Anim_ToastSlide;
 
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> SquareFormationButton;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> CircleFormationButton;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UBorder> LineFormationHighlight;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UBorder> SquareFormationHighlight;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UBorder> CircleFormationHighlight;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> LineFormationLabel;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> SquareFormationLabel;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> CircleFormationLabel;
-
-	// --- Part 09 Contextual Build Bar (Keep, GuardTower, WallSegment) -------
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> BuildBarContainer;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> BuildKeepButton;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> BuildGuardTowerButton;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> BuildWallButton;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UBorder> BuildKeepHighlight;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UBorder> BuildGuardTowerHighlight;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UBorder> BuildWallHighlight;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> BuildPlacementStatusBorder;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> BuildPlacementStatusText;
-
-	// --- Part 09 Contextual Selected Structure Action Bar ------------------
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> StructureActionBarContainer;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> SelectedStructureNameText;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> MoveStructureButton;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> DemolishStructureButton;
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> Anim_PlacementReject;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|UI", meta = (ClampMin = "0.25"))
 	float OrderToastDurationSeconds = 1.75f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|UI")
-	FLinearColor ActiveFormationBrushColor = FLinearColor(0.32f, 0.24f, 0.08f, 0.95f);
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|UI")
-	FLinearColor InactiveFormationBrushColor = FLinearColor(0.05f, 0.05f, 0.06f, 0.84f);
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|UI")
-	FLinearColor ActiveFormationTextColor = FLinearColor(1.0f, 0.88f, 0.45f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|UI")
-	FLinearColor InactiveFormationTextColor = FLinearColor(0.76f, 0.75f, 0.72f, 1.0f);
-
 private:
+	static constexpr int32 DockIndex_BuildPalette = 0;
+	static constexpr int32 DockIndex_SquadCommand = 1;
+	static constexpr int32 DockIndex_StructureAction = 2;
+
 	UFUNCTION()
 	void HandleTacticalModeChanged(bool bIsTacticalModeActive);
 
@@ -203,90 +134,25 @@ private:
 	UFUNCTION()
 	void HandleSelectedStructureChanged(AIFStructure* SelectedStructure);
 
-	UFUNCTION()
-	void HandleLineFormationClicked();
+	void HandleBuildCardSelected(UIFStructureDataAsset* StructureData);
+	void HandleFormationRequested(EIFTacticalFormationType FormationType);
+	void HandleOpenBuildPaletteRequested();
+	void HandleMoveStructureRequested();
+	void HandleDemolishStructureRequested();
+	void HandleToggleGateRequested();
 
-	UFUNCTION()
-	void HandleSquareFormationClicked();
-
-	UFUNCTION()
-	void HandleCircleFormationClicked();
-
-	UFUNCTION()
-	void HandleBuildKeepClicked();
-
-	UFUNCTION()
-	void HandleBuildGuardTowerClicked();
-
-	UFUNCTION()
-	void HandleBuildWallClicked();
-
-	UFUNCTION()
-	void HandleMoveStructureClicked();
-
-	UFUNCTION()
-	void HandleDemolishStructureClicked();
-
-	UFUNCTION()
-	void HandleToggleGateClicked();
-
-	void ConfigureFormationButtons();
-	void UnbindFormationButtons();
-	void ConfigureBuildButtons();
-	void UnbindBuildButtons();
-	void ConfigureStructureActionButtons();
-	void UnbindStructureActionButtons();
-	void SelectFormationFromButton(EIFTacticalFormationType FormationType);
-	void SelectBuildStructureFromButton(EIFStructureType StructureType);
-	void UpdateSelectionState(int32 SelectedUnitCount);
-	void UpdateSelectedStructureState(AIFStructure* SelectedStructure);
-	void UpdateFormationHighlight(EIFTacticalFormationType ActiveType);
-	void UpdateBuildHighlight(bool bIsPlacementActive, const UIFStructureDataAsset* ActiveData);
-	void UpdateControlsHintText(int32 SelectedUnitCount, bool bIsPlacementActive);
+	void RefreshActiveDockTab();
+	void UpdateControlsHintText();
 	void ShowOrderToast(EIFTacticalOrderType OrderType);
 	void HideOrderToast();
-	void EndStatusFlash();
+	void ApplyStatusStripVisual(const FText& Label, const FLinearColor& Fill, const FLinearColor& Border, const FLinearColor& TextColor);
 
 	TWeakObjectPtr<UIFTacticalCommandComponent> BoundTacticalComponent;
 	TWeakObjectPtr<UIFBuildingComponent> BoundBuildingComponent;
 	FTimerHandle OrderToastTimerHandle;
-	FTimerHandle StatusFlashTimerHandle;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UIFBuildSlotButtonProxy>> DynamicBuildProxies;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UBorder>> DynamicBuildBorders;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTextBlock>> DynamicBuildLabels;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTextBlock>> DynamicBuildRoleLabels;
-
-	TArray<TWeakObjectPtr<UIFStructureDataAsset>> DynamicBuildDataAssets;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> InteractionPromptBorder;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> InteractionPromptText;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UButton> ToggleGateButton;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> ToggleGateButtonLabel;
-
-	FText ActiveInteractionPromptText;
 	bool bIsTacticalOverlayActive = false;
-
-	void EnsureInteractionPromptCreated();
-	void EnsureToggleGateButtonCreated();
-	void RefreshToggleGateButtonLabel(const AIFGateDoor* GateDoor);
-	AIFGateDoor* ResolveSelectedGateDoor(AIFStructure* SelectedStructure) const;
-
-	bool bHasCachedBuildStyle = false;
-	FButtonStyle CachedBuildButtonStyle;
-	FSlateFontInfo CachedBuildLabelFont;
+	bool bUserForcedBuildTab = false;
+	bool bOrderToastVisible = false;
+	int32 ActiveDockIndex = INDEX_NONE;
 };

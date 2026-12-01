@@ -174,6 +174,13 @@ void AIFPlayerController::TogglePause()
 		return;
 	}
 
+	// Consume Esc to cancel active Build Placement before opening the Pause Menu.
+	if (!UGameplayStatics::IsGamePaused(this) && IsValid(BuildingSystem) && BuildingSystem->IsInBuildPlacementMode())
+	{
+		BuildingSystem->CancelBuildPlacement();
+		return;
+	}
+
 	SetMatchPaused(!UGameplayStatics::IsGamePaused(this));
 }
 
@@ -233,7 +240,7 @@ void AIFPlayerController::ShowPauseMenu()
 	PauseMenuWidget = CreateWidget<UUserWidget>(this, PauseMenuWidgetClass);
 	if (IsValid(PauseMenuWidget))
 	{
-		PauseMenuWidget->AddToViewport();
+		PauseMenuWidget->AddToViewport(90);
 	}
 }
 
@@ -315,6 +322,10 @@ void AIFPlayerController::ApplyGameplayInputMode(bool bFlushKeys)
 	FInputModeGameOnly InputMode;
 	SetInputMode(InputMode);
 	bShowMouseCursor = false;
+	if (IsValid(PlayerHUDWidget))
+	{
+		PlayerHUDWidget->SetTacticalOverlayActive(false);
+	}
 	if (bFlushKeys)
 	{
 		FlushPressedKeys();
@@ -328,6 +339,10 @@ void AIFPlayerController::ApplyTacticalInputMode()
 	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::LockInFullscreen);
 	SetInputMode(InputMode);
 	bShowMouseCursor = true;
+	if (IsValid(PlayerHUDWidget))
+	{
+		PlayerHUDWidget->SetTacticalOverlayActive(true);
+	}
 }
 
 void AIFPlayerController::ApplyPauseInputMode()
@@ -342,17 +357,18 @@ void AIFPlayerController::ApplyPauseInputMode()
 void AIFPlayerController::ApplyUIInputMode()
 {
 	FInputModeUIOnly InputMode;
+	if (IsValid(GameOverScreenWidget))
+	{
+		InputMode.SetWidgetToFocus(GameOverScreenWidget->TakeWidget());
+	}
 	SetInputMode(InputMode);
 	bShowMouseCursor = true;
 }
 
 void AIFPlayerController::SetInteractionPromptText(const FText& PromptText)
 {
-	if (IsValid(TacticalCommandComponent))
+	if (IsValid(PlayerHUDWidget))
 	{
-		if (UIFTacticalHUDWidget* const HUD = TacticalCommandComponent->GetTacticalHUDWidget())
-		{
-			HUD->SetInteractionPrompt(PromptText);
-		}
+		PlayerHUDWidget->SetInteractionPrompt(PromptText);
 	}
 }

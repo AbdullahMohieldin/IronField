@@ -7,6 +7,8 @@
 
 class UButton;
 class UTextBlock;
+class UWidgetAnimation;
+class UIFUIStyleDataAsset;
 
 /**
  * End-of-match Victory / Defeat overlay bound to WBP_GameOver.
@@ -25,6 +27,9 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI")
+	TObjectPtr<UIFUIStyleDataAsset> StyleAsset;
+
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> ResultTitleText;
 
@@ -37,11 +42,8 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> QuitButton;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
-	FLinearColor VictoryTitleColor = FLinearColor(0.96f, 0.78f, 0.26f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
-	FLinearColor DefeatTitleColor = FLinearColor(0.86f, 0.16f, 0.16f, 1.0f);
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> Anim_ModalOpen;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
 	FText VictoryTitle = NSLOCTEXT("IronField", "VictoryTitle", "VICTORY");
