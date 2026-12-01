@@ -49,6 +49,7 @@ AIFPlayerCharacter::AIFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	CameraBoom->bUsePawnControlRotation = true;
 	CameraBoom->bEnableCameraLag = true;
 	CameraBoom->bEnableCameraRotationLag = true;
+	CameraBoom->bUseCameraLagSubstepping = true;
 	CameraBoom->CameraLagSpeed = 12.f;
 	CameraBoom->CameraRotationLagSpeed = 15.f;
 	CameraBoom->bDoCollisionTest = true;
@@ -66,6 +67,8 @@ AIFPlayerCharacter::AIFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		Movement->bOrientRotationToMovement = false;
 		Movement->bUseControllerDesiredRotation = true;
 		Movement->RotationRate = FRotator(0.f, 720.f, 0.f);
+		Movement->BrakingFrictionFactor = 1.f;
+		Movement->BrakingDecelerationWalking = 1200.f;
 	}
 
 	SetGenericTeamId(FGenericTeamId(IFTeamIds::Dawn));
@@ -316,7 +319,7 @@ void AIFPlayerCharacter::Move(const FInputActionValue& Value)
 	}
 
 	const UIFCombatComponent* const Combat = GetCombatComponent();
-	if (IsValid(Combat) && (Combat->IsStunned() || Combat->IsInHitReact()))
+	if (IsValid(Combat) && Combat->IsMovementLocked())
 	{
 		CachedMovementInput = FVector2D::ZeroVector;
 		return;
@@ -435,6 +438,24 @@ void AIFPlayerCharacter::HandleStaminaDepleted()
 
 void AIFPlayerCharacter::HandleCombatStateChanged(EIFCombatState, EIFCombatState)
 {
+	const UIFCombatComponent* const Combat = GetCombatComponent();
+	if (IsValid(Combat) && Combat->IsMovementLocked())
+	{
+		CachedMovementInput = FVector2D::ZeroVector;
+		if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
+		{
+			if (Movement->IsFalling())
+			{
+				Movement->Velocity.X = 0.f;
+				Movement->Velocity.Y = 0.f;
+			}
+			else
+			{
+				Movement->StopMovementImmediately();
+			}
+		}
+	}
+
 	UpdateMovementSpeed();
 	UpdateSprintState();
 }
@@ -496,7 +517,7 @@ float AIFPlayerCharacter::CalculateDesiredMovementSpeed() const
 	const UIFCombatComponent* const Combat = GetCombatComponent();
 	if (IsValid(Combat))
 	{
-		if (Combat->IsStunned() || Combat->IsInHitReact())
+		if (Combat->IsMovementLocked())
 		{
 			return 0.f;
 		}

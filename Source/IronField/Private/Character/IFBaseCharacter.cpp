@@ -38,6 +38,9 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
+		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
+		MeshComp->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Always;
+		MeshComp->SetBoundsScale(2.0f);
 	}
 }
 
@@ -116,6 +119,9 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
+		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
+		MeshComp->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Always;
+		MeshComp->SetBoundsScale(2.0f);
 	}
 
 	UCapsuleComponent* const Capsule = GetCapsuleComponent();
@@ -268,7 +274,8 @@ void AIFBaseCharacter::HandleDeath(AActor*)
 	{
 		if (UAnimInstance* const AnimInstance = MeshComp->GetAnimInstance())
 		{
-			AnimInstance->Montage_Stop(DeathMontageBlendOutTime);
+			// Passing nullptr stops all active montages across every slot group (UpperBody, FullBody, HitReact).
+			AnimInstance->Montage_Stop(DeathMontageBlendOutTime, nullptr);
 		}
 	}
 

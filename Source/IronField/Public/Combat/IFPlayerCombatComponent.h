@@ -53,12 +53,14 @@ protected:
 private:
 	bool PlayGuardAttack();
 	void TriggerGuardBreak();
+	void HandleGuardBreakMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 InstanceID);
 	void HandleGuardBreakEnded();
 	void HandleFallbackComboWindow();
 	void ClearComboWindowState();
 	void TryResumeBlock();
 	void SnapOwnerYawToController();
 
+	int32 GuardBreakMontageInstanceID = INDEX_NONE;
 	bool bBlockInputHeld = false;
 	bool bAttackBuffered = false;
 	bool bComboWindowOpen = false;

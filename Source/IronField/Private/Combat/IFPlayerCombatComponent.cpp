@@ -192,6 +192,7 @@ bool UIFPlayerCombatComponent::PlayGuardAttack()
 void UIFPlayerCombatComponent::TriggerGuardBreak()
 {
 	InvalidateMontageExecution();
+	GuardBreakMontageInstanceID = INDEX_NONE;
 	bAttackBuffered = false;
 	ClearComboWindowState();
 	CloseHitWindow();
@@ -203,30 +204,50 @@ void UIFPlayerCombatComponent::TriggerGuardBreak()
 	SetCombatState(EIFCombatState::Stunned);
 
 	UAnimMontage* const GuardBreakMontage = IsValid(LoadedCombatData) ? LoadedCombatData->ShieldBlock.GuardBreakMontage.Get() : nullptr;
-	float Duration = 0.f;
+	FAnimMontageInstance* GuardBreakInstance = nullptr;
 	if (IsValid(GuardBreakMontage) && IsValid(CachedAnimInstance))
 	{
-		Duration = CachedAnimInstance->Montage_Play(GuardBreakMontage, 1.f, EMontagePlayReturnType::Duration);
+		const float PlayLength = CachedAnimInstance->Montage_Play(GuardBreakMontage, 1.f, EMontagePlayReturnType::Duration);
+		if (PlayLength > 0.f)
+		{
+			GuardBreakInstance = CachedAnimInstance->GetActiveInstanceForMontage(GuardBreakMontage);
+		}
 	}
 
-	if (Duration <= 0.f)
+	if (GuardBreakInstance)
 	{
-		Duration = IsValid(LoadedCombatData) ? LoadedCombatData->ShieldBlock.FallbackGuardBreakDurationSeconds : 2.0f;
+		GuardBreakMontageInstanceID = GuardBreakInstance->GetInstanceID();
+		GuardBreakInstance->OnMontageBlendingOutStarted.BindUObject(
+			this, &UIFPlayerCombatComponent::HandleGuardBreakMontageBlendingOut, GuardBreakMontageInstanceID);
 	}
-
-	if (UWorld* const World = GetWorld())
+	else if (UWorld* const World = GetWorld())
 	{
+		// Fallback timer only when the guard-break montage is unassigned or fails to play.
+		const float FallbackDuration = IsValid(LoadedCombatData) ? LoadedCombatData->ShieldBlock.FallbackGuardBreakDurationSeconds : 2.0f;
 		World->GetTimerManager().SetTimer(
 			GuardBreakTimerHandle,
 			this,
 			&UIFPlayerCombatComponent::HandleGuardBreakEnded,
-			Duration,
+			FallbackDuration,
 			false);
 	}
 }
 
+void UIFPlayerCombatComponent::HandleGuardBreakMontageBlendingOut(UAnimMontage*, bool, int32 InstanceID)
+{
+	if (InstanceID == INDEX_NONE || InstanceID != GuardBreakMontageInstanceID)
+	{
+		return;
+	}
+
+	GuardBreakMontageInstanceID = INDEX_NONE;
+	HandleGuardBreakEnded();
+}
+
 void UIFPlayerCombatComponent::HandleGuardBreakEnded()
 {
+	GuardBreakMontageInstanceID = INDEX_NONE;
+
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(GuardBreakTimerHandle);
@@ -493,6 +514,11 @@ const FIFMeleeAttackStep* UIFPlayerCombatComponent::GetCurrentStep() const
 
 void UIFPlayerCombatComponent::HandleMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
 {
+	if (bInterrupted)
+	{
+		ClearComboWindowState();
+	}
+
 	if (bIsLeapSlamming || bIsExecutingGuardAttack)
 	{
 		bIsLeapSlamming = false;
@@ -575,6 +601,8 @@ void UIFPlayerCombatComponent::ClearComboWindowState()
 
 void UIFPlayerCombatComponent::HandleOwnerDeath()
 {
+	GuardBreakMontageInstanceID = INDEX_NONE;
+
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(GuardBreakTimerHandle);
@@ -590,6 +618,8 @@ void UIFPlayerCombatComponent::HandleOwnerDeath()
 
 void UIFPlayerCombatComponent::HandleOwnerRevived()
 {
+	GuardBreakMontageInstanceID = INDEX_NONE;
+
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(GuardBreakTimerHandle);
@@ -606,6 +636,8 @@ void UIFPlayerCombatComponent::HandleOwnerRevived()
 
 void UIFPlayerCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GuardBreakMontageInstanceID = INDEX_NONE;
+
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(GuardBreakTimerHandle);

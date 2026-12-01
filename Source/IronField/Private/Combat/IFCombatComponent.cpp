@@ -58,7 +58,7 @@ void UIFCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bCombatReady = false;
 	InvalidateMontageExecution();
-	ActiveFlinchMontage.Reset();
+	HitReactMontageInstanceID = INDEX_NONE;
 
 	if (DataLoadHandle.IsValid())
 	{
@@ -361,6 +361,11 @@ void UIFCombatComponent::HandleOwnedMontageBlendingOut(UAnimMontage* Montage, bo
 
 void UIFCombatComponent::HandleMontageBlendingOut(UAnimMontage*, bool bInterrupted)
 {
+	if (bInterrupted)
+	{
+		CloseHitWindow();
+	}
+
 	const int32 FinishingInstanceID = CurrentMontageInstanceID;
 	if (!bInterrupted && TryBufferedAdvance())
 	{
@@ -491,21 +496,30 @@ void UIFCombatComponent::PlayDirectionalHitReact(AActor* DamageCauser, AControll
 		MutableWorld->GetTimerManager().ClearTimer(ComboResetTimerHandle);
 	}
 
-	ActiveFlinchMontage.Reset();
+	HitReactMontageInstanceID = INDEX_NONE;
 	SetCombatState(EIFCombatState::HitReact);
-	const float Duration = CachedAnimInstance->Montage_Play(
+	const float PlayLength = CachedAnimInstance->Montage_Play(
 		MontageToPlay,
 		1.f,
 		EMontagePlayReturnType::Duration);
-	const float FallbackDuration = (Duration > 0.f) ? Duration : 0.5f;
+	FAnimMontageInstance* const HitReactInstance = (PlayLength > 0.f && IsValid(CachedAnimInstance))
+		? CachedAnimInstance->GetActiveInstanceForMontage(MontageToPlay)
+		: nullptr;
 
-	if (UWorld* const MutableWorld = GetWorld())
+	if (HitReactInstance)
 	{
+		HitReactMontageInstanceID = HitReactInstance->GetInstanceID();
+		HitReactInstance->OnMontageBlendingOutStarted.BindUObject(
+			this, &UIFCombatComponent::HandleHitReactMontageBlendingOut, HitReactMontageInstanceID);
+	}
+	else if (UWorld* const MutableWorld = GetWorld())
+	{
+		// Fallback timer only when the montage fails to start.
 		MutableWorld->GetTimerManager().SetTimer(
 			HitReactTimerHandle,
 			this,
 			&UIFCombatComponent::OnHitReactFinished,
-			FallbackDuration,
+			0.5f,
 			false);
 	}
 
@@ -586,39 +600,32 @@ UAnimMontage* UIFCombatComponent::ResolveDirectionalHitReactMontage(AActor* Dama
 
 bool UIFCombatComponent::PlayAdditiveFlinchMontage(UAnimMontage* MontageToPlay)
 {
-	if (!IsValid(CachedAnimInstance) || !IsValid(MontageToPlay))
+	if (!IsValid(CachedAnimInstance) || !IsValid(MontageToPlay)
+		|| !OwnerCharacter.IsValid() || OwnerCharacter->IsDead() || CombatState == EIFCombatState::Dead)
 	{
 		return false;
 	}
 
-	if (UAnimMontage* const PreviousFlinch = ActiveFlinchMontage.Get())
+	// HitReact montages live in their own HitReact slot group, so standard Montage_Play
+	// replaces only prior flinches without interrupting UpperBody or FullBody montages.
+	return CachedAnimInstance->Montage_Play(MontageToPlay, 1.f) > 0.f;
+}
+
+void UIFCombatComponent::HandleHitReactMontageBlendingOut(UAnimMontage*, bool, int32 InstanceID)
+{
+	if (InstanceID == INDEX_NONE || InstanceID != HitReactMontageInstanceID)
 	{
-		if (CachedAnimInstance->Montage_IsPlaying(PreviousFlinch))
-		{
-			CachedAnimInstance->Montage_Stop(0.05f, PreviousFlinch);
-		}
+		return;
 	}
 
-	// bStopAllMontages = false skips group stopping so additive HitReactSlot flinches overlap active DefaultSlot attacks.
-	const float PlayLength = CachedAnimInstance->Montage_Play(
-		MontageToPlay,
-		1.f,
-		EMontagePlayReturnType::MontageLength,
-		0.f,
-		false);
-
-	if (PlayLength > 0.f)
-	{
-		ActiveFlinchMontage = MontageToPlay;
-		return true;
-	}
-
-	ActiveFlinchMontage.Reset();
-	return false;
+	HitReactMontageInstanceID = INDEX_NONE;
+	OnHitReactFinished();
 }
 
 void UIFCombatComponent::OnHitReactFinished()
 {
+	HitReactMontageInstanceID = INDEX_NONE;
+
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(HitReactTimerHandle);
@@ -633,9 +640,9 @@ void UIFCombatComponent::OnHitReactFinished()
 void UIFCombatComponent::HandleOwnerDeath()
 {
 	InvalidateMontageExecution();
+	HitReactMontageInstanceID = INDEX_NONE;
 	CurrentStepIndex = INDEX_NONE;
 	LastFinishedStepIndex = INDEX_NONE;
-	ActiveFlinchMontage.Reset();
 	CloseHitWindow();
 	RestoreAnimTickOption();
 
@@ -651,11 +658,11 @@ void UIFCombatComponent::HandleOwnerDeath()
 void UIFCombatComponent::HandleOwnerRevived()
 {
 	InvalidateMontageExecution();
+	HitReactMontageInstanceID = INDEX_NONE;
 	CurrentStepIndex = INDEX_NONE;
 	LastFinishedStepIndex = INDEX_NONE;
 	NextHitReactAllowedTime = 0.f;
 	NextAdditiveFlinchAllowedTime = 0.f;
-	ActiveFlinchMontage.Reset();
 
 	if (UWorld* const World = GetWorld())
 	{
@@ -823,9 +830,11 @@ void UIFCombatComponent::EnableAttackAnimTickOption()
 		if (!bHasSavedAnimTickOption)
 		{
 			SavedAnimTickOption = MeshComp->VisibilityBasedAnimTickOption;
+			bSavedEnableURO = MeshComp->bEnableUpdateRateOptimizations;
 			bHasSavedAnimTickOption = true;
 		}
-		// Refresh bones off-screen during attacks so melee socket sweeps stay accurate without calling RefreshBoneTransforms inside AnimNotifies.
+		// Refresh bones off-screen and suspend URO frame-skipping during attacks so melee socket sweeps stay exact.
+		MeshComp->bEnableUpdateRateOptimizations = false;
 		MeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	}
 }
@@ -840,6 +849,7 @@ void UIFCombatComponent::RestoreAnimTickOption()
 	bHasSavedAnimTickOption = false;
 	if (USkeletalMeshComponent* const MeshComp = OwnerCharacter.IsValid() ? OwnerCharacter->GetMesh() : nullptr)
 	{
+		MeshComp->bEnableUpdateRateOptimizations = bSavedEnableURO;
 		MeshComp->VisibilityBasedAnimTickOption = SavedAnimTickOption;
 	}
 }

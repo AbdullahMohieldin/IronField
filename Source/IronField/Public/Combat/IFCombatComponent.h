@@ -46,6 +46,14 @@ public:
 	bool IsStunned() const { return CombatState == EIFCombatState::Stunned; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Combat")
+	bool IsMovementLocked() const
+	{
+		return CombatState == EIFCombatState::HitReact
+			|| CombatState == EIFCombatState::Stunned
+			|| CombatState == EIFCombatState::Dead;
+	}
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Combat")
 	bool IsCombatReady() const { return bCombatReady; }
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Combat")
@@ -109,9 +117,9 @@ protected:
 	TObjectPtr<UIFStaminaComponent> Stamina;
 
 	TWeakObjectPtr<AIFBaseCharacter> OwnerCharacter;
-	TWeakObjectPtr<UAnimMontage> ActiveFlinchMontage;
 
 	int32 CurrentMontageInstanceID = INDEX_NONE;
+	int32 HitReactMontageInstanceID = INDEX_NONE;
 	int32 CurrentStepIndex = INDEX_NONE;
 	int32 LastFinishedStepIndex = INDEX_NONE;
 	bool bCombatReady = false;
@@ -121,6 +129,7 @@ protected:
 
 private:
 	void HandleOwnedMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 InstanceID);
+	void HandleHitReactMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 InstanceID);
 	void HandleCombatDataLoaded();
 	void HandleStepAssetsLoaded();
 	bool AreRequiredAssetsLoaded() const;
@@ -140,6 +149,7 @@ private:
 
 	bool bHitWindowOpen = false;
 	bool bHasSavedAnimTickOption = false;
+	bool bSavedEnableURO = false;
 	EVisibilityBasedAnimTickOption SavedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
 
 	float NextHitReactAllowedTime = 0.f;
