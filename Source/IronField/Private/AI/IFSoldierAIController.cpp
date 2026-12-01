@@ -16,6 +16,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Sight.h"
@@ -134,6 +135,10 @@ void AIFSoldierAIController::OnPossess(APawn* InPawn)
 	}
 
 	SetGenericTeamId(Soldier->GetGenericTeamId());
+	if (UPathFollowingComponent* const PathComp = GetPathFollowingComponent())
+	{
+		PathComp->SetComponentTickEnabled(true);
+	}
 	if (UAIPerceptionComponent* const PerceptionComp = GetAIPerceptionComponent())
 	{
 		PerceptionComp->RequestStimuliListenerUpdate();
@@ -166,6 +171,14 @@ void AIFSoldierAIController::CleanupActiveSession()
 	}
 
 	StopMovement();
+	if (UPathFollowingComponent* const PathComp = GetPathFollowingComponent())
+	{
+		PathComp->SetComponentTickEnabled(false);
+	}
+	if (UAIPerceptionComponent* const PerceptionComp = GetAIPerceptionComponent())
+	{
+		PerceptionComp->ForgetAll();
+	}
 
 	if (UIFHealthComponent* const Health = BoundHealthComponent.Get())
 	{

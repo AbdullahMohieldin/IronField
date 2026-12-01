@@ -45,11 +45,19 @@ AIFSoldierCharacter::AIFSoldierCharacter(const FObjectInitializer& ObjectInitial
 	}
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
+		// Keep mesh collision disabled while alive so Chaos does not sync 18 kinematic ragdoll bodies per soldier; CapsuleComponent handles all queries.
+		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCustomNavigableGeometry(EHasCustomNavigableGeometry::No);
 		MeshComp->SetCanEverAffectNavigation(false);
-		// Keep pose ticking off-screen so attack AnimNotifies still fire outside the camera frustum.
-		MeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+		MeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+		MeshComp->bEnableUpdateRateOptimizations = true;
+		MeshComp->bComponentUseFixedSkelBounds = true;
+		MeshComp->bUpdateOverlapsOnAnimationFinalize = false;
+		MeshComp->SetAllowAnimCurveEvaluation(false);
+		MeshComp->bSkipKinematicUpdateWhenInterpolating = true;
+		MeshComp->bSkipBoundsUpdateWhenInterpolating = true;
+		MeshComp->bDeferKinematicBoneUpdate = true;
 	}
 
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
@@ -63,13 +71,17 @@ AIFSoldierCharacter::AIFSoldierCharacter(const FObjectInitializer& ObjectInitial
 		Movement->BrakingDecelerationWalking = 1200.f;
 
 		Movement->bUseRVOAvoidance = false;
+		Movement->bEnablePhysicsInteraction = false;
+		Movement->bAlwaysCheckFloor = false;
+		Movement->bComponentShouldUpdatePhysicsVolume = false;
+		Movement->MaxSimulationIterations = 2;
 	}
 
 	OverheadWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("OverheadVitals"));
 	OverheadWidgetComponent->SetupAttachment(GetRootComponent());
 	OverheadWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
 	OverheadWidgetComponent->SetTickMode(ETickMode::Automatic);
-	OverheadWidgetComponent->SetDrawSize(FVector2D(88.f, 16.f));
+	OverheadWidgetComponent->SetDrawSize(FVector2D(48.f, 6.f));
 	OverheadWidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, 118.f));
 	OverheadWidgetComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	OverheadWidgetComponent->SetGenerateOverlapEvents(false);
@@ -92,6 +104,24 @@ AIFSoldierCharacter::AIFSoldierCharacter(const FObjectInitializer& ObjectInitial
 void AIFSoldierCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (USkeletalMeshComponent* const MeshComp = GetMesh())
+	{
+		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (FAnimUpdateRateParameters* const RateParams = MeshComp->AnimUpdateRateParams)
+		{
+			RateParams->bShouldUseLodMap = true;
+			RateParams->LODToFrameSkipMap.Reset();
+			RateParams->LODToFrameSkipMap.Add(0, 0);
+			RateParams->LODToFrameSkipMap.Add(1, 1);
+			RateParams->LODToFrameSkipMap.Add(2, 2);
+			RateParams->LODToFrameSkipMap.Add(3, 3);
+			RateParams->LODToFrameSkipMap.Add(4, 4);
+			RateParams->bInterpolateSkippedFrames = true;
+			RateParams->MaxEvalRateForInterpolation = 4;
+			RateParams->BaseNonRenderedUpdateRate = 8;
+		}
+	}
 
 	// OnPossess can run before BeginPlay, so do not overwrite an anchor already set there.
 	if (!bHasAnchorLocation)
@@ -135,6 +165,7 @@ void AIFSoldierCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RagdollTransitionTimerHandle);
+		World->GetTimerManager().ClearTimer(RagdollFreezeTimerHandle);
 	}
 
 	Super::EndPlay(EndPlayReason);
@@ -170,6 +201,11 @@ void AIFSoldierCharacter::OnDeathStarted()
 	{
 		StaminaComponent->StopContinuousDrain();
 		StaminaComponent->SetComponentTickEnabled(false);
+	}
+
+	if (UCharacterMovementComponent* const Movement = GetCharacterMovement(); IsValid(Movement) && !Movement->IsFalling())
+	{
+		Movement->SetComponentTickEnabled(false);
 	}
 
 	// Stop, detach, and destroy AIController immediately so dead units do not tick Perception/BT during CorpseLifeSpan.
@@ -221,6 +257,7 @@ void AIFSoldierCharacter::ActivateRagdollDeath()
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RagdollTransitionTimerHandle);
+		World->GetTimerManager().ClearTimer(RagdollFreezeTimerHandle);
 	}
 
 	if (!IsDead())
@@ -245,12 +282,16 @@ void AIFSoldierCharacter::ActivateRagdollDeath()
 	{
 		Movement->StopMovementImmediately();
 		Movement->DisableMovement();
+		Movement->SetComponentTickEnabled(false);
 	}
 
 	if (UAnimInstance* const AnimInstance = MeshComp->GetAnimInstance())
 	{
 		AnimInstance->Montage_Stop(0.f);
 	}
+
+	// Disable fixed bounds while ragdolling so falling corpses never frustum-cull prematurely.
+	MeshComp->bComponentUseFixedSkelBounds = false;
 
 	auto ApplyRagdollCollision = [MeshComp]()
 	{
@@ -286,6 +327,42 @@ void AIFSoldierCharacter::ActivateRagdollDeath()
 
 		ImpulseDir = (ImpulseDir + FVector(0.f, 0.f, 0.25f)).GetSafeNormal();
 		MeshComp->AddImpulse(ImpulseDir * RagdollDeathImpulse, NAME_None, true);
+	}
+
+	if (RagdollFreezeDelaySeconds > 0.f)
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(
+				RagdollFreezeTimerHandle,
+				this,
+				&AIFSoldierCharacter::FreezeSettledRagdoll,
+				RagdollFreezeDelaySeconds,
+				false);
+		}
+	}
+}
+
+void AIFSoldierCharacter::FreezeSettledRagdoll()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RagdollFreezeTimerHandle);
+	}
+
+	if (!IsDead())
+	{
+		return;
+	}
+
+	if (USkeletalMeshComponent* const MeshComp = GetMesh())
+	{
+		MeshComp->PutAllRigidBodiesToSleep();
+		MeshComp->SetAllBodiesSimulatePhysics(false);
+		MeshComp->SetSimulatePhysics(false);
+		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		MeshComp->bPauseAnims = true;
+		MeshComp->SetComponentTickEnabled(false);
 	}
 }
 
@@ -476,9 +553,9 @@ void AIFSoldierCharacter::UpdateOverheadWidgetVisibility()
 	const UIFHealthComponent* const Health = GetHealthComponent();
 	const bool bDamaged = IsValid(Health)
 		&& (Health->GetCurrentHealth() < Health->GetMaxHealth() - KINDA_SMALL_NUMBER);
-	const bool bSelectedInTactical = bIsTacticalSelected && bSelectionRingDisplayEnabled;
 	const bool bHostileTargeted = (TacticalRingMode == EIFTacticalRingMode::HostileTarget);
-	const bool bShouldShow = bDamaged || bSelectedInTactical || bHostileTargeted;
+	// Show overhead bars only when damaged or hostile-targeted so full-HP selected squads use ground rings without bar soup.
+	const bool bShouldShow = bDamaged || bHostileTargeted;
 
 	// Toggle the inner widget instead of the Screen WidgetComponent to avoid triggering NativeDestruct.
 	OverheadWidgetComponent->SetVisibility(true);

@@ -217,11 +217,15 @@ void UIFCrowdSubsystem::Tick(float DeltaTime)
 
 	UWorld* const World = GetWorld();
 	UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const uint32 CombatBatchParity = static_cast<uint32>(GFrameCounter & 1ULL);
+	const float CombatDt = FMath::Min(DeltaTime * 2.f, 0.1f);
 
 	for (int32 SelfIdx = 0; SelfIdx < CachedUnits.Num(); ++SelfIdx)
 	{
 		const FUnitSnapshot& Self = CachedUnits[SelfIdx];
-		if (!Self.bReceivesCombatPush && !(Self.bReceivesHeroParting && bHeroMoving))
+		const bool bRunHeroParting = Self.bReceivesHeroParting && bHeroMoving;
+		const bool bRunCombatPush = Self.bReceivesCombatPush && ((static_cast<uint32>(SelfIdx) & 1U) == CombatBatchParity);
+		if (!bRunHeroParting && !bRunCombatPush)
 		{
 			continue;
 		}
@@ -303,7 +307,8 @@ void UIFCrowdSubsystem::Tick(float DeltaTime)
 		}
 
 		const float MaxSpeed = Self.bReceivesCombatPush ? MaxCombatSeparationSpeedCmPerSec : MaxHeroPartingSpeedCmPerSec;
-		const float StepLen = FMath::Min(PushAccum.Size2D() * MaxSpeed * Dt, MaxAllowedStep);
+		const float EffectiveDt = Self.bReceivesCombatPush ? CombatDt : Dt;
+		const float StepLen = FMath::Min(PushAccum.Size2D() * MaxSpeed * EffectiveDt, MaxAllowedStep);
 		FVector MoveDelta = PushAccum.GetSafeNormal2D() * StepLen;
 		MoveDelta.Z = 0.f;
 

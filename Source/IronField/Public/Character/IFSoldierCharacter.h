@@ -111,6 +111,9 @@ protected:
 	float RagdollTransitionDelaySeconds = 0.28f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|Death", meta = (ClampMin = "0.0"))
+	float RagdollFreezeDelaySeconds = 2.2f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|Death", meta = (ClampMin = "0.0"))
 	float RagdollDeathImpulse = 220.f;
 
 	UPROPERTY(EditAnywhere, Category = "IronField|Soldier|AI")
@@ -135,10 +138,10 @@ protected:
 	float AdvanceStopDistance = 350.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Soldier|UI")
-	FLinearColor AllyHealthBarColor = FLinearColor(0.15f, 0.55f, 1.0f, 1.0f);
+	FLinearColor AllyHealthBarColor = FLinearColor(0.068f, 0.198f, 0.386f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Soldier|UI")
-	FLinearColor EnemyHealthBarColor = FLinearColor(0.90f, 0.18f, 0.18f, 1.0f);
+	FLinearColor EnemyHealthBarColor = FLinearColor(0.366f, 0.032f, 0.032f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|Tactical")
 	TObjectPtr<UStaticMesh> SelectionRingMesh;
@@ -179,5 +182,7 @@ private:
 	bool bHasAnchorLocation = false;
 
 	void ActivateRagdollDeath();
+	void FreezeSettledRagdoll();
 	FTimerHandle RagdollTransitionTimerHandle;
+	FTimerHandle RagdollFreezeTimerHandle;
 };
