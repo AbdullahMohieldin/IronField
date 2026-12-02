@@ -79,6 +79,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|Perception")
 	TObjectPtr<UAISenseConfig_Sight> SightConfig;
 
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|Perception", meta = (ClampMin = "0.0"))
+	float SightActivationMinDelaySeconds = 0.05f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|Perception", meta = (ClampMin = "0.0"))
+	float SightActivationMaxDelaySeconds = 0.45f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|AI")
 	TSoftObjectPtr<UBehaviorTree> BehaviorTreeAsset;
 
@@ -129,6 +135,7 @@ private:
 	void RestoreMovementRotationFacing(AIFSoldierCharacter& Soldier);
 	void RequestBehaviorTree();
 	void HandleBehaviorTreeLoaded();
+	void EnableStaggeredSightPerception();
 	void CleanupActiveSession();
 
 	bool EvaluateMoveOrder(AIFSoldierCharacter& Soldier, float Now, AActor* PreviousTarget);
@@ -157,6 +164,7 @@ private:
 
 	// LoadedBehaviorTree roots the asset against GC; this handle only keeps the async request cancellable until load completes or EndPlay.
 	TSharedPtr<FStreamableHandle> BehaviorTreeLoadHandle;
+	FTimerHandle SightActivationTimerHandle;
 
 	// Cached for a guaranteed unbind even if the pawn is already cleared.
 	TWeakObjectPtr<UIFHealthComponent> BoundHealthComponent;

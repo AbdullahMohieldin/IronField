@@ -22,6 +22,7 @@
 #include "Perception/AISenseConfig_Sight.h"
 #include "Perception/AISense_Sight.h"
 #include "Stats/IFHealthComponent.h"
+#include "TimerManager.h"
 
 const FName AIFSoldierAIController::SoldierBranchBlackboardKey(TEXT("SoldierBranch"));
 
@@ -37,6 +38,7 @@ AIFSoldierAIController::AIFSoldierAIController(const FObjectInitializer& ObjectI
 	SightConfig->SightRadius = 900.f;
 	SightConfig->LoseSightRadius = 1150.f;
 	SightConfig->PeripheralVisionAngleDegrees = 75.f;
+	SightConfig->PointOfViewBackwardOffset = 50.f;
 	SightConfig->AutoSuccessRangeFromLastSeenLocation = 150.f;
 	SightConfig->SetMaxAge(8.f);
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;
@@ -141,7 +143,25 @@ void AIFSoldierAIController::OnPossess(APawn* InPawn)
 	}
 	if (UAIPerceptionComponent* const PerceptionComp = GetAIPerceptionComponent())
 	{
-		PerceptionComp->RequestStimuliListenerUpdate();
+		// Stagger sight sense activation so large soldier spawns do not execute all initial LOS traces on the same tick.
+		const float MinDelay = FMath::Max(SightActivationMinDelaySeconds, 0.f);
+		const float MaxDelay = FMath::Max(SightActivationMaxDelaySeconds, MinDelay);
+		if (UWorld* const World = GetWorld(); IsValid(World) && MaxDelay > KINDA_SMALL_NUMBER)
+		{
+			PerceptionComp->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
+			const float StaggerDelay = FMath::FRandRange(MinDelay, MaxDelay);
+			World->GetTimerManager().SetTimer(
+				SightActivationTimerHandle,
+				this,
+				&AIFSoldierAIController::EnableStaggeredSightPerception,
+				StaggerDelay,
+				false);
+		}
+		else
+		{
+			PerceptionComp->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
+			PerceptionComp->RequestStimuliListenerUpdate();
+		}
 	}
 
 	if (UIFHealthComponent* const Health = Soldier->GetHealthComponent())
@@ -163,8 +183,33 @@ void AIFSoldierAIController::OnPossess(APawn* InPawn)
 	RefreshDecision();
 }
 
+void AIFSoldierAIController::EnableStaggeredSightPerception()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(SightActivationTimerHandle);
+	}
+
+	const AIFSoldierCharacter* const Soldier = GetSoldier();
+	if (!IsValid(Soldier) || Soldier->IsDead())
+	{
+		return;
+	}
+
+	if (UAIPerceptionComponent* const PerceptionComp = GetAIPerceptionComponent())
+	{
+		PerceptionComp->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
+		PerceptionComp->RequestStimuliListenerUpdate();
+	}
+}
+
 void AIFSoldierAIController::CleanupActiveSession()
 {
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(SightActivationTimerHandle);
+	}
+
 	if (AIFSoldierCharacter* const Soldier = GetSoldier(); IsValid(Soldier) && !Soldier->IsDead())
 	{
 		RestoreMovementRotationFacing(*Soldier);
@@ -177,6 +222,7 @@ void AIFSoldierAIController::CleanupActiveSession()
 	}
 	if (UAIPerceptionComponent* const PerceptionComp = GetAIPerceptionComponent())
 	{
+		PerceptionComp->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
 		PerceptionComp->ForgetAll();
 	}
 

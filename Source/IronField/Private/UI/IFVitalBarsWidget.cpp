@@ -66,10 +66,25 @@ void UIFVitalBarsWidget::UnbindVitalComponents()
 	UnsubscribeVitalDelegates();
 	BoundHealthComponent.Reset();
 	BoundStaminaComponent.Reset();
+	LastHealthPercent = 1.f;
+	LastStaminaPercent = -1.f;
 	LastDisplayedHealth = INDEX_NONE;
 	LastDisplayedMaxHealth = INDEX_NONE;
 	LastDisplayedStamina = INDEX_NONE;
 	LastDisplayedMaxStamina = INDEX_NONE;
+}
+
+void UIFVitalBarsWidget::SyncFromBoundComponents()
+{
+	if (const UIFHealthComponent* const Health = BoundHealthComponent.Get())
+	{
+		UpdateHealthDisplay(Health->GetHealthPercent(), true);
+	}
+
+	if (const UIFStaminaComponent* const Stamina = BoundStaminaComponent.Get())
+	{
+		UpdateStaminaDisplay(Stamina->GetStaminaPercent());
+	}
 }
 
 void UIFVitalBarsWidget::SetInteractionPrompt(const FText& PromptText)
@@ -245,17 +260,31 @@ void UIFVitalBarsWidget::RefreshInteractionPromptVisibility()
 
 void UIFVitalBarsWidget::HandleHealthChanged(float Percent)
 {
+	const ESlateVisibility CurrentVisibility = GetVisibility();
+	if (CurrentVisibility == ESlateVisibility::Collapsed || CurrentVisibility == ESlateVisibility::Hidden)
+	{
+		return;
+	}
 	UpdateHealthDisplay(Percent, false);
 }
 
 void UIFVitalBarsWidget::HandleStaminaChanged(float Percent)
 {
+	const ESlateVisibility CurrentVisibility = GetVisibility();
+	if (CurrentVisibility == ESlateVisibility::Collapsed || CurrentVisibility == ESlateVisibility::Hidden)
+	{
+		return;
+	}
 	UpdateStaminaDisplay(Percent);
 }
 
 void UIFVitalBarsWidget::UpdateHealthDisplay(float Percent, bool bSnapTrail)
 {
 	const float Clamped = FMath::Clamp(Percent, 0.f, 1.f);
+	if (!bSnapTrail && FMath::IsNearlyEqual(Clamped, LastHealthPercent, KINDA_SMALL_NUMBER))
+	{
+		return;
+	}
 
 	if (IsValid(HealthBar))
 	{
@@ -300,9 +329,16 @@ void UIFVitalBarsWidget::UpdateHealthDisplay(float Percent, bool bSnapTrail)
 
 void UIFVitalBarsWidget::UpdateStaminaDisplay(float Percent)
 {
+	const float Clamped = FMath::Clamp(Percent, 0.f, 1.f);
+	if (FMath::IsNearlyEqual(Clamped, LastStaminaPercent, KINDA_SMALL_NUMBER))
+	{
+		return;
+	}
+	LastStaminaPercent = Clamped;
+
 	if (IsValid(StaminaBar))
 	{
-		StaminaBar->SetPercent(FMath::Clamp(Percent, 0.f, 1.f));
+		StaminaBar->SetPercent(Clamped);
 	}
 
 	if (IsValid(StaminaText))

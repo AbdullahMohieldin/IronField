@@ -143,6 +143,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Soldier|UI")
 	FLinearColor EnemyHealthBarColor = FLinearColor(0.366f, 0.032f, 0.032f, 1.0f);
 
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|UI", meta = (ClampMin = "200.0"))
+	float OverheadWidgetMaxDrawDistance = 3500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|UI", meta = (ClampMin = "0.05"))
+	float OverheadWidgetCullIntervalSeconds = 0.20f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|Tactical")
 	TObjectPtr<UStaticMesh> SelectionRingMesh;
 
@@ -168,6 +174,8 @@ private:
 	void UpdateSelectionRingTransform();
 	void RefreshTacticalRingVisual();
 	void UpdateOverheadWidgetVisibility();
+	void RefreshOverheadWidgetCullState();
+	void ApplyOverheadWidgetRenderState(bool bShowNow);
 
 	UFUNCTION()
 	void HandleHealthChanged(float HealthPercent);
@@ -175,6 +183,8 @@ private:
 	EIFTacticalRingMode TacticalRingMode = EIFTacticalRingMode::None;
 	bool bIsTacticalSelected = false;
 	bool bSelectionRingDisplayEnabled = false;
+	bool bOverheadWidgetLogicallyVisible = false;
+	bool bOverheadWidgetCurrentlyShown = false;
 
 	FVector AnchorLocation = FVector::ZeroVector;
 	float AnchorFacingYaw = 0.f;
@@ -183,6 +193,7 @@ private:
 
 	void ActivateRagdollDeath();
 	void FreezeSettledRagdoll();
+	FTimerHandle OverheadCullTimerHandle;
 	FTimerHandle RagdollTransitionTimerHandle;
 	FTimerHandle RagdollFreezeTimerHandle;
 };

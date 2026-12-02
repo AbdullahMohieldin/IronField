@@ -36,6 +36,9 @@ public:
 	void UnbindVitalComponents();
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|UI")
+	void SyncFromBoundComponents();
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|UI")
 	void SetInteractionPrompt(const FText& PromptText);
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|UI")
@@ -109,6 +112,7 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> HealthBarMID;
 
 	float LastHealthPercent = 1.f;
+	float LastStaminaPercent = -1.f;
 	int32 LastDisplayedHealth = INDEX_NONE;
 	int32 LastDisplayedMaxHealth = INDEX_NONE;
 	int32 LastDisplayedStamina = INDEX_NONE;

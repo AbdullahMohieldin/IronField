@@ -15,6 +15,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Stats/IFHealthComponent.h"
@@ -74,7 +75,11 @@ AIFSoldierCharacter::AIFSoldierCharacter(const FObjectInitializer& ObjectInitial
 		Movement->bEnablePhysicsInteraction = false;
 		Movement->bAlwaysCheckFloor = false;
 		Movement->bComponentShouldUpdatePhysicsVolume = false;
-		Movement->MaxSimulationIterations = 2;
+		Movement->DefaultLandMovementMode = MOVE_NavWalking;
+		Movement->NavMeshProjectionInterval = 0.15f;
+		Movement->NavMeshProjectionInterpSpeed = 12.f;
+		Movement->MaxSimulationTimeStep = 0.15f;
+		Movement->MaxSimulationIterations = 4;
 	}
 
 	OverheadWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("OverheadVitals"));
@@ -123,6 +128,15 @@ void AIFSoldierCharacter::BeginPlay()
 		}
 	}
 
+	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
+	{
+		Movement->DefaultLandMovementMode = MOVE_NavWalking;
+		if (Movement->MovementMode == MOVE_Walking)
+		{
+			Movement->SetMovementMode(MOVE_NavWalking);
+		}
+	}
+
 	// OnPossess can run before BeginPlay, so do not overwrite an anchor already set there.
 	if (!bHasAnchorLocation)
 	{
@@ -164,6 +178,7 @@ void AIFSoldierCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	if (UWorld* const World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
 		World->GetTimerManager().ClearTimer(RagdollTransitionTimerHandle);
 		World->GetTimerManager().ClearTimer(RagdollFreezeTimerHandle);
 	}
@@ -183,6 +198,13 @@ void AIFSoldierCharacter::OnDeathStarted()
 	bSelectionRingDisplayEnabled = false;
 	TacticalRingMode = EIFTacticalRingMode::None;
 	RefreshTacticalRingVisual();
+
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
+	}
+	bOverheadWidgetLogicallyVisible = false;
+	bOverheadWidgetCurrentlyShown = false;
 
 	if (IsValid(OverheadWidgetComponent))
 	{
@@ -256,6 +278,7 @@ void AIFSoldierCharacter::ActivateRagdollDeath()
 {
 	if (UWorld* const World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
 		World->GetTimerManager().ClearTimer(RagdollTransitionTimerHandle);
 		World->GetTimerManager().ClearTimer(RagdollFreezeTimerHandle);
 	}
@@ -540,6 +563,12 @@ void AIFSoldierCharacter::UpdateOverheadWidgetVisibility()
 
 	if (!IsAlive())
 	{
+		if (UWorld* const World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
+		}
+		bOverheadWidgetLogicallyVisible = false;
+		bOverheadWidgetCurrentlyShown = false;
 		if (UUserWidget* const OverheadWidget = OverheadWidgetComponent->GetUserWidgetObject())
 		{
 			OverheadWidget->SetVisibility(ESlateVisibility::Collapsed);
@@ -556,18 +585,91 @@ void AIFSoldierCharacter::UpdateOverheadWidgetVisibility()
 	const bool bHostileTargeted = (TacticalRingMode == EIFTacticalRingMode::HostileTarget);
 	// Show overhead bars only when damaged or hostile-targeted so full-HP selected squads use ground rings without bar soup.
 	const bool bShouldShow = bDamaged || bHostileTargeted;
+	bOverheadWidgetLogicallyVisible = bShouldShow;
+
+	if (!bShouldShow)
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
+		}
+		ApplyOverheadWidgetRenderState(false);
+		return;
+	}
+
+	if (UWorld* const World = GetWorld())
+	{
+		FTimerManager& TimerManager = World->GetTimerManager();
+		if (!TimerManager.IsTimerActive(OverheadCullTimerHandle))
+		{
+			const float Interval = FMath::Max(OverheadWidgetCullIntervalSeconds, 0.05f);
+			const float InitialDelay = FMath::FRandRange(0.02f, Interval);
+			TimerManager.SetTimer(
+				OverheadCullTimerHandle,
+				this,
+				&AIFSoldierCharacter::RefreshOverheadWidgetCullState,
+				Interval,
+				true,
+				InitialDelay);
+		}
+	}
+
+	RefreshOverheadWidgetCullState();
+}
+
+void AIFSoldierCharacter::RefreshOverheadWidgetCullState()
+{
+	if (!bOverheadWidgetLogicallyVisible || !IsAlive())
+	{
+		ApplyOverheadWidgetRenderState(false);
+		return;
+	}
+
+	// Skip Slate/WidgetComponent work when this soldier is occluded/off-screen or beyond max UI draw distance.
+	bool bShowNow = WasRecentlyRendered(0.35f);
+	if (bShowNow && OverheadWidgetMaxDrawDistance > 0.f)
+	{
+		if (const UWorld* const World = GetWorld())
+		{
+			if (const APlayerController* const PC = World->GetFirstPlayerController(); IsValid(PC) && IsValid(PC->PlayerCameraManager))
+			{
+				const FVector CameraLoc = PC->PlayerCameraManager->GetCameraLocation();
+				bShowNow = FVector::DistSquared(GetActorLocation(), CameraLoc) <= FMath::Square(OverheadWidgetMaxDrawDistance);
+			}
+		}
+	}
+
+	ApplyOverheadWidgetRenderState(bShowNow);
+}
+
+void AIFSoldierCharacter::ApplyOverheadWidgetRenderState(bool bShowNow)
+{
+	if (!IsValid(OverheadWidgetComponent))
+	{
+		return;
+	}
+
+	const bool bStateChanged = (bOverheadWidgetCurrentlyShown != bShowNow);
+	bOverheadWidgetCurrentlyShown = bShowNow;
 
 	// Toggle the inner widget instead of the Screen WidgetComponent to avoid triggering NativeDestruct.
 	OverheadWidgetComponent->SetVisibility(true);
 	if (UUserWidget* const OverheadWidget = OverheadWidgetComponent->GetUserWidgetObject())
 	{
-		OverheadWidget->SetVisibility(bShouldShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		OverheadWidget->SetVisibility(bShowNow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bShowNow && bStateChanged)
+		{
+			if (UIFVitalBarsWidget* const VitalWidget = Cast<UIFVitalBarsWidget>(OverheadWidget))
+			{
+				VitalWidget->SyncFromBoundComponents();
+			}
+		}
 	}
-	if (!bShouldShow)
+	if (!bShowNow)
 	{
 		OverheadWidgetComponent->UpdateWidget();
 	}
-	OverheadWidgetComponent->SetComponentTickEnabled(bShouldShow);
+	OverheadWidgetComponent->SetComponentTickEnabled(bShowNow);
 }
 
 void AIFSoldierCharacter::RefreshTacticalRingVisual()
