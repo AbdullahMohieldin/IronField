@@ -38,6 +38,7 @@ private:
 		AIFBaseCharacter* Character = nullptr;
 		FVector Location = FVector::ZeroVector;
 		uint8 TeamId = 255;
+		uint8 CombatParity = 0;
 		bool bIsHero = false;
 		bool bReceivesCombatPush = false;
 		bool bReceivesHeroParting = false;
@@ -59,7 +60,19 @@ private:
 		}
 	};
 
+	struct FCachedSortedGroup
+	{
+		int32 StartIndex = 0;
+		int32 Count = 0;
+		float BaseAngle = 0.f;
+		FVector Tangent = FVector::ZeroVector;
+	};
+
 	void EnsureAttackerGroupsBuilt() const;
+	const FCachedSortedGroup& GetOrBuildSortedAttackerGroup(
+		const FAttackerGroupKey& GroupKey,
+		const AActor* Target,
+		const FVector& FallbackSoldierLoc) const;
 
 	TArray<TWeakObjectPtr<AIFBaseCharacter>> RegisteredCharacters;
 
@@ -73,4 +86,6 @@ private:
 	mutable TArray<const AIFSoldierCharacter*> CachedAttackerSoldiers;
 	mutable TMap<FAttackerGroupKey, int32> TargetAttackerHead;
 	mutable TArray<int32> NextAttackerInGroup;
+	mutable TArray<const AIFSoldierCharacter*> CachedSortedAttackers;
+	mutable TMap<FAttackerGroupKey, FCachedSortedGroup> CachedSortedGroups;
 };

@@ -2,6 +2,7 @@
 
 #include "AI/IFSoldierAIController.h"
 #include "AI/IFSoldierAITypes.h"
+#include "Algo/Sort.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFPlayerCharacter.h"
@@ -114,6 +115,8 @@ void UIFCrowdSubsystem::EnsureAttackerGroupsBuilt() const
 	CachedAttackerSoldiers.Reset();
 	TargetAttackerHead.Reset();
 	NextAttackerInGroup.Reset();
+	CachedSortedAttackers.Reset();
+	CachedSortedGroups.Reset();
 
 	for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : RegisteredCharacters)
 	{
@@ -170,6 +173,7 @@ void UIFCrowdSubsystem::Tick(float DeltaTime)
 		Snap.Character = Char;
 		Snap.Location = Char->GetActorLocation();
 		Snap.TeamId = Char->GetGenericTeamId().GetId();
+		Snap.CombatParity = static_cast<uint8>(Char->GetUniqueID() & 1U);
 		Snap.bIsHero = Char->IsA<AIFPlayerCharacter>();
 
 		if (Snap.bIsHero)
@@ -217,14 +221,14 @@ void UIFCrowdSubsystem::Tick(float DeltaTime)
 
 	UWorld* const World = GetWorld();
 	UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	const uint32 CombatBatchParity = static_cast<uint32>(GFrameCounter & 1ULL);
+	const uint8 CombatBatchParity = static_cast<uint8>(GFrameCounter & 1ULL);
 	const float CombatDt = FMath::Min(DeltaTime * 2.f, 0.1f);
 
 	for (int32 SelfIdx = 0; SelfIdx < CachedUnits.Num(); ++SelfIdx)
 	{
 		const FUnitSnapshot& Self = CachedUnits[SelfIdx];
 		const bool bRunHeroParting = Self.bReceivesHeroParting && bHeroMoving;
-		const bool bRunCombatPush = Self.bReceivesCombatPush && ((static_cast<uint32>(SelfIdx) & 1U) == CombatBatchParity);
+		const bool bRunCombatPush = Self.bReceivesCombatPush && (Self.CombatParity == CombatBatchParity);
 		if (!bRunHeroParting && !bRunCombatPush)
 		{
 			continue;
@@ -317,23 +321,44 @@ void UIFCrowdSubsystem::Tick(float DeltaTime)
 			continue;
 		}
 
-		// Project onto walkable floor slope so separation climbs/descends stairs and ramps without snagging.
-		if (MoveComp->CurrentFloor.IsWalkableFloor())
+		if (MoveComp->MovementMode == MOVE_NavWalking)
 		{
-			const FVector& FloorNormal = MoveComp->CurrentFloor.HitResult.ImpactNormal;
-			if (FloorNormal.Z > 0.3f && FloorNormal.Z < (1.f - KINDA_SMALL_NUMBER))
+			if (IsValid(NavSys))
 			{
-				MoveDelta.Z = -(MoveDelta.X * FloorNormal.X + MoveDelta.Y * FloorNormal.Y) / FloorNormal.Z;
+				const UCapsuleComponent* const Capsule = Self.Character->GetCapsuleComponent();
+				const float CapsuleHalfHeight = IsValid(Capsule) ? Capsule->GetScaledCapsuleHalfHeight() : 88.f;
+				const FVector QueryLoc(Self.Location.X + MoveDelta.X, Self.Location.Y + MoveDelta.Y, Self.Location.Z - CapsuleHalfHeight);
+				FNavLocation NavDest;
+				if (!NavSys->ProjectPointToNavigation(QueryLoc, NavDest, FVector(28.f, 28.f, 120.f)))
+				{
+					continue;
+				}
+
+				const float MaxVerticalDelta = FMath::Min(StepLen * 1.5f, FMath::Max(MoveComp->MaxStepHeight, 20.f));
+				const float DesiredDeltaZ = (NavDest.Location.Z + CapsuleHalfHeight) - Self.Location.Z;
+				MoveDelta.Z = FMath::Clamp(DesiredDeltaZ, -MaxVerticalDelta, MaxVerticalDelta);
 			}
 		}
-
-		// Validate destination on NavMesh so separation never shoves units off elevated walkways or ledges.
-		if (IsValid(NavSys))
+		else
 		{
-			FNavLocation NavDest;
-			if (!NavSys->ProjectPointToNavigation(Self.Location + MoveDelta, NavDest, FVector(28.f, 28.f, 120.f)))
+			// Project onto walkable floor slope so separation climbs/descends stairs and ramps without snagging.
+			if (MoveComp->MovementMode == MOVE_Walking && MoveComp->CurrentFloor.IsWalkableFloor())
 			{
-				continue;
+				const FVector& FloorNormal = MoveComp->CurrentFloor.HitResult.ImpactNormal;
+				if (FloorNormal.Z > 0.3f && FloorNormal.Z < (1.f - KINDA_SMALL_NUMBER))
+				{
+					MoveDelta.Z = -(MoveDelta.X * FloorNormal.X + MoveDelta.Y * FloorNormal.Y) / FloorNormal.Z;
+				}
+			}
+
+			// Validate destination on NavMesh so separation never shoves units off elevated walkways or ledges.
+			if (IsValid(NavSys))
+			{
+				FNavLocation NavDest;
+				if (!NavSys->ProjectPointToNavigation(Self.Location + MoveDelta, NavDest, FVector(28.f, 28.f, 120.f)))
+				{
+					continue;
+				}
 			}
 		}
 
@@ -347,6 +372,87 @@ void UIFCrowdSubsystem::Tick(float DeltaTime)
 	}
 }
 
+const UIFCrowdSubsystem::FCachedSortedGroup& UIFCrowdSubsystem::GetOrBuildSortedAttackerGroup(
+	const FAttackerGroupKey& GroupKey,
+	const AActor* Target,
+	const FVector& FallbackSoldierLoc) const
+{
+	if (const FCachedSortedGroup* const Existing = CachedSortedGroups.Find(GroupKey))
+	{
+		return *Existing;
+	}
+
+	const int32 StartIndex = CachedSortedAttackers.Num();
+	if (const int32* const HeadPtr = TargetAttackerHead.Find(GroupKey))
+	{
+		for (int32 EntryIdx = *HeadPtr; EntryIdx != INDEX_NONE; EntryIdx = NextAttackerInGroup[EntryIdx])
+		{
+			if (const AIFSoldierCharacter* const OtherSoldier = CachedAttackerSoldiers[EntryIdx])
+			{
+				CachedSortedAttackers.Add(OtherSoldier);
+			}
+		}
+	}
+
+	FCachedSortedGroup NewGroup;
+	NewGroup.StartIndex = StartIndex;
+	NewGroup.Count = CachedSortedAttackers.Num() - StartIndex;
+
+	if (NewGroup.Count > 1)
+	{
+		TArrayView<const AIFSoldierCharacter*> GroupView(CachedSortedAttackers.GetData() + StartIndex, NewGroup.Count);
+		if (const AIFStructure* const Structure = Cast<AIFStructure>(Target))
+		{
+			const FVector StructLoc = Structure->GetActorLocation();
+			FVector GroupCentroid = FVector::ZeroVector;
+			for (const AIFSoldierCharacter* const Attacker : GroupView)
+			{
+				GroupCentroid += Attacker->GetActorLocation();
+			}
+			GroupCentroid /= static_cast<float>(NewGroup.Count);
+
+			FVector ToCentroid = (GroupCentroid - StructLoc).GetSafeNormal2D();
+			if (ToCentroid.IsNearlyZero())
+			{
+				ToCentroid = (FallbackSoldierLoc - StructLoc).GetSafeNormal2D();
+			}
+			NewGroup.Tangent = FVector(-ToCentroid.Y, ToCentroid.X, 0.f);
+
+			const FVector& Tangent = NewGroup.Tangent;
+			Algo::Sort(GroupView, [&StructLoc, &Tangent](const AIFSoldierCharacter* A, const AIFSoldierCharacter* B)
+			{
+				const float ProjA = FVector::DotProduct(A->GetActorLocation() - StructLoc, Tangent);
+				const float ProjB = FVector::DotProduct(B->GetActorLocation() - StructLoc, Tangent);
+				return !FMath::IsNearlyEqual(ProjA, ProjB, 1.f) ? (ProjA < ProjB) : (A->GetUniqueID() < B->GetUniqueID());
+			});
+		}
+		else
+		{
+			const FVector TargetLoc = Target->GetActorLocation();
+			FVector SumFromTarget = FVector::ZeroVector;
+			for (const AIFSoldierCharacter* const Attacker : GroupView)
+			{
+				SumFromTarget += (Attacker->GetActorLocation() - TargetLoc).GetSafeNormal2D();
+			}
+			NewGroup.BaseAngle = !SumFromTarget.IsNearlyZero()
+				? FMath::Atan2(SumFromTarget.Y, SumFromTarget.X)
+				: 0.f;
+
+			const float BaseAngle = NewGroup.BaseAngle;
+			Algo::Sort(GroupView, [&TargetLoc, BaseAngle](const AIFSoldierCharacter* A, const AIFSoldierCharacter* B)
+			{
+				const FVector DA = A->GetActorLocation() - TargetLoc;
+				const FVector DB = B->GetActorLocation() - TargetLoc;
+				const float RelAngleA = WrapAnglePositive(FMath::Atan2(DA.Y, DA.X) - BaseAngle);
+				const float RelAngleB = WrapAnglePositive(FMath::Atan2(DB.Y, DB.X) - BaseAngle);
+				return !FMath::IsNearlyEqual(RelAngleA, RelAngleB, 0.01f) ? (RelAngleA < RelAngleB) : (A->GetUniqueID() < B->GetUniqueID());
+			});
+		}
+	}
+
+	return CachedSortedGroups.Add(GroupKey, NewGroup);
+}
+
 FVector UIFCrowdSubsystem::ComputeCombatApproachPoint(const AIFSoldierCharacter& Soldier, const AActor* Target) const
 {
 	if (!IsValid(Target))
@@ -356,100 +462,69 @@ FVector UIFCrowdSubsystem::ComputeCombatApproachPoint(const AIFSoldierCharacter&
 
 	EnsureAttackerGroupsBuilt();
 
+	const FVector SoldierLoc = Soldier.GetActorLocation();
 	const uint8 TeamId = Soldier.GetGenericTeamId().GetId();
-	TArray<const AIFSoldierCharacter*, TInlineAllocator<16>> Attackers;
 	const FAttackerGroupKey GroupKey{ TObjectKey<const AActor>(Target), TeamId };
-	if (const int32* const HeadPtr = TargetAttackerHead.Find(GroupKey))
+	const FCachedSortedGroup& SortedGroup = GetOrBuildSortedAttackerGroup(GroupKey, Target, SoldierLoc);
+
+	int32 SlotIndex = INDEX_NONE;
+	for (int32 Idx = 0; Idx < SortedGroup.Count; ++Idx)
 	{
-		for (int32 EntryIdx = *HeadPtr; EntryIdx != INDEX_NONE; EntryIdx = NextAttackerInGroup[EntryIdx])
+		if (CachedSortedAttackers[SortedGroup.StartIndex + Idx] == &Soldier)
 		{
-			if (const AIFSoldierCharacter* const OtherSoldier = CachedAttackerSoldiers[EntryIdx])
-			{
-				Attackers.Add(OtherSoldier);
-			}
+			SlotIndex = Idx;
+			break;
 		}
 	}
 
-	if (!Attackers.Contains(&Soldier))
+	const int32 TotalAttackers = (SlotIndex != INDEX_NONE) ? SortedGroup.Count : (SortedGroup.Count + 1);
+	if (SlotIndex == INDEX_NONE)
 	{
-		Attackers.Add(&Soldier);
+		SlotIndex = SortedGroup.Count;
 	}
 
-	const FVector SoldierLoc = Soldier.GetActorLocation();
 	const float CapsuleRadius = IsValid(Soldier.GetCapsuleComponent())
 		? Soldier.GetCapsuleComponent()->GetScaledCapsuleRadius()
 		: 42.f;
 
 	if (const AIFStructure* const Structure = Cast<AIFStructure>(Target))
 	{
-		if (Attackers.Num() <= 1)
+		if (TotalAttackers <= 1)
 		{
 			return Structure->GetSpreadCombatApproachPoint(SoldierLoc, CapsuleRadius, 0.f);
 		}
 
-		const FVector StructLoc = Structure->GetActorLocation();
-		FVector GroupCentroid = FVector::ZeroVector;
-		for (const AIFSoldierCharacter* const Attacker : Attackers)
-		{
-			GroupCentroid += Attacker->GetActorLocation();
-		}
-		GroupCentroid /= static_cast<float>(Attackers.Num());
-
-		FVector ToCentroid = (GroupCentroid - StructLoc).GetSafeNormal2D();
-		if (ToCentroid.IsNearlyZero())
-		{
-			ToCentroid = (SoldierLoc - StructLoc).GetSafeNormal2D();
-		}
-		const FVector Tangent(-ToCentroid.Y, ToCentroid.X, 0.f);
-
-		Attackers.Sort([&StructLoc, &Tangent](const AIFSoldierCharacter& A, const AIFSoldierCharacter& B)
-		{
-			const float ProjA = FVector::DotProduct(A.GetActorLocation() - StructLoc, Tangent);
-			const float ProjB = FVector::DotProduct(B.GetActorLocation() - StructLoc, Tangent);
-			return !FMath::IsNearlyEqual(ProjA, ProjB, 1.f) ? (ProjA < ProjB) : (A.GetUniqueID() < B.GetUniqueID());
-		});
-
-		const int32 RankIndex = Attackers.IndexOfByKey(&Soldier);
 		const FVector Extent = Structure->GetFootprintExtent();
 		const float ApproxFaceSpan = FMath::Max(Extent.X, Extent.Y) * 2.f;
 		const int32 SlotsPerFace = FMath::Max(1, FMath::FloorToInt(ApproxFaceSpan / 92.f));
-		const int32 ColIdx = RankIndex % SlotsPerFace;
-		const int32 ColsInThisRank = FMath::Min(SlotsPerFace, Attackers.Num() - (RankIndex - ColIdx));
+		const int32 ColIdx = SlotIndex % SlotsPerFace;
+		const int32 ColsInThisRank = FMath::Min(SlotsPerFace, TotalAttackers - (SlotIndex - ColIdx));
 		const float LateralOffset = (static_cast<float>(ColIdx) - 0.5f * static_cast<float>(ColsInThisRank - 1)) * 92.f;
 
 		return Structure->GetSpreadCombatApproachPoint(SoldierLoc, CapsuleRadius, LateralOffset);
 	}
 
 	const FVector TargetLoc = Target->GetActorLocation();
-	if (Attackers.Num() <= 1)
+	if (TotalAttackers <= 1)
 	{
 		return TargetLoc;
 	}
 
-	// Anchor surround ring to the normalized sum of attacker-to-target directions so no unit crossing -X flips the ring.
-	FVector SumFromTarget = FVector::ZeroVector;
-	for (const AIFSoldierCharacter* const Attacker : Attackers)
+	float BaseAngle = SortedGroup.BaseAngle;
+	if (SortedGroup.Count == 1)
 	{
-		SumFromTarget += (Attacker->GetActorLocation() - TargetLoc).GetSafeNormal2D();
+		const FVector SumFromTarget =
+			(CachedSortedAttackers[SortedGroup.StartIndex]->GetActorLocation() - TargetLoc).GetSafeNormal2D()
+			+ (SoldierLoc - TargetLoc).GetSafeNormal2D();
+		BaseAngle = !SumFromTarget.IsNearlyZero()
+			? FMath::Atan2(SumFromTarget.Y, SumFromTarget.X)
+			: 0.f;
 	}
-	const float BaseAngle = !SumFromTarget.IsNearlyZero()
-		? FMath::Atan2(SumFromTarget.Y, SumFromTarget.X)
-		: 0.f;
 
-	Attackers.Sort([&TargetLoc, BaseAngle](const AIFSoldierCharacter& A, const AIFSoldierCharacter& B)
-	{
-		const FVector DA = A.GetActorLocation() - TargetLoc;
-		const FVector DB = B.GetActorLocation() - TargetLoc;
-		const float RelAngleA = WrapAnglePositive(FMath::Atan2(DA.Y, DA.X) - BaseAngle);
-		const float RelAngleB = WrapAnglePositive(FMath::Atan2(DB.Y, DB.X) - BaseAngle);
-		return !FMath::IsNearlyEqual(RelAngleA, RelAngleB, 0.01f) ? (RelAngleA < RelAngleB) : (A.GetUniqueID() < B.GetUniqueID());
-	});
-
-	const int32 SlotIndex = Attackers.IndexOfByKey(&Soldier);
 	constexpr int32 MaxUnitsPerRing = 8;
 	const int32 RingIndex = SlotIndex / MaxUnitsPerRing;
 	const int32 IndexInRing = SlotIndex % MaxUnitsPerRing;
-	const int32 UnitsInRing = FMath::Min(MaxUnitsPerRing, Attackers.Num() - RingIndex * MaxUnitsPerRing);
+	const int32 UnitsInRing = FMath::Min(MaxUnitsPerRing, TotalAttackers - RingIndex * MaxUnitsPerRing);
 
 	const float Angle = BaseAngle + (2.f * PI * static_cast<float>(IndexInRing)) / static_cast<float>(UnitsInRing);
 	const float BaseApproachRadius = Soldier.GetEffectiveAttackRange(Target) * 0.88f;
