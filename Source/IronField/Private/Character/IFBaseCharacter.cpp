@@ -1,6 +1,6 @@
 #include "Character/IFBaseCharacter.h"
 
-#include "AI/IFCrowdSubsystem.h"
+#include "AI/IFFormationSubsystem.h"
 #include "Animation/AnimInstance.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFCombatTypes.h"
@@ -68,9 +68,9 @@ void AIFBaseCharacter::BeginPlay()
 
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFCrowdSubsystem* const CrowdSubsystem = World->GetSubsystem<UIFCrowdSubsystem>())
+		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
 		{
-			CrowdSubsystem->RegisterCharacter(this);
+			FormationSubsystem->RegisterCharacter(this);
 		}
 	}
 
@@ -86,9 +86,9 @@ void AIFBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFCrowdSubsystem* const CrowdSubsystem = World->GetSubsystem<UIFCrowdSubsystem>())
+		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
 		{
-			CrowdSubsystem->UnregisterCharacter(this);
+			FormationSubsystem->UnregisterCharacter(this);
 		}
 	}
 
@@ -145,13 +145,14 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 
 	if (OwnChannel == IFCollision::PawnDawn)
 	{
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Overlap);
+		// Same-team capsules ignore each other (UIFSquadSubsystem handles soft spacing); enemies block solidly.
+		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Ignore);
 		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Block);
 		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	}
 	else if (OwnChannel == IFCollision::PawnDusk)
 	{
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Overlap);
+		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Ignore);
 		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Block);
 		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	}
@@ -257,9 +258,9 @@ void AIFBaseCharacter::HandleDeath(AActor*)
 
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFCrowdSubsystem* const CrowdSubsystem = World->GetSubsystem<UIFCrowdSubsystem>())
+		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
 		{
-			CrowdSubsystem->UnregisterCharacter(this);
+			FormationSubsystem->UnregisterCharacter(this);
 		}
 	}
 
@@ -374,14 +375,14 @@ void AIFBaseCharacter::RestoreAliveState()
 		}
 	}
 
-	// Re-apply runtime channel type and custom faction responses (Hero stays ECC_Pawn; soldiers use PawnDawn/PawnDusk).
+	// Re-apply runtime team pawn channel and faction responses (Dawn/Dusk heroes and soldiers share the same model).
 	ApplyTeamCollisionResponses();
 
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFCrowdSubsystem* const CrowdSubsystem = World->GetSubsystem<UIFCrowdSubsystem>())
+		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
 		{
-			CrowdSubsystem->RegisterCharacter(this);
+			FormationSubsystem->RegisterCharacter(this);
 		}
 	}
 }

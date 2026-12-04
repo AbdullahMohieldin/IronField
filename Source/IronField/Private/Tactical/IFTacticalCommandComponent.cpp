@@ -1,5 +1,6 @@
 #include "Tactical/IFTacticalCommandComponent.h"
 
+#include "AI/IFFormationSubsystem.h"
 #include "Castle/IFBuildingComponent.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
@@ -30,7 +31,6 @@
 #include "Tactical/IFFormationSolver.h"
 #include "Tactical/IFTacticalCameraRig.h"
 #include "Tactical/IFTacticalCursorQuery.h"
-#include "Tactical/IFTacticalOrderDispatcher.h"
 #include "TimerManager.h"
 #include "UI/IFTacticalHUD.h"
 #include "UI/IFTacticalHUDWidget.h"
@@ -894,6 +894,8 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 		{
 			Building->ClearSelectedStructure();
 		}
+
+		// Pure soldier-level RTS selection: single click selects only the clicked soldier.
 		if (bShiftDown)
 		{
 			if (SelectionState.ToggleSoldierInSelection(
@@ -1202,10 +1204,18 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		FVector UnusedCentroid = FVector::ZeroVector;
 		SelectionState.GatherAliveSelectedSquad(AliveSquad, AliveLocations, UnusedCentroid);
 
+		UIFFormationSubsystem* const FormationSubsystem = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFFormationSubsystem>() : nullptr;
+		const int32 GroupId = IsValid(FormationSubsystem)
+			? FormationSubsystem->CreateOrderGroupForSelection(IFTeamUtils::GetActorTeamId(PlayerPawn), AliveSquad, ActiveFormationType)
+			: INDEX_NONE;
+
 		if (TargetActor == PlayerPawn)
 		{
 			ClearHighlightedHostileTarget();
-			FIFTacticalOrderDispatcher::DispatchFollowOrder(AliveSquad, PlayerPawn, FollowOrderRadius);
+			if (IsValid(FormationSubsystem) && GroupId != INDEX_NONE)
+			{
+				FormationSubsystem->IssueGroupFollowOrder(GroupId, PlayerPawn, FollowOrderRadius);
+			}
 
 			const FVector MarkerLoc = PlayerPawn->GetActorLocation();
 			SpawnOrderMarkerVFX(EIFTacticalOrderType::FollowCommander, MarkerLoc, PlayerPawn);
@@ -1213,14 +1223,10 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 			return;
 		}
 
-		FIFTacticalOrderDispatcher::DispatchClusterAttackOrder(
-			GetWorld(),
-			PlayerPawn,
-			AliveSquad,
-			AliveLocations,
-			TargetActor,
-			AttackOrderClusterRadius,
-			AttackOrderTargetSpreadPenalty);
+		if (IsValid(FormationSubsystem) && GroupId != INDEX_NONE)
+		{
+			FormationSubsystem->IssueGroupAttackOrder(GroupId, TargetActor, ActiveFormationType);
+		}
 
 		SetHighlightedHostileTarget(Cast<AIFSoldierCharacter>(TargetActor));
 		const FVector MarkerLoc = TargetActor->GetActorLocation();
@@ -1241,7 +1247,14 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		FVector UnusedCentroid = FVector::ZeroVector;
 		SelectionState.GatherAliveSelectedSquad(AliveSquad, AliveLocations, UnusedCentroid);
 
-		FIFTacticalOrderDispatcher::DispatchStructureAttackOrder(AliveSquad, HostileStructure);
+		if (UIFFormationSubsystem* const FormationSubsystem = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFFormationSubsystem>() : nullptr)
+		{
+			const int32 GroupId = FormationSubsystem->CreateOrderGroupForSelection(IFTeamUtils::GetActorTeamId(PlayerPawn), AliveSquad, ActiveFormationType);
+			if (GroupId != INDEX_NONE)
+			{
+				FormationSubsystem->IssueGroupAttackOrder(GroupId, HostileStructure, ActiveFormationType);
+			}
+		}
 		SetHighlightedHostileStructure(HostileStructure);
 
 		const FVector MarkerLoc = HostileStructure->GetActorLocation();
@@ -1456,24 +1469,32 @@ void UIFTacticalCommandComponent::IssueFormationMoveOrder(const FVector& AnchorP
 		return;
 	}
 
-	FIFTacticalFormationOrderConfig Config;
-	Config.FormationType = ActiveFormationType;
-	Config.AnchorPoint = AnchorPoint;
-	Config.DragEndPoint = DragEndPoint;
-	Config.bIsDrag = bIsDrag;
-	Config.CameraForward = ResolvePreviewCameraForward();
-	Config.LateralSpacing = FormationLateralSpacing;
-	Config.RankSpacing = FormationRankSpacing;
-	Config.LineAspectRatio = FormationLineAspectRatio;
-	Config.MinLineColumns = FormationMinLineColumns;
-	Config.MaxLineColumns = FormationMaxLineColumns;
-	Config.MinShapeRadius = FormationMinShapeRadius;
-	Config.MaxShapeRadius = FormationMaxShapeRadius;
-	Config.MoveOrderAcceptanceRadius = MoveOrderAcceptanceRadius;
+	UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>();
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
+	if (!IsValid(FormationSubsystem) || !IsValid(PlayerPawn))
+	{
+		return;
+	}
+
+	const int32 GroupId = FormationSubsystem->CreateOrderGroupForSelection(
+		IFTeamUtils::GetActorTeamId(PlayerPawn),
+		ActiveSquad,
+		ActiveFormationType);
+	if (GroupId == INDEX_NONE)
+	{
+		return;
+	}
 
 	FVector FormationCenter = AnchorPoint;
-	if (!FIFTacticalOrderDispatcher::DispatchFormationMoveOrder(
-		World, ActiveSquad, SoldierLocations, SquadCentroid, Config, FormationCenter))
+	if (!FormationSubsystem->IssueGroupMoveOrder(
+		GroupId,
+		AnchorPoint,
+		DragEndPoint,
+		bIsDrag,
+		ResolvePreviewCameraForward(),
+		ActiveFormationType,
+		FormationCenter))
 	{
 		return;
 	}

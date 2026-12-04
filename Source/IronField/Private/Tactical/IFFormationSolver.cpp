@@ -181,6 +181,7 @@ namespace
 	{
 		const int32 Count = Params.UnitCount;
 		FVector Forward = ResolveFallbackForward(Params, ProjectedAnchor);
+		FVector Center = ProjectedAnchor;
 
 		if (Params.bIsDrag)
 		{
@@ -188,17 +189,22 @@ namespace
 			DragVec.Z = 0.f;
 			if (DragVec.SizeSquared2D() >= FMath::Square(10.f))
 			{
-				Forward = DragVec.GetSafeNormal2D();
+				// Standard Total War / Mount & Blade convention: drag Left-to-Right defines the front rank,
+				// and the formation faces perpendicular forward.
+				const FVector DragRight = DragVec.GetSafeNormal2D();
+				Forward = ComputeForwardFromRight(DragRight);
+				Center = 0.5f * (Params.AnchorPoint + Params.DragEndPoint);
+				Center.Z = ProjectedAnchor.Z;
 			}
 		}
 
 		const FVector Right = ComputeRightFromForward(Forward);
-		OutCenter = ProjectedAnchor;
+		OutCenter = Center;
 
 		if (Count == 1)
 		{
 			FIFFormationSlot Slot;
-			Slot.Location = ProjectedAnchor;
+			Slot.Location = Center;
 			Slot.FacingYaw = Forward.Rotation().Yaw;
 			OutCandidates.Add(Slot);
 			return;
@@ -215,12 +221,11 @@ namespace
 		TArray<int32, TInlineAllocator<32>> ColOrder;
 		BuildCenterOutwardColumnOrder(Cols, ColOrder);
 
+		const float FacingYaw = Forward.Rotation().Yaw;
 		OutCandidates.Reserve(MaxCandidates);
 		for (int32 RowIndex = 0; OutCandidates.Num() < MaxCandidates; ++RowIndex)
 		{
 			const float ForwardOffset = (RowCenterOffset - static_cast<float>(RowIndex)) * RowSpacing;
-			const bool bIsFrontRow = (RowIndex == 0);
-			const bool bIsBackRow = (BaseRows >= 2 && RowIndex >= BaseRows - 1);
 
 			for (const int32 ColIndex : ColOrder)
 			{
@@ -230,33 +235,10 @@ namespace
 				}
 
 				const float RightOffset = (static_cast<float>(ColIndex) - ColCenterOffset) * ColSpacing;
-				const bool bIsLeftEdge = (Cols >= 2 && ColIndex == 0);
-				const bool bIsRightEdge = (Cols >= 2 && ColIndex == Cols - 1);
-
-				FVector OutwardDir = FVector::ZeroVector;
-				if (bIsFrontRow)
-				{
-					OutwardDir += Forward;
-				}
-				else if (bIsBackRow)
-				{
-					OutwardDir -= Forward;
-				}
-
-				if (bIsLeftEdge && (Cols >= 3 || !bIsFrontRow))
-				{
-					OutwardDir -= Right;
-				}
-				else if (bIsRightEdge && (Cols >= 3 || !bIsFrontRow))
-				{
-					OutwardDir += Right;
-				}
-
-				OutwardDir = OutwardDir.IsNearlyZero() ? Forward : OutwardDir.GetSafeNormal2D();
 
 				FIFFormationSlot Slot;
-				Slot.Location = ProjectedAnchor + Forward * ForwardOffset + Right * RightOffset;
-				Slot.FacingYaw = OutwardDir.Rotation().Yaw;
+				Slot.Location = Center + Forward * ForwardOffset + Right * RightOffset;
+				Slot.FacingYaw = FacingYaw;
 				OutCandidates.Add(Slot);
 			}
 		}

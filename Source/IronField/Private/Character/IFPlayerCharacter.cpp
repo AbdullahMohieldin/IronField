@@ -4,6 +4,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFPlayerCombatComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
 #include "Core/IFGameMode.h"
 #include "Core/IFGameTypes.h"
@@ -28,6 +29,12 @@
 AIFPlayerCharacter::AIFPlayerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UIFPlayerCombatComponent>(AIFBaseCharacter::CombatComponentName))
 {
+	if (UCapsuleComponent* const Capsule = GetCapsuleComponent())
+	{
+		// Match RecastNavMesh AgentRadius (32 cm) so both player and AI heroes clear gates and stairs cleanly.
+		Capsule->InitCapsuleSize(32.f, 96.f);
+	}
+
 	StaminaComponent = CreateDefaultSubobject<UIFStaminaComponent>(TEXT("Stamina"));
 	StaminaComponent->ConfigureStaminaDefaults(100.f, 15.f, 1.45f);
 
@@ -497,6 +504,23 @@ bool AIFPlayerCharacter::HasSprintInput() const
 	return CachedMovementInput.SizeSquared() >= FMath::Square(SprintInputThreshold);
 }
 
+void AIFPlayerCharacter::UpdateCrowdDrag(bool bBrushingAllies, float DeltaTime)
+{
+	const float TargetAlpha = bBrushingAllies ? 1.f : 0.f;
+	if (FMath::IsNearlyEqual(CurrentCrowdDragAlpha, TargetAlpha, 0.005f))
+	{
+		if (CurrentCrowdDragAlpha != TargetAlpha)
+		{
+			CurrentCrowdDragAlpha = TargetAlpha;
+			UpdateMovementSpeed();
+		}
+		return;
+	}
+
+	CurrentCrowdDragAlpha = FMath::FInterpTo(CurrentCrowdDragAlpha, TargetAlpha, DeltaTime, CrowdDragBlendSpeed);
+	UpdateMovementSpeed();
+}
+
 void AIFPlayerCharacter::UpdateMovementSpeed()
 {
 	UCharacterMovementComponent* const Movement = GetCharacterMovement();
@@ -514,6 +538,7 @@ void AIFPlayerCharacter::UpdateMovementSpeed()
 
 float AIFPlayerCharacter::CalculateDesiredMovementSpeed() const
 {
+	float BaseSpeed = WalkSpeed;
 	const UIFCombatComponent* const Combat = GetCombatComponent();
 	if (IsValid(Combat))
 	{
@@ -523,20 +548,24 @@ float AIFPlayerCharacter::CalculateDesiredMovementSpeed() const
 		}
 		if (Combat->IsAttacking())
 		{
-			return AttackMoveSpeed;
+			BaseSpeed = AttackMoveSpeed;
 		}
-		if (Combat->IsBlocking())
+		else if (Combat->IsBlocking())
 		{
-			return BlockingSpeed;
+			BaseSpeed = BlockingSpeed;
+		}
+		else if (bIsSprinting && HasSprintInput())
+		{
+			BaseSpeed = SprintSpeed;
 		}
 	}
-
-	if (bIsSprinting && HasSprintInput())
+	else if (bIsSprinting && HasSprintInput())
 	{
-		return SprintSpeed;
+		BaseSpeed = SprintSpeed;
 	}
 
-	return WalkSpeed;
+	const float CrowdScale = FMath::Lerp(1.f, FMath::Clamp(CrowdDragSpeedMultiplier, 0.5f, 1.f), CurrentCrowdDragAlpha);
+	return BaseSpeed * CrowdScale;
 }
 
 void AIFPlayerCharacter::OnDeathStarted()

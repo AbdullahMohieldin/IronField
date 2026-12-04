@@ -1,10 +1,8 @@
 #include "Character/IFSoldierCharacter.h"
 
-#include "AI/IFCrowdSubsystem.h"
 #include "AI/IFSoldierAIController.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
-#include "BrainComponent.h"
 #include "Castle/IFStructure.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -40,6 +38,8 @@ AIFSoldierCharacter::AIFSoldierCharacter(const FObjectInitializer& ObjectInitial
 
 	if (UCapsuleComponent* const Capsule = GetCapsuleComponent())
 	{
+		// 28 cm radius keeps a 4 cm clearance margin inside the 32 cm RecastNavMesh AgentRadius on gates and stairs.
+		Capsule->InitCapsuleSize(28.f, 88.f);
 		Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		Capsule->SetCanEverAffectNavigation(false);
 		Capsule->bDynamicObstacle = false;
@@ -67,7 +67,7 @@ AIFSoldierCharacter::AIFSoldierCharacter(const FObjectInitializer& ObjectInitial
 		Movement->bUseControllerDesiredRotation = false;
 		Movement->RotationRate = FRotator(0.f, 480.f, 0.f);
 		Movement->bRequestedMoveUseAcceleration = true;
-		Movement->MaxWalkSpeed = 400.f;
+		Movement->MaxWalkSpeed = FormationMarchSpeed;
 		Movement->MaxAcceleration = 1200.f;
 		Movement->BrakingDecelerationWalking = 1200.f;
 
@@ -76,8 +76,12 @@ AIFSoldierCharacter::AIFSoldierCharacter(const FObjectInitializer& ObjectInitial
 		Movement->bAlwaysCheckFloor = false;
 		Movement->bComponentShouldUpdatePhysicsVolume = false;
 		Movement->DefaultLandMovementMode = MOVE_NavWalking;
-		Movement->NavMeshProjectionInterval = 0.15f;
-		Movement->NavMeshProjectionInterpSpeed = 12.f;
+		Movement->SetWalkableFloorAngle(48.f);
+		// Disable horizontal physics sweep during NavWalking so 43.3 deg WallStairs ramps never snag/wedge the capsule;
+		// dynamic RecastNavMesh already constrains movement to valid walkable surfaces and walls.
+		Movement->bSweepWhileNavWalking = false;
+		Movement->NavMeshProjectionInterval = 0.05f;
+		Movement->NavMeshProjectionInterpSpeed = 20.f;
 		Movement->MaxSimulationTimeStep = 0.15f;
 		Movement->MaxSimulationIterations = 4;
 	}
@@ -131,17 +135,14 @@ void AIFSoldierCharacter::BeginPlay()
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
 		Movement->DefaultLandMovementMode = MOVE_NavWalking;
+		Movement->bSweepWhileNavWalking = false;
+		Movement->NavMeshProjectionInterval = 0.05f;
+		Movement->NavMeshProjectionInterpSpeed = 20.f;
 		if (Movement->MovementMode == MOVE_Walking)
 		{
 			Movement->SetMovementMode(MOVE_NavWalking);
 		}
-	}
-
-	// OnPossess can run before BeginPlay, so do not overwrite an anchor already set there.
-	if (!bHasAnchorLocation)
-	{
-		AnchorLocation = GetActorLocation();
-		bHasAnchorLocation = true;
+		Movement->MaxWalkSpeed = FormationMarchSpeed;
 	}
 
 	if (UIFHealthComponent* const Health = GetHealthComponent())
@@ -214,7 +215,6 @@ void AIFSoldierCharacter::OnDeathStarted()
 			OverheadWidget->SetVisibility(ESlateVisibility::Collapsed);
 		}
 		OverheadWidgetComponent->SetVisibility(false);
-		// Synchronously remove from screen layer before disabling tick; Screen-space UWidgetComponent does not remove on SetVisibility alone.
 		OverheadWidgetComponent->SetWidget(nullptr);
 		OverheadWidgetComponent->SetComponentTickEnabled(false);
 	}
@@ -230,14 +230,10 @@ void AIFSoldierCharacter::OnDeathStarted()
 		Movement->SetComponentTickEnabled(false);
 	}
 
-	// Stop, detach, and destroy AIController immediately so dead units do not tick Perception/BT during CorpseLifeSpan.
+	// Stop, detach, and destroy the AIController immediately so corpses incur zero path-following cost.
 	AAIController* const AIController = Cast<AAIController>(GetController());
 	if (IsValid(AIController))
 	{
-		if (UBrainComponent* const Brain = AIController->GetBrainComponent())
-		{
-			Brain->StopLogic(TEXT("SoldierDied"));
-		}
 		AIController->StopMovement();
 	}
 
@@ -313,7 +309,6 @@ void AIFSoldierCharacter::ActivateRagdollDeath()
 		AnimInstance->Montage_Stop(0.f);
 	}
 
-	// Disable fixed bounds while ragdolling so falling corpses never frustum-cull prematurely.
 	MeshComp->bComponentUseFixedSkelBounds = false;
 
 	auto ApplyRagdollCollision = [MeshComp]()
@@ -336,7 +331,6 @@ void AIFSoldierCharacter::ActivateRagdollDeath()
 	MeshComp->SetAllBodiesSimulatePhysics(true);
 	MeshComp->SetAllBodiesPhysicsBlendWeight(1.f);
 
-	// Re-apply after enabling physics so per-bone body instances inherit the collision channels.
 	ApplyRagdollCollision();
 	MeshComp->WakeAllRigidBodies();
 
@@ -394,29 +388,19 @@ AIFSoldierAIController* AIFSoldierCharacter::GetSoldierController() const
 	return Cast<AIFSoldierAIController>(GetController());
 }
 
-void AIFSoldierCharacter::SetAnchorLocation(const FVector& NewAnchorLocation, bool bRefreshControllerDecision)
+void AIFSoldierCharacter::SetDesiredMoveSpeed(float SpeedCmPerSec)
 {
-	AnchorLocation = NewAnchorLocation;
-	bHasAnchorLocation = true;
-
-	if (bRefreshControllerDecision)
+	UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	if (!IsValid(Movement))
 	{
-		if (AIFSoldierAIController* const SoldierController = GetSoldierController())
-		{
-			SoldierController->RefreshDecision();
-		}
+		return;
 	}
-}
 
-void AIFSoldierCharacter::SetAnchorFacingYaw(float NewFacingYaw)
-{
-	AnchorFacingYaw = FRotator::NormalizeAxis(NewFacingYaw);
-	bHasAnchorFacing = true;
-}
-
-void AIFSoldierCharacter::ClearAnchorFacing()
-{
-	bHasAnchorFacing = false;
+	const float Clamped = FMath::Max(50.f, SpeedCmPerSec);
+	if (!FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Clamped, 0.5f))
+	{
+		Movement->MaxWalkSpeed = Clamped;
+	}
 }
 
 float AIFSoldierCharacter::GetEffectiveAttackRange(const AActor* Target) const
@@ -473,30 +457,6 @@ bool AIFSoldierCharacter::IsTargetInMeleeReach(const AActor* Target, bool bAllow
 	}
 
 	return FMath::Abs(Target->GetActorLocation().Z - SelfZ) <= MaxMeleeVerticalDistance;
-}
-
-FVector AIFSoldierCharacter::GetCombatApproachPoint(const AActor* Target) const
-{
-	if (!IsValid(Target))
-	{
-		return GetActorLocation();
-	}
-
-	if (const UWorld* const World = GetWorld())
-	{
-		if (const UIFCrowdSubsystem* const CrowdSubsystem = World->GetSubsystem<UIFCrowdSubsystem>())
-		{
-			return CrowdSubsystem->ComputeCombatApproachPoint(*this, Target);
-		}
-	}
-
-	if (const AIFStructure* const Structure = Cast<AIFStructure>(Target))
-	{
-		const float CapsuleRadius = IsValid(GetCapsuleComponent()) ? GetCapsuleComponent()->GetScaledCapsuleRadius() : 42.f;
-		return Structure->GetSpreadCombatApproachPoint(GetActorLocation(), CapsuleRadius, 0.f);
-	}
-
-	return Target->GetActorLocation();
 }
 
 void AIFSoldierCharacter::SetTacticalSelected(bool bSelected, bool bShowRingNow)
@@ -583,7 +543,6 @@ void AIFSoldierCharacter::UpdateOverheadWidgetVisibility()
 	const bool bDamaged = IsValid(Health)
 		&& (Health->GetCurrentHealth() < Health->GetMaxHealth() - KINDA_SMALL_NUMBER);
 	const bool bHostileTargeted = (TacticalRingMode == EIFTacticalRingMode::HostileTarget);
-	// Show overhead bars only when damaged or hostile-targeted so full-HP selected squads use ground rings without bar soup.
 	const bool bShouldShow = bDamaged || bHostileTargeted;
 	bOverheadWidgetLogicallyVisible = bShouldShow;
 
@@ -625,7 +584,6 @@ void AIFSoldierCharacter::RefreshOverheadWidgetCullState()
 		return;
 	}
 
-	// Skip Slate/WidgetComponent work when this soldier is occluded/off-screen or beyond max UI draw distance.
 	bool bShowNow = WasRecentlyRendered(0.35f);
 	if (bShowNow && OverheadWidgetMaxDrawDistance > 0.f)
 	{
@@ -652,7 +610,6 @@ void AIFSoldierCharacter::ApplyOverheadWidgetRenderState(bool bShowNow)
 	const bool bStateChanged = (bOverheadWidgetCurrentlyShown != bShowNow);
 	bOverheadWidgetCurrentlyShown = bShowNow;
 
-	// Toggle the inner widget instead of the Screen WidgetComponent to avoid triggering NativeDestruct.
 	OverheadWidgetComponent->SetVisibility(true);
 	if (UUserWidget* const OverheadWidget = OverheadWidgetComponent->GetUserWidgetObject())
 	{
@@ -714,7 +671,7 @@ void AIFSoldierCharacter::UpdateSelectionRingTransform()
 		return;
 	}
 
-	float CapsuleHalfHeight = 90.f;
+	float CapsuleHalfHeight = 88.f;
 	if (const UCapsuleComponent* const Capsule = GetCapsuleComponent())
 	{
 		CapsuleHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();

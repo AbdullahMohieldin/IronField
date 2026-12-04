@@ -9,7 +9,6 @@
 #include "Core/IFGameTypes.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
-#include "NavAreas/NavArea_Default.h"
 #include "NavAreas/NavArea_Null.h"
 #include "TimerManager.h"
 
@@ -176,25 +175,37 @@ bool AIFGateDoor::HasBlockingPawnsInDoorway() const
 
 void AIFGateDoor::ApplyGatePassability(bool bOpen)
 {
-	const bool bAlive = IsStructureAlive();
+	const bool bShouldBlock = !bOpen && IsStructureAlive();
 
-	// Open doors disable Damageable/Visibility collision so tower bolts, melee sweeps, and cursor traces pass
-	// through the empty archway, while toggling bDynamicObstacle area class avoids full NavMesh tile revoxelization.
-	auto UpdateGateBox = [bOpen, bAlive](UBoxComponent* Box)
+	auto ConfigureDoorLeafVisual = [](UStaticMeshComponent* LeafMesh)
+	{
+		if (!IsValid(LeafMesh))
+		{
+			return;
+		}
+		LeafMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		LeafMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		LeafMesh->SetGenerateOverlapEvents(false);
+		LeafMesh->SetCanEverAffectNavigation(false);
+	};
+
+	auto ConfigureGateBlockerBox = [](UBoxComponent* Box, bool bBlock)
 	{
 		if (!IsValid(Box))
 		{
 			return;
 		}
-		if (bOpen || !bAlive)
+		if (!bBlock)
 		{
 			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Box->bDynamicObstacle = true;
-			Box->SetAreaClassOverride(UNavArea_Default::StaticClass());
+			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Box->bDynamicObstacle = false;
+			Box->SetAreaClassOverride(nullptr);
 			Box->SetCanEverAffectNavigation(false);
 		}
 		else
 		{
+			Box->SetCollisionObjectType(IFCollision::Damageable);
 			Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			Box->SetCollisionResponseToAllChannels(ECR_Block);
 			Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
@@ -202,20 +213,26 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 			Box->SetAreaClassOverride(UNavArea_Null::StaticClass());
 			Box->SetCanEverAffectNavigation(true);
 		}
-		FNavigationSystem::UpdateComponentData(*Box);
 	};
+
+	// Door leaf meshes stay purely visual so swinging them open never obstructs the archway or NavMesh.
+	ConfigureDoorLeafVisual(LeftDoorMesh);
+	ConfigureDoorLeafVisual(RightDoorMesh);
 
 	if (!FootprintCollisionBoxes.IsEmpty())
 	{
+		ConfigureGateBlockerBox(BoundsCollision, false);
 		for (UBoxComponent* const Box : FootprintCollisionBoxes)
 		{
-			UpdateGateBox(Box);
+			ConfigureGateBlockerBox(Box, bShouldBlock);
 		}
 	}
 	else
 	{
-		UpdateGateBox(BoundsCollision);
+		ConfigureGateBlockerBox(BoundsCollision, bShouldBlock);
 	}
+
+	FNavigationSystem::UpdateActorAndComponentData(*this);
 }
 
 bool AIFGateDoor::CanInteract(AActor* Interactor) const
