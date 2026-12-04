@@ -2,6 +2,7 @@
 
 #include "AI/IFFormationSubsystem.h"
 #include "Animation/AnimInstance.h"
+#include "Character/IFSoldierCharacter.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFCombatTypes.h"
 #include "Components/CapsuleComponent.h"
@@ -235,8 +236,21 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 	const bool bIsHeavyStagger = DamageEvent.DamageTypeClass != nullptr
 		&& DamageEvent.DamageTypeClass->IsChildOf(UIFHeavyMeleeDamageType::StaticClass());
 
-	Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
-	const float ActualDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
+	float EffectiveDamage = DamageAmount;
+	if (const AIFSoldierCharacter* const SelfSoldier = Cast<AIFSoldierCharacter>(this))
+	{
+		if (const UWorld* const World = GetWorld())
+		{
+			if (const UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
+			{
+				const AActor* const DamageSource = IsValid(InstigatorActor) ? InstigatorActor : DamageCauser;
+				EffectiveDamage *= FormationSubsystem->ComputeIncomingDamageMultiplier(SelfSoldier, DamageSource);
+			}
+		}
+	}
+
+	Super::TakeDamage(EffectiveDamage, DamageEvent, EventInstigator, DamageCauser);
+	const float ActualDamage = HealthComponent->ApplyDamage(EffectiveDamage, InstigatorActor);
 
 	if (ActualDamage > 0.f && IsAlive() && IsValid(CombatComponent))
 	{

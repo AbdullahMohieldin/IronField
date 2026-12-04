@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/IFFormationTraitsDataAsset.h"
 #include "AI/IFFormationTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/ObjectKey.h"
@@ -26,10 +27,17 @@ class IRONFIELD_API UIFFormationSubsystem : public UTickableWorldSubsystem
 public:
 	static constexpr float HeroPartingLaneRadiusCm = 120.f;
 
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual bool IsTickable() const override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Formation")
+	FIFFormationTraitEntry GetTraitsForFormation(EIFTacticalFormationType FormationType) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Formation")
+	float ComputeIncomingDamageMultiplier(const AIFSoldierCharacter* Defender, const AActor* AttackerOrCauser) const;
 
 	void RegisterCharacter(AIFBaseCharacter* Character);
 	void UnregisterCharacter(AIFBaseCharacter* Character);
@@ -59,11 +67,13 @@ public:
 		EIFTacticalFormationType FormationType,
 		FVector& OutFormationCenter);
 
+	UFUNCTION(BlueprintCallable, Category = "IronField|Formation")
 	bool IssueGroupAttackOrder(
 		int32 GroupId,
 		AActor* TargetActor,
 		EIFTacticalFormationType FormationType);
 
+	UFUNCTION(BlueprintCallable, Category = "IronField|Formation")
 	bool IssueGroupHoldOrder(int32 GroupId);
 
 	bool IssueGroupFollowOrder(
@@ -71,6 +81,7 @@ public:
 		AActor* TargetActor,
 		float FollowDistance = 260.f);
 
+	UFUNCTION(BlueprintCallable, Category = "IronField|Formation")
 	bool SetGroupFormation(int32 GroupId, EIFTacticalFormationType FormationType);
 
 private:
@@ -119,9 +130,15 @@ private:
 		const FIFOrderGroupMember& Member,
 		const FVector& SlotWorldPos,
 		float EngageRadius,
+		float MaxSlotLeash,
 		float Now);
 
+	bool HasFrontRankHostileContact(const FIFOrderGroup& Group, float ContactRadiusCm) const;
+
 	void DrawFormationDebug() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UIFFormationTraitsDataAsset> FormationTraitsAsset;
 
 	TArray<TWeakObjectPtr<AIFBaseCharacter>> RegisteredCharacters;
 	TArray<FIFOrderGroup> OrderGroups;

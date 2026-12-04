@@ -64,10 +64,16 @@ namespace
 	constexpr float DirectReformMaxDistCm = 450.f;
 	constexpr float DefaultCapsuleHalfHeightFallbackCm = 88.f;
 
-	constexpr float HoldEngageRadiusCm = 160.f;
-	constexpr float AttackContactEngageRadiusCm = 240.f;
+	constexpr float HoldLeashRadiusCm = 150.f;
+	constexpr float FlankDefenseRadiusCm = 160.f;
+	constexpr float FrontRankContactRadiusCm = 200.f;
+	constexpr float EngagedFrontRankLeashCm = 260.f;
+	constexpr float AttackRepathGoalShiftCm = 250.f;
 	constexpr float TargetStickinessSeconds = 1.5f;
+	constexpr float ExistingTargetHysteresisBonusCm = 45.f;
 	constexpr uint8 SoftMaxAttackersPerTarget = 2;
+
+	const TCHAR* FormationTraitsAssetPath = TEXT("/Game/IronField/AI/DA_FormationTraits.DA_FormationTraits");
 
 	// Friendly spacing & Hero lateral parting / depenetration.
 	constexpr float GridCellSizeCm = 160.f;
@@ -365,6 +371,60 @@ int32 FIFOrderGroup::CountAliveMembers() const
 		}
 	}
 	return Alive;
+}
+
+void UIFFormationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	FormationTraitsAsset = LoadObject<UIFFormationTraitsDataAsset>(nullptr, FormationTraitsAssetPath);
+	if (!IsValid(FormationTraitsAsset))
+	{
+		// Fallback to transient default CDO values if DA_FormationTraits is not yet authored in Content.
+		FormationTraitsAsset = NewObject<UIFFormationTraitsDataAsset>(this);
+	}
+}
+
+FIFFormationTraitEntry UIFFormationSubsystem::GetTraitsForFormation(EIFTacticalFormationType FormationType) const
+{
+	if (IsValid(FormationTraitsAsset))
+	{
+		return FormationTraitsAsset->GetTraits(FormationType);
+	}
+
+	const UIFFormationTraitsDataAsset* const DefaultTraits = GetDefault<UIFFormationTraitsDataAsset>();
+	return DefaultTraits ? DefaultTraits->GetTraits(FormationType) : FIFFormationTraitEntry();
+}
+
+float UIFFormationSubsystem::ComputeIncomingDamageMultiplier(const AIFSoldierCharacter* Defender, const AActor* AttackerOrCauser) const
+{
+	if (!IsValid(Defender) || Defender->IsDead())
+	{
+		return 1.f;
+	}
+
+	const FIFOrderGroup* const Group = FindGroup(Defender->GetOrderGroupId());
+	if (!Group)
+	{
+		return 1.f;
+	}
+
+	const FIFFormationTraitEntry Traits = GetTraitsForFormation(Group->FormationType);
+	if (!IsValid(AttackerOrCauser) || AttackerOrCauser == Defender)
+	{
+		return Traits.FrontDamageMultiplier;
+	}
+
+	const FVector DefenderForward = Defender->GetActorForwardVector().GetSafeNormal2D();
+	const FVector ToAttacker = (AttackerOrCauser->GetActorLocation() - Defender->GetActorLocation()).GetSafeNormal2D();
+	if (DefenderForward.IsNearlyZero() || ToAttacker.IsNearlyZero())
+	{
+		return Traits.FrontDamageMultiplier;
+	}
+
+	const float CosThreshold = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Traits.FrontArcHalfAngleDeg, 15.f, 180.f)));
+	const float FacingDot = FVector::DotProduct(DefenderForward, ToAttacker);
+	return (FacingDot >= CosThreshold) ? Traits.FrontDamageMultiplier : Traits.FlankRearDamageMultiplier;
 }
 
 bool UIFFormationSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -1651,8 +1711,9 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 			EvaluateChokepointNarrowing(Group, MoveDir2D, DecisionDt);
 		}
 
+		const FIFFormationTraitEntry Traits = GetTraitsForFormation(Group.FormationType);
 		Group.CurrentCohesionScale = ComputeCohesionSpeedScale(Group);
-		const float EffectiveAnchorSpeed = BaseMarchSpeedCmPerSec * Group.CurrentCohesionScale;
+		const float EffectiveAnchorSpeed = BaseMarchSpeedCmPerSec * Traits.SpeedMultiplier * Group.CurrentCohesionScale;
 		const float DistToWaypoint = ToWaypoint.Size2D();
 		const float Step2D = FMath::Min(DistToWaypoint, EffectiveAnchorSpeed * DecisionDt);
 
@@ -1743,18 +1804,68 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 			EvaluateChokepointNarrowing(Group, ToEnemy, DecisionDt);
 		}
 
-		Group.CurrentCohesionScale = ComputeCohesionSpeedScale(Group);
 		const FVector DesiredBattleLine = GoalLoc - (ToEnemy.IsNearlyZero() ? FVector::ForwardVector : ToEnemy) * 140.f;
 		const float DistToLine = FVector::Dist2D(Group.AnchorLocation, DesiredBattleLine);
-		if (DistToLine > 60.f)
+
+		// Recompute nav path when enemy group/target moves significantly so attacking formations route around walls/gates.
+		if (Group.PathPoints.IsEmpty() || FVector::DistSquared2D(Group.DestinationLocation, DesiredBattleLine) > FMath::Square(AttackRepathGoalShiftCm))
 		{
-			const float Step = FMath::Min(DistToLine, BaseMarchSpeedCmPerSec * Group.CurrentCohesionScale * DecisionDt);
-			Group.AnchorLocation += (DesiredBattleLine - Group.AnchorLocation).GetSafeNormal2D() * Step;
-			Group.MarchState = (DistToLine <= 260.f) ? EIFFormationMarchState::Engaged : EIFFormationMarchState::Marching;
+			Group.DestinationLocation = DesiredBattleLine;
+			if (ComputeGroupAnchorPath(Group.AnchorLocation, DesiredBattleLine, Group.PathPoints))
+			{
+				Group.CurrentPathIndex = (Group.PathPoints.Num() > 1) ? 1 : 0;
+			}
+			else
+			{
+				Group.PathPoints.Reset();
+				Group.CurrentPathIndex = 0;
+			}
+		}
+
+		const bool bFrontContact = (DistToLine <= FrontRankContactRadiusCm)
+			|| HasFrontRankHostileContact(Group, FrontRankContactRadiusCm);
+		const FIFFormationTraitEntry Traits = GetTraitsForFormation(Group.FormationType);
+		Group.CurrentCohesionScale = ComputeCohesionSpeedScale(Group);
+		const float EffectiveSpeed = BaseMarchSpeedCmPerSec * Traits.SpeedMultiplier * Group.CurrentCohesionScale;
+
+		if (bFrontContact)
+		{
+			Group.MarchState = EIFFormationMarchState::Engaged;
 		}
 		else
 		{
-			Group.MarchState = EIFFormationMarchState::Engaged;
+			Group.MarchState = EIFFormationMarchState::Marching;
+		}
+
+		if (DistToLine > 60.f)
+		{
+			while (Group.PathPoints.IsValidIndex(Group.CurrentPathIndex))
+			{
+				const FVector& Waypoint = Group.PathPoints[Group.CurrentPathIndex];
+				if (FVector::DistSquared2D(Group.AnchorLocation, Waypoint) <= FMath::Square(WaypointAdvanceRadiusCm)
+					&& FMath::Abs(Group.AnchorLocation.Z - Waypoint.Z) <= 90.f)
+				{
+					++Group.CurrentPathIndex;
+				}
+				else
+				{
+					break;
+				}
+			}
+
+			const FVector StepTarget = Group.PathPoints.IsValidIndex(Group.CurrentPathIndex)
+				? Group.PathPoints[Group.CurrentPathIndex]
+				: DesiredBattleLine;
+			const FVector ToStep = StepTarget - Group.AnchorLocation;
+			const float DistToStep = ToStep.Size2D();
+			if (DistToStep > KINDA_SMALL_NUMBER)
+			{
+				const float Step = FMath::Min(DistToStep, EffectiveSpeed * DecisionDt);
+				const float Fraction = Step / DistToStep;
+				Group.AnchorLocation.X += ToStep.X * Fraction;
+				Group.AnchorLocation.Y += ToStep.Y * Fraction;
+				Group.AnchorLocation.Z += ToStep.Z * Fraction;
+			}
 		}
 		return;
 	}
@@ -1772,11 +1883,68 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 	}
 }
 
+bool UIFFormationSubsystem::HasFrontRankHostileContact(const FIFOrderGroup& Group, float ContactRadiusCm) const
+{
+	const uint8 OwnTeam = Group.TeamId.GetId();
+	const float ContactRadiusSq = FMath::Square(ContactRadiusCm);
+	const int32 CellSpan = FMath::Max(1, FMath::CeilToInt(ContactRadiusCm / GridCellSizeCm));
+
+	for (const FIFOrderGroupMember& Member : Group.Members)
+	{
+		const int32 RankIdx = Group.LocalSlots.IsValidIndex(Member.SlotIndex)
+			? Group.LocalSlots[Member.SlotIndex].RankIndex
+			: 0;
+		if (RankIdx != 0)
+		{
+			continue;
+		}
+
+		const AIFSoldierCharacter* const Soldier = Member.Soldier.Get();
+		if (!IsValid(Soldier) || Soldier->IsDead())
+		{
+			continue;
+		}
+
+		const FVector SoldierLoc = Soldier->GetActorLocation();
+		const FIntPoint CenterCell = ToCellCoord(SoldierLoc);
+		for (int32 DX = -CellSpan; DX <= CellSpan; ++DX)
+		{
+			for (int32 DY = -CellSpan; DY <= CellSpan; ++DY)
+			{
+				const int32* const HeadPtr = SpatialCellHead.Find(FIntPoint(CenterCell.X + DX, CenterCell.Y + DY));
+				if (!HeadPtr)
+				{
+					continue;
+				}
+				for (int32 UnitIdx = *HeadPtr; UnitIdx != INDEX_NONE; UnitIdx = NextUnitInCell[UnitIdx])
+				{
+					const FUnitSnapshot& Other = CachedUnits[UnitIdx];
+					if (Other.TeamId == OwnTeam || Other.TeamId == IFTeamIds::Neutral || !IsValid(Other.Character))
+					{
+						continue;
+					}
+					if (FMath::Abs(Other.Location.Z - SoldierLoc.Z) > Soldier->GetMaxMeleeVerticalDistance())
+					{
+						continue;
+					}
+					if (FVector::DistSquared2D(SoldierLoc, Other.Location) <= ContactRadiusSq
+						&& IsValidCombatTarget(Soldier, Other.Character))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
 AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 	const FIFOrderGroup& Group,
 	const FIFOrderGroupMember& Member,
 	const FVector& SlotWorldPos,
 	float EngageRadius,
+	float MaxSlotLeash,
 	float Now)
 {
 	const AIFSoldierCharacter* const Soldier = Member.Soldier.Get();
@@ -1785,12 +1953,15 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 		return nullptr;
 	}
 
+	const float MaxSlotLeashSq = FMath::Square(MaxSlotLeash);
 	if (AActor* const Existing = Member.CombatTarget.Get();
 		IsValid(Existing) && IsValidCombatTarget(Soldier, Existing))
 	{
+		const float DistFromSlotSq = FVector::DistSquared2D(SlotWorldPos, Existing->GetActorLocation());
 		const float DistToSelf = Soldier->GetHorizontalDistanceToTarget(Existing);
-		const float MaxStickDist = FMath::Max(EngageRadius * 1.25f, Soldier->GetMaxMeleeEngagementRange(Existing) + 60.f);
-		if (DistToSelf <= MaxStickDist && Now < Member.TargetLockedUntilTime)
+		const float MaxStickDist = FMath::Max(EngageRadius * 1.15f, Soldier->GetMaxMeleeEngagementRange(Existing) + 45.f);
+		// Respect strict slot leash even during sticky target lock so holding/back-rank soldiers never scatter.
+		if (DistFromSlotSq <= MaxSlotLeashSq && DistToSelf <= MaxStickDist && Now < Member.TargetLockedUntilTime)
 		{
 			return Existing;
 		}
@@ -1799,7 +1970,7 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 	const uint8 OwnTeam = Group.TeamId.GetId();
 	const FVector SoldierLoc = Soldier->GetActorLocation();
 	const float EngageRadiusSq = FMath::Square(EngageRadius);
-	const int32 CellSpan = FMath::Max(1, FMath::CeilToInt(EngageRadius / GridCellSizeCm));
+	const int32 CellSpan = FMath::Max(1, FMath::CeilToInt(FMath::Max(EngageRadius, MaxSlotLeash) / GridCellSizeCm));
 	const FIntPoint CenterCell = ToCellCoord(SlotWorldPos);
 
 	AActor* BestCandidate = nullptr;
@@ -1826,6 +1997,11 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 				{
 					continue;
 				}
+				// Enforce strict slot leash so holding and back-rank units never abandon formation to chase.
+				if (FVector::DistSquared2D(SlotWorldPos, Other.Location) > MaxSlotLeashSq)
+				{
+					continue;
+				}
 				if (FVector::DistSquared2D(SlotWorldPos, Other.Location) > EngageRadiusSq
 					&& FVector::DistSquared2D(SoldierLoc, Other.Location) > EngageRadiusSq)
 				{
@@ -1836,8 +2012,9 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 					continue;
 				}
 
+				const bool bIsExistingTarget = (Other.Character == Member.CombatTarget.Get());
 				const uint8 CurrentAttackers = ActiveAttackerCounts.FindRef(TObjectKey<AActor>(Other.Character));
-				const uint8 EffectiveAttackers = (Other.Character == Member.CombatTarget.Get() && CurrentAttackers > 0)
+				const uint8 EffectiveAttackers = (bIsExistingTarget && CurrentAttackers > 0)
 					? (CurrentAttackers - 1)
 					: CurrentAttackers;
 
@@ -1845,7 +2022,8 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 					? (350.f + static_cast<float>(EffectiveAttackers) * 200.f)
 					: (static_cast<float>(EffectiveAttackers) * 95.f);
 
-				const float Score = FVector::Dist2D(SoldierLoc, Other.Location) + SaturationPenalty;
+				const float HysteresisBonus = bIsExistingTarget ? -ExistingTargetHysteresisBonusCm : 0.f;
+				const float Score = FVector::Dist2D(SoldierLoc, Other.Location) + SaturationPenalty + HysteresisBonus;
 				if (Score < BestScore)
 				{
 					BestScore = Score;
@@ -1910,7 +2088,8 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 				CatchUpScale = FMath::Max(0.85f, Group.CurrentCohesionScale);
 			}
 		}
-		Soldier->SetDesiredMoveSpeed(BaseMarchSpeedCmPerSec * Member.StrideSpeedScale * CatchUpScale);
+		const FIFFormationTraitEntry GroupTraits = GetTraitsForFormation(Group.FormationType);
+		Soldier->SetDesiredMoveSpeed(BaseMarchSpeedCmPerSec * GroupTraits.SpeedMultiplier * Member.StrideSpeedScale * CatchUpScale);
 
 		// Structure siege: march to assigned face slot, then attack the structure.
 		if (Group.OrderType == EIFFormationOrderType::AttackStructure)
@@ -1947,15 +2126,40 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 			}
 		}
 
-		// Local melee target acquisition (strictly leashed; never interrupts an active formation march).
+		// Formation-first melee target acquisition:
+		// - Active Move march: never scatter en route; only engage once settled at destination within Hold leash.
+		// - Hold: strict 150 cm leash around SlotPos so holding formations never break rank.
+		// - AttackGroup / AttackTarget: march in formation until front-rank contact (~200 cm);
+		//   front rank engages up to 200 cm (260 cm leash); back ranks hold formation and defend flanks/rear (<= 160 cm)
+		//   or step forward automatically via PromoteBackRankIntoDeadSlots when front-rank soldiers fall.
+		const int32 MemberRank = Group.LocalSlots.IsValidIndex(Member.SlotIndex)
+			? Group.LocalSlots[Member.SlotIndex].RankIndex
+			: 0;
+		const bool bIsAttackOrder = (Group.OrderType == EIFFormationOrderType::AttackGroup
+			|| Group.OrderType == EIFFormationOrderType::AttackTarget);
 		const bool bCanAcquireTarget = (Group.OrderType != EIFFormationOrderType::Move)
 			|| (!bAnchorStillTraveling && DistToSlot <= 110.f);
-		const float EngageRadius = (Group.OrderType == EIFFormationOrderType::AttackGroup || Group.OrderType == EIFFormationOrderType::AttackTarget)
-			? AttackContactEngageRadiusCm
-			: HoldEngageRadiusCm;
+
+		float EngageRadius = HoldLeashRadiusCm;
+		float MaxSlotLeash = HoldLeashRadiusCm;
+		if (bIsAttackOrder)
+		{
+			if (MemberRank == 0)
+			{
+				EngageRadius = FrontRankContactRadiusCm;
+				MaxSlotLeash = (Group.MarchState == EIFFormationMarchState::Engaged)
+					? EngagedFrontRankLeashCm
+					: FrontRankContactRadiusCm;
+			}
+			else
+			{
+				EngageRadius = FlankDefenseRadiusCm;
+				MaxSlotLeash = FlankDefenseRadiusCm;
+			}
+		}
 
 		AActor* LocalTarget = bCanAcquireTarget
-			? AcquireBestTargetForMember(Group, Member, SlotPos, EngageRadius, Now)
+			? AcquireBestTargetForMember(Group, Member, SlotPos, EngageRadius, MaxSlotLeash, Now)
 			: nullptr;
 
 		if (IsValid(LocalTarget))
