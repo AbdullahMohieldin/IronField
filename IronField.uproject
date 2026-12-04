@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"EngineAssociation": "5.8",
 	"Category": "",
-	"Description": "IronField - Portfolio Third-Person Fantasy Arena Survival",
+	"Description": "IronField - Unreal Engine 5.8 C++ Action-RTS & Modular Castle Battle",
 	"Modules": [
 		{
 			"Name": "IronField",
@@ -12,27 +12,12 @@
 	],
 	"Plugins": [
 		{
-			"Name": "PythonScriptPlugin",
-			"Enabled": true
-		},
-		{
 			"Name": "EnhancedInput",
 			"Enabled": true
 		},
 		{
-			"Name": "ModelContextProtocol",
-			"Enabled": true,
-			"TargetAllowList": [
-				"Editor"
-			]
-		},
-		{
 			"Name": "AndroidFileServer",
 			"Enabled": false
-		},
-		{
-			"Name": "UE_MCP_Bridge",
-			"Enabled": true
 		}
 	]
 }
