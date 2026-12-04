@@ -172,7 +172,12 @@ EBTNodeResult::Type UIFBTTask_SoldierMove::ExecuteTask(UBehaviorTreeComponent& O
 	}
 
 	Memory->Controller = Controller;
-	return IssueMove(*Controller, *Memory);
+	const EBTNodeResult::Type IssueResult = IssueMove(*Controller, *Memory);
+	if (IssueResult == EBTNodeResult::Failed)
+	{
+		Controller->NotifyMoveFailed();
+	}
+	return IssueResult;
 }
 
 void UIFBTTask_SoldierMove::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
@@ -295,23 +300,20 @@ void UIFBTTask_SoldierMove::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* N
 		}
 	}
 
-	if (IsValid(CurrentGoalActor))
+	if (FVector::DistSquared2D(PawnLocation, Memory->LastProgressLocation) >= FMath::Square(MinStallProgressDistance))
 	{
-		if (FVector::DistSquared2D(PawnLocation, Memory->LastProgressLocation) >= FMath::Square(MinStallProgressDistance))
+		Memory->LastProgressLocation = PawnLocation;
+		Memory->StallElapsedSeconds = 0.f;
+		Memory->RepathRetryCount = 0;
+	}
+	else
+	{
+		Memory->StallElapsedSeconds += DeltaSeconds;
+		if (Memory->StallElapsedSeconds >= StallTimeoutSeconds)
 		{
-			Memory->LastProgressLocation = PawnLocation;
-			Memory->StallElapsedSeconds = 0.f;
-			Memory->RepathRetryCount = 0;
-		}
-		else
-		{
-			Memory->StallElapsedSeconds += DeltaSeconds;
-			if (Memory->StallElapsedSeconds >= StallTimeoutSeconds)
-			{
-				Controller->StopMovement();
-				FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
-				return;
-			}
+			Controller->StopMovement();
+			FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
+			return;
 		}
 	}
 
@@ -361,6 +363,10 @@ void UIFBTTask_SoldierMove::OnTaskFinished(UBehaviorTreeComponent& OwnerComp, ui
 		if (TaskResult == EBTNodeResult::Succeeded)
 		{
 			Controller->RefreshDecision();
+		}
+		else if (TaskResult == EBTNodeResult::Failed)
+		{
+			Controller->NotifyMoveFailed();
 		}
 	}
 }

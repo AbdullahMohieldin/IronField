@@ -9,6 +9,7 @@
 
 class AActor;
 class AIFSoldierCharacter;
+class AIFStructure;
 class UAIPerceptionComponent;
 class UAISenseConfig_Sight;
 class UBehaviorTree;
@@ -59,6 +60,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Soldier|State")
 	void RefreshDecision();
+
+	void NotifyMoveFailed();
 
 	AIFSoldierCharacter* GetSoldier() const;
 
@@ -130,6 +133,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|AI", meta = (ClampMin = "10.0"))
 	float AnchorReturnAcceptanceRadius = 20.f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|AI", meta = (ClampMin = "0.1"))
+	float FailedStaticMoveRetryBackoffSeconds = 1.5f;
+
 private:
 	void EnableControllerRotationFacing(AIFSoldierCharacter& Soldier);
 	void RestoreMovementRotationFacing(AIFSoldierCharacter& Soldier);
@@ -142,8 +148,8 @@ private:
 	bool EvaluateAttackOrder(AIFSoldierCharacter& Soldier, float Now, AActor* PreviousTarget);
 	bool EvaluateFollowOrder(AIFSoldierCharacter& Soldier, float Now, AActor* PreviousTarget);
 	bool EvaluateAutonomousCombat(AIFSoldierCharacter& Soldier, float Now, AActor* PreviousTarget);
-	bool EvaluateAdvance(AIFSoldierCharacter& Soldier);
-	void EvaluateReturnOrIdle(AIFSoldierCharacter& Soldier);
+	bool EvaluateAdvance(AIFSoldierCharacter& Soldier, float Now);
+	void EvaluateReturnOrIdle(AIFSoldierCharacter& Soldier, float Now);
 
 	void SetCurrentAction(EIFSoldierAction NewAction);
 	void SyncBlackboardBranch();
@@ -153,6 +159,9 @@ private:
 	AActor* AcquireBestTarget() const;
 	AActor* AcquireMoveOrderInterruptTarget() const;
 	bool IsTargetValidForCombat(AActor* Target) const;
+	bool IsStructureReachableForMelee(const AIFSoldierCharacter& Soldier, const AIFStructure& Structure) const;
+	bool IsStaticMoveGoalInBackoff(const FVector& GoalLocation, float Now) const;
+	void ClearFailedStaticMoveState();
 	float GetEngageRadius() const;
 	float GetMaxFollowLeashDistance() const;
 	void UpdateMoveGoalForAction();
@@ -180,6 +189,10 @@ private:
 	FVector MoveGoalLocation = FVector::ZeroVector;
 	float MoveGoalAcceptanceRadius = 20.f;
 	bool bHasMoveGoal = false;
+
+	FVector LastFailedStaticMoveGoal = FVector::ZeroVector;
+	float LastFailedStaticMoveTime = -1000.f;
+	bool bHasFailedStaticMove = false;
 
 	EIFSoldierAction CurrentAction = EIFSoldierAction::None;
 };

@@ -3,6 +3,7 @@
 #include "AI/IFCrowdSubsystem.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
+#include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFPlayerCharacter.h"
@@ -178,6 +179,7 @@ void AIFSoldierAIController::OnPossess(APawn* InPawn)
 	CurrentOrder.Reset();
 	KnownHostiles.Reset();
 	ClearMoveGoal();
+	ClearFailedStaticMoveState();
 
 	RequestBehaviorTree();
 	RefreshDecision();
@@ -251,6 +253,7 @@ void AIFSoldierAIController::OnUnPossess()
 	LastTargetSwitchTime = -1000.f;
 	KnownHostiles.Reset();
 	ClearMoveGoal();
+	ClearFailedStaticMoveState();
 
 	Super::OnUnPossess();
 }
@@ -373,12 +376,24 @@ void AIFSoldierAIController::RefreshDecision()
 		return;
 	}
 
-	if (EvaluateAdvance(*Soldier))
+	if (EvaluateAdvance(*Soldier, Now))
 	{
 		return;
 	}
 
-	EvaluateReturnOrIdle(*Soldier);
+	EvaluateReturnOrIdle(*Soldier, Now);
+}
+
+void AIFSoldierAIController::NotifyMoveFailed()
+{
+	if (bHasMoveGoal && !IsValid(MoveGoalActor.Get()))
+	{
+		LastFailedStaticMoveGoal = MoveGoalLocation;
+		LastFailedStaticMoveTime = IsValid(GetWorld()) ? GetWorld()->GetTimeSeconds() : 0.f;
+		bHasFailedStaticMove = true;
+	}
+
+	RefreshDecision();
 }
 
 bool AIFSoldierAIController::EvaluateMoveOrder(AIFSoldierCharacter& Soldier, float Now, AActor* PreviousTarget)
@@ -393,6 +408,15 @@ bool AIFSoldierAIController::EvaluateMoveOrder(AIFSoldierCharacter& Soldier, flo
 			UpdateMoveGoalForAction();
 			RestoreMovementRotationFacing(Soldier);
 			SetCurrentAction(EIFSoldierAction::AttackTarget);
+			return true;
+		}
+
+		if (IsStaticMoveGoalInBackoff(CurrentOrder.Location, Now))
+		{
+			CurrentTarget.Reset();
+			ClearMoveGoal();
+			RestoreMovementRotationFacing(Soldier);
+			SetCurrentAction(EIFSoldierAction::Idle);
 			return true;
 		}
 
@@ -424,22 +448,11 @@ bool AIFSoldierAIController::EvaluateAttackOrder(AIFSoldierCharacter& Soldier, f
 	AActor* Ordered = CurrentOrder.TargetActor.Get();
 	if (const AIFStructure* const OrderedStruct = Cast<AIFStructure>(Ordered))
 	{
-		const FVector SurfacePt = OrderedStruct->GetClosestSurfacePoint(Soldier.GetActorLocation());
-		if (FMath::Abs(SurfacePt.Z - Soldier.GetActorLocation().Z) > Soldier.GetMaxMeleeVerticalDistance())
+		if (!IsStructureReachableForMelee(Soldier, *OrderedStruct))
 		{
-			bool bReachableByNav = false;
-			if (const UNavigationSystemV1* const NavSys = UNavigationSystemV1::GetCurrent(GetWorld()))
-			{
-				const FVector ApproachPt = Soldier.GetCombatApproachPoint(OrderedStruct);
-				const FPathFindingQuery Query(&Soldier, *NavSys->GetDefaultNavDataInstance(), Soldier.GetActorLocation(), ApproachPt);
-				bReachableByNav = NavSys->TestPathSync(Query, EPathFindingMode::Regular);
-			}
-			if (!bReachableByNav)
-			{
-				AIFStructure* const HostStruct = OrderedStruct->GetHostStructure();
-				Ordered = (IsValid(HostStruct) && IsTargetValidForCombat(HostStruct)) ? HostStruct : nullptr;
-				CurrentOrder.TargetActor = Ordered;
-			}
+			AIFStructure* const HostStruct = OrderedStruct->GetHostStructure();
+			Ordered = (IsValid(HostStruct) && IsTargetValidForCombat(HostStruct)) ? HostStruct : nullptr;
+			CurrentOrder.TargetActor = Ordered;
 		}
 	}
 	if (!IsTargetValidForCombat(Ordered))
@@ -596,7 +609,7 @@ bool AIFSoldierAIController::EvaluateAutonomousCombat(AIFSoldierCharacter& Soldi
 	return true;
 }
 
-bool AIFSoldierAIController::EvaluateAdvance(AIFSoldierCharacter& Soldier)
+bool AIFSoldierAIController::EvaluateAdvance(AIFSoldierCharacter& Soldier, float Now)
 {
 	if (!Soldier.ShouldAdvanceWhenIdle())
 	{
@@ -632,7 +645,9 @@ bool AIFSoldierAIController::EvaluateAdvance(AIFSoldierCharacter& Soldier)
 	const FVector GoalLocation = IsValid(AdvanceActor) ? AdvanceActor->GetActorLocation() : AdvanceLocation;
 	const float StopDistance = FMath::Max(Soldier.GetAdvanceStopDistance(), 0.f);
 
-	if (bHasGoal && FVector::DistSquared2D(Soldier.GetActorLocation(), GoalLocation) > FMath::Square(StopDistance))
+	if (bHasGoal
+		&& (IsValid(AdvanceActor) || !IsStaticMoveGoalInBackoff(GoalLocation, Now))
+		&& FVector::DistSquared2D(Soldier.GetActorLocation(), GoalLocation) > FMath::Square(StopDistance))
 	{
 		bHasMoveGoal = true;
 		MoveGoalActor = AdvanceActor;
@@ -646,7 +661,7 @@ bool AIFSoldierAIController::EvaluateAdvance(AIFSoldierCharacter& Soldier)
 	return false;
 }
 
-void AIFSoldierAIController::EvaluateReturnOrIdle(AIFSoldierCharacter& Soldier)
+void AIFSoldierAIController::EvaluateReturnOrIdle(AIFSoldierCharacter& Soldier, float Now)
 {
 	ClearMoveGoal();
 	const float ReturnTriggerDist = FMath::Max(AnchorReturnTriggerDistance, 15.f);
@@ -663,6 +678,7 @@ void AIFSoldierAIController::EvaluateReturnOrIdle(AIFSoldierCharacter& Soldier)
 
 	if (Soldier.IsLeashedToAnchor()
 		&& !bHeroOccupyingAnchor
+		&& !IsStaticMoveGoalInBackoff(Soldier.GetAnchorLocation(), Now)
 		&& FVector::DistSquared2D(Soldier.GetActorLocation(), Soldier.GetAnchorLocation()) > FMath::Square(ReturnTriggerDist))
 	{
 		bHasMoveGoal = true;
@@ -757,23 +773,15 @@ void AIFSoldierAIController::GatherValidCombatCandidates(TArray<AActor*>& OutCan
 
 		if (const AIFStructure* const StructureTarget = Cast<AIFStructure>(Candidate))
 		{
-			if (const AIFSoldierCharacter* const Soldier = GetSoldier(); IsValid(Soldier))
+			if (const AIFGateDoor* const GateDoor = Cast<AIFGateDoor>(StructureTarget); IsValid(GateDoor) && GateDoor->IsGateOpen())
 			{
-				const FVector SurfacePt = StructureTarget->GetClosestSurfacePoint(Soldier->GetActorLocation());
-				if (FMath::Abs(SurfacePt.Z - Soldier->GetActorLocation().Z) > Soldier->GetMaxMeleeVerticalDistance())
-				{
-					const UNavigationSystemV1* const NavSys = UNavigationSystemV1::GetCurrent(GetWorld());
-					if (!IsValid(NavSys) || !IsValid(NavSys->GetDefaultNavDataInstance()))
-					{
-						return true;
-					}
-					const FVector ApproachPt = Soldier->GetCombatApproachPoint(StructureTarget);
-					const FPathFindingQuery Query(Soldier, *NavSys->GetDefaultNavDataInstance(), Soldier->GetActorLocation(), ApproachPt);
-					if (!NavSys->TestPathSync(Query, EPathFindingMode::Regular))
-					{
-						return true;
-					}
-				}
+				return true;
+			}
+
+			if (const AIFSoldierCharacter* const Soldier = GetSoldier();
+				IsValid(Soldier) && !IsStructureReachableForMelee(*Soldier, *StructureTarget))
+			{
+				return true;
 			}
 		}
 
@@ -969,6 +977,41 @@ bool AIFSoldierAIController::IsTargetValidForCombat(AActor* Target) const
 	return IsValidCombatTarget(GetPawn(), Target);
 }
 
+bool AIFSoldierAIController::IsStructureReachableForMelee(const AIFSoldierCharacter& Soldier, const AIFStructure& Structure) const
+{
+	const FVector SoldierLoc = Soldier.GetActorLocation();
+	const FVector SurfacePt = Structure.GetClosestSurfacePoint(SoldierLoc);
+	if (FMath::Abs(SurfacePt.Z - SoldierLoc.Z) <= Soldier.GetMaxMeleeVerticalDistance())
+	{
+		return true;
+	}
+
+	const UNavigationSystemV1* const NavSys = UNavigationSystemV1::GetCurrent(GetWorld());
+	const ANavigationData* const NavData = IsValid(NavSys) ? NavSys->GetDefaultNavDataInstance() : nullptr;
+	if (!IsValid(NavData))
+	{
+		return false;
+	}
+
+	const FVector ApproachPt = Soldier.GetCombatApproachPoint(&Structure);
+	const FPathFindingQuery Query(&Soldier, *NavData, SoldierLoc, ApproachPt);
+	return NavSys->TestPathSync(Query, EPathFindingMode::Regular);
+}
+
+bool AIFSoldierAIController::IsStaticMoveGoalInBackoff(const FVector& GoalLocation, float Now) const
+{
+	return bHasFailedStaticMove
+		&& (Now - LastFailedStaticMoveTime) < FailedStaticMoveRetryBackoffSeconds
+		&& FVector::DistSquared2D(GoalLocation, LastFailedStaticMoveGoal) <= FMath::Square(75.f);
+}
+
+void AIFSoldierAIController::ClearFailedStaticMoveState()
+{
+	LastFailedStaticMoveGoal = FVector::ZeroVector;
+	LastFailedStaticMoveTime = -1000.f;
+	bHasFailedStaticMove = false;
+}
+
 float AIFSoldierAIController::GetEngageRadius() const
 {
 	const AIFSoldierCharacter* const Soldier = GetSoldier();
@@ -1089,6 +1132,7 @@ bool AIFSoldierAIController::IssueMoveToLocation(const FVector& Location, float 
 	}
 
 	CurrentOrder.Reset();
+	ClearFailedStaticMoveState();
 	CurrentOrder.Type = EIFSoldierOrderType::MoveToLocation;
 	CurrentOrder.Location = Location;
 	CurrentOrder.Radius = FMath::Max(AcceptanceRadius, 10.f);
@@ -1111,6 +1155,7 @@ bool AIFSoldierAIController::IssueAttackTarget(AActor* Target)
 	Soldier->ClearAnchorFacing();
 
 	CurrentOrder.Reset();
+	ClearFailedStaticMoveState();
 	CurrentOrder.Type = EIFSoldierOrderType::AttackTarget;
 	CurrentOrder.TargetActor = Target;
 	CurrentOrder.Location = Target->GetActorLocation();
@@ -1128,6 +1173,7 @@ bool AIFSoldierAIController::IssueFollowActor(AActor* Actor, float FollowDistanc
 	}
 
 	CurrentOrder.Reset();
+	ClearFailedStaticMoveState();
 	CurrentOrder.Type = EIFSoldierOrderType::FollowActor;
 	CurrentOrder.TargetActor = Actor;
 	CurrentOrder.Location = Actor->GetActorLocation();
