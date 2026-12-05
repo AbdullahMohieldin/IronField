@@ -12,7 +12,8 @@ public class IronField : ModuleRules
 			"Engine",
 			"EnhancedInput",
 			"UMG",
-			"AIModule"
+			"AIModule",
+			"GameplayTasks"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

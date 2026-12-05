@@ -1,5 +1,6 @@
 #include "Stats/IFHealthComponent.h"
 
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
 UIFHealthComponent::UIFHealthComponent()
@@ -52,6 +53,10 @@ float UIFHealthComponent::ApplyDamage(float Amount, AActor* InstigatorActor)
 
 	if (ActualDamage > 0.f)
 	{
+		if (const UWorld* const World = GetWorld())
+		{
+			LastDamageTimeSeconds = World->GetTimeSeconds();
+		}
 		OnDamaged.Broadcast(InstigatorActor, ActualDamage);
 	}
 
@@ -87,6 +92,16 @@ void UIFHealthComponent::Revive()
 float UIFHealthComponent::GetHealthPercent() const
 {
 	return MaxHealth > 0.f ? CurrentHealth / MaxHealth : 0.f;
+}
+
+float UIFHealthComponent::GetTimeSinceLastDamage() const
+{
+	const UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return TNumericLimits<float>::Max();
+	}
+	return FMath::Max(0.f, World->GetTimeSeconds() - LastDamageTimeSeconds);
 }
 
 void UIFHealthComponent::SetHealthClamped(float NewHealth)

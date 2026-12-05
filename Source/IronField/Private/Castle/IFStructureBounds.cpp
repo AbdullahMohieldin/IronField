@@ -241,9 +241,9 @@ namespace IFStructureBounds
 			FMath::Clamp(LocalPoint.Y, -Extent.Y, Extent.Y),
 			bIsElevatedBox ? FMath::Clamp(LocalPoint.Z, -Extent.Z, Extent.Z) : 0.f);
 
-		const float DistToXFace = FMath::Abs(Extent.X - FMath::Abs(LocalPoint.X));
-		const float DistToYFace = FMath::Abs(Extent.Y - FMath::Abs(LocalPoint.Y));
-		if (DistToXFace <= DistToYFace)
+		const float OutsideX = FMath::Abs(LocalPoint.X) - Extent.X;
+		const float OutsideY = FMath::Abs(LocalPoint.Y) - Extent.Y;
+		if (OutsideX > OutsideY)
 		{
 			const float MaxSpreadY = FMath::Max(0.f, Extent.Y - CapsuleRadius);
 			ClampedLocal.Y = FMath::Clamp(ClampedLocal.Y + LateralOffset, -MaxSpreadY, MaxSpreadY);

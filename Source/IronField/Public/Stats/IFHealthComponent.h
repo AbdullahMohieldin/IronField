@@ -51,6 +51,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Health")
 	bool IsDead() const { return bIsDead; }
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Health")
+	float GetTimeSinceLastDamage() const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -70,4 +73,5 @@ private:
 	bool bIsDead = false;
 
 	bool bHealthInitialized = false;
+	float LastDamageTimeSeconds = -1000.f;
 };

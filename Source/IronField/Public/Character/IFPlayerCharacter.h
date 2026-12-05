@@ -24,8 +24,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Player|Components")
 	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
 
+	virtual bool IsCommanderHero() const override { return true; }
+
 	UFUNCTION(BlueprintCallable, Category = "IronField|Player|Respawn")
-	void RespawnAtCastle(const FVector& SpawnLocation, const FRotator& SpawnRotation);
+	virtual void RespawnAtCastle(const FVector& SpawnLocation, const FRotator& SpawnRotation) override;
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Player|Combat")
 	void StartBlock();

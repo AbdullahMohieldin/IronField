@@ -5,7 +5,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "IFGameMode.generated.h"
 
-class AIFPlayerCharacter;
+class AIFBaseCharacter;
 
 UCLASS()
 class IRONFIELD_API AIFGameMode : public AGameModeBase
@@ -17,7 +17,7 @@ public:
 
 	void EndMatch(EIFGameResult Result);
 	void EvaluateTerritoryMatchOutcome();
-	void RequestHeroRespawn(AIFPlayerCharacter* DeadHero);
+	void RequestHeroRespawn(AIFBaseCharacter* DeadHero);
 
 	UFUNCTION(Exec)
 	void DebugVictory();
@@ -26,13 +26,26 @@ public:
 	void DebugDefeat();
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Match", meta = (ClampMin = "0.5"))
 	float HeroRespawnDelaySeconds = 4.f;
 
-private:
-	void ExecuteHeroRespawn(TWeakObjectPtr<AIFPlayerCharacter> DeadHero);
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Healing", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float TerritoryHealPercentPerSecond = 0.025f;
 
-	FTimerHandle HeroRespawnTimerHandle;
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Healing", meta = (ClampMin = "0.0"))
+	float TerritoryHealOutOfCombatDelaySeconds = 4.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Healing", meta = (ClampMin = "0.25"))
+	float TerritoryHealIntervalSeconds = 1.0f;
+
+private:
+	void ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero);
+	void TickTerritoryHealing();
+
+	FTimerHandle DawnHeroRespawnTimerHandle;
+	FTimerHandle DuskHeroRespawnTimerHandle;
+	FTimerHandle TerritoryHealTimerHandle;
 };

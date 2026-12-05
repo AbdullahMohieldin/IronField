@@ -2,7 +2,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-#include "Character/IFPlayerCharacter.h"
+#include "Character/IFBaseCharacter.h"
 #include "Combat/IFCombatDataAsset.h"
 #include "Core/IFLog.h"
 #include "Engine/World.h"
@@ -14,8 +14,8 @@
 
 void UIFPlayerCombatComponent::RequestAttack()
 {
-	const AIFPlayerCharacter* const Player = Cast<AIFPlayerCharacter>(GetOwner());
-	if (!IsValid(Player) || Player->IsDead() || IsStunned() || IsInHitReact())
+	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || IsStunned() || IsInHitReact())
 	{
 		return;
 	}
@@ -50,8 +50,8 @@ void UIFPlayerCombatComponent::StartBlock()
 {
 	bBlockInputHeld = true;
 
-	const AIFPlayerCharacter* const Player = Cast<AIFPlayerCharacter>(GetOwner());
-	if (!IsValid(Player) || Player->IsDead() || !IsIdle())
+	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || !IsIdle())
 	{
 		UE_LOG(LogIronField, Verbose, TEXT("[IF-Combat] StartBlock ignored (state=%d)."), static_cast<int32>(GetCombatState()));
 		return;
@@ -100,8 +100,8 @@ bool UIFPlayerCombatComponent::TryBlockIncomingDamage(float DamageAmount, AActor
 		return false;
 	}
 
-	const AIFPlayerCharacter* const Player = Cast<AIFPlayerCharacter>(GetOwner());
-	if (!IsValid(Player) || Player->IsDead() || !IsValid(LoadedCombatData))
+	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || !IsValid(LoadedCombatData))
 	{
 		return false;
 	}
@@ -114,11 +114,11 @@ bool UIFPlayerCombatComponent::TryBlockIncomingDamage(float DamageAmount, AActor
 		Attacker = EventInstigator->GetPawn();
 	}
 
-	const FVector OwnerForward2D = Player->GetActorForwardVector().GetSafeNormal2D();
+	const FVector OwnerForward2D = OwnerChar->GetActorForwardVector().GetSafeNormal2D();
 	FVector ToAttacker2D = OwnerForward2D;
-	if (IsValid(Attacker) && Attacker != Player)
+	if (IsValid(Attacker) && Attacker != OwnerChar)
 	{
-		const FVector Candidate = (Attacker->GetActorLocation() - Player->GetActorLocation()).GetSafeNormal2D();
+		const FVector Candidate = (Attacker->GetActorLocation() - OwnerChar->GetActorLocation()).GetSafeNormal2D();
 		if (!Candidate.IsNearlyZero())
 		{
 			ToAttacker2D = Candidate;
@@ -138,7 +138,7 @@ bool UIFPlayerCombatComponent::TryBlockIncomingDamage(float DamageAmount, AActor
 	{
 		if (UWorld* const World = GetWorld())
 		{
-			const FVector BlockLocation = Player->GetActorLocation()
+			const FVector BlockLocation = OwnerChar->GetActorLocation()
 				+ ToAttacker2D * BlockConfig.BlockVFXOffset.X
 				+ FVector(0.f, 0.f, BlockConfig.BlockVFXOffset.Z);
 			UGameplayStatics::SpawnEmitterAtLocation(World, BlockVFX, BlockLocation, ToAttacker2D.Rotation(), true);
@@ -253,8 +253,8 @@ void UIFPlayerCombatComponent::HandleGuardBreakEnded()
 		World->GetTimerManager().ClearTimer(GuardBreakTimerHandle);
 	}
 
-	const AIFPlayerCharacter* const Player = Cast<AIFPlayerCharacter>(GetOwner());
-	if (IsValid(Player) && Player->IsDead())
+	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	if (IsValid(OwnerChar) && OwnerChar->IsDead())
 	{
 		return;
 	}
@@ -268,8 +268,8 @@ void UIFPlayerCombatComponent::HandleGuardBreakEnded()
 
 bool UIFPlayerCombatComponent::RequestLeapSlam()
 {
-	AIFPlayerCharacter* const Player = Cast<AIFPlayerCharacter>(GetOwner());
-	if (!IsValid(Player) || Player->IsDead() || IsStunned() || IsInHitReact())
+	AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || IsStunned() || IsInHitReact())
 	{
 		UE_LOG(LogIronField, Verbose, TEXT("[IF-Combat] LeapSlam ignored: owner invalid, dead, stunned, or in hit react."));
 		return false;
@@ -342,17 +342,18 @@ void UIFPlayerCombatComponent::CloseComboWindow()
 
 void UIFPlayerCombatComponent::SnapOwnerYawToController()
 {
-	AIFPlayerCharacter* const Player = Cast<AIFPlayerCharacter>(GetOwner());
-	if (!IsValid(Player))
+	AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	if (!IsValid(OwnerChar))
 	{
 		return;
 	}
 
-	if (const AController* const Controller = Player->GetController())
+	// Only snap to camera ControlRotation for human-controlled players; AI Commanders orient directly toward targets.
+	if (const AController* const Controller = OwnerChar->GetController(); IsValid(Controller) && Controller->IsPlayerController())
 	{
-		FRotator AimRotation = Player->GetActorRotation();
+		FRotator AimRotation = OwnerChar->GetActorRotation();
 		AimRotation.Yaw = Controller->GetControlRotation().Yaw;
-		Player->SetActorRotation(AimRotation);
+		OwnerChar->SetActorRotation(AimRotation);
 	}
 }
 
@@ -538,8 +539,8 @@ void UIFPlayerCombatComponent::HandleMontageBlendingOut(UAnimMontage* Montage, b
 
 void UIFPlayerCombatComponent::PlayDirectionalHitReact(AActor* DamageCauser, AController* EventInstigator, bool bIsHeavyStagger)
 {
-	const AIFPlayerCharacter* const Player = Cast<AIFPlayerCharacter>(GetOwner());
-	if (!IsValid(Player) || Player->IsDead() || IsStunned())
+	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || IsStunned())
 	{
 		return;
 	}
@@ -569,8 +570,8 @@ void UIFPlayerCombatComponent::OnHitReactFinished()
 
 void UIFPlayerCombatComponent::TryResumeBlock()
 {
-	const AIFPlayerCharacter* const Player = Cast<AIFPlayerCharacter>(GetOwner());
-	if (!IsValid(Player) || Player->IsDead() || !IsIdle() || !bBlockInputHeld || !IsValid(LoadedCombatData))
+	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || !IsIdle() || !bBlockInputHeld || !IsValid(LoadedCombatData))
 	{
 		return;
 	}

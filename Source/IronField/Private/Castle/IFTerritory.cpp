@@ -61,7 +61,9 @@ AIFTerritory::AIFTerritory()
 	FlagCaptureZone = CreateDefaultSubobject<USphereComponent>(TEXT("FlagCaptureZone"));
 	FlagCaptureZone->SetupAttachment(TerritoryRoot);
 	FlagCaptureZone->InitSphereRadius(FlagCaptureRadius);
-	FlagCaptureZone->SetCollisionObjectType(ECC_WorldDynamic);
+	// Use ECC_PhysicsBody (QueryOnly) so MOVE_NavWalking soldiers (which ignore WorldStatic/WorldDynamic)
+	// still generate clean Begin/EndOverlap events without polluting Pawn/Damageable combat queries.
+	FlagCaptureZone->SetCollisionObjectType(ECC_PhysicsBody);
 	FlagCaptureZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	FlagCaptureZone->SetCollisionResponseToAllChannels(ECR_Ignore);
 	FlagCaptureZone->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
@@ -108,6 +110,15 @@ void AIFTerritory::BeginPlay()
 
 	if (IsValid(FlagCaptureZone))
 	{
+		// Enforce runtime collision responses in case a placed Blueprint instance holds stale serialized channels.
+		FlagCaptureZone->SetCollisionObjectType(ECC_PhysicsBody);
+		FlagCaptureZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		FlagCaptureZone->SetCollisionResponseToAllChannels(ECR_Ignore);
+		FlagCaptureZone->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Overlap);
+		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Overlap);
+		FlagCaptureZone->SetGenerateOverlapEvents(true);
+
 		FlagCaptureZone->OnComponentBeginOverlap.AddUniqueDynamic(this, &AIFTerritory::HandleFlagZoneBeginOverlap);
 		FlagCaptureZone->OnComponentEndOverlap.AddUniqueDynamic(this, &AIFTerritory::HandleFlagZoneEndOverlap);
 
@@ -343,13 +354,7 @@ void AIFTerritory::SetTerritoryOwner(FGenericTeamId NewTeamID, bool bPreserveStr
 
 	if (bPreserveStructures)
 	{
-		if (IsValid(FlagCaptureZone))
-	{
-		FlagCaptureZone->OnComponentBeginOverlap.RemoveDynamic(this, &AIFTerritory::HandleFlagZoneBeginOverlap);
-		FlagCaptureZone->OnComponentEndOverlap.RemoveDynamic(this, &AIFTerritory::HandleFlagZoneEndOverlap);
-	}
-
-	for (const TWeakObjectPtr<AIFStructure>& StructPtr : OwnedStructures)
+		for (const TWeakObjectPtr<AIFStructure>& StructPtr : OwnedStructures)
 		{
 			if (AIFStructure* const Structure = StructPtr.Get(); IsValid(Structure) && Structure->IsStructureAlive())
 			{

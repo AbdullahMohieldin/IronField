@@ -91,10 +91,10 @@ protected:
 	float RagdollDeathImpulse = 220.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Soldier|UI")
-	FLinearColor AllyHealthBarColor = FLinearColor(0.068f, 0.198f, 0.386f, 1.0f);
+	FLinearColor AllyHealthBarColor = FLinearColor(0.08f, 0.26f, 0.62f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Soldier|UI")
-	FLinearColor EnemyHealthBarColor = FLinearColor(0.366f, 0.032f, 0.032f, 1.0f);
+	FLinearColor EnemyHealthBarColor = FLinearColor(0.48f, 0.04f, 0.045f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Soldier|UI", meta = (ClampMin = "200.0"))
 	float OverheadWidgetMaxDrawDistance = 3500.f;

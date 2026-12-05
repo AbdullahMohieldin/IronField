@@ -181,10 +181,10 @@ protected:
 	FGenericTeamId TeamID = FGenericTeamId(IFTeamIds::Dawn);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
-	FLinearColor DawnHealthBarColor = FLinearColor(0.068f, 0.198f, 0.386f, 1.0f);
+	FLinearColor DawnHealthBarColor = FLinearColor(0.08f, 0.26f, 0.62f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
-	FLinearColor DuskHealthBarColor = FLinearColor(0.366f, 0.032f, 0.032f, 1.0f);
+	FLinearColor DuskHealthBarColor = FLinearColor(0.48f, 0.04f, 0.045f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
 	FLinearColor NeutralHealthBarColor = FLinearColor(0.254f, 0.235f, 0.198f, 1.0f);

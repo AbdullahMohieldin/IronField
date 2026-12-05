@@ -167,10 +167,10 @@ protected:
 	TSoftObjectPtr<UMaterialInterface> FlagCaptureRingMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
-	FLinearColor DawnRingColor = FLinearColor(0.14f, 0.45f, 1.0f, 1.0f);
+	FLinearColor DawnRingColor = FLinearColor(0.08f, 0.32f, 0.92f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
-	FLinearColor DuskRingColor = FLinearColor(0.92f, 0.16f, 0.16f, 1.0f);
+	FLinearColor DuskRingColor = FLinearColor(0.68f, 0.05f, 0.06f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
 	FLinearColor NeutralRingColor = FLinearColor(0.75f, 0.78f, 0.82f, 1.0f);

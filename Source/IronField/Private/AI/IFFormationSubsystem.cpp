@@ -1144,36 +1144,101 @@ bool UIFFormationSubsystem::SolveStructureFaceSlots(const FIFOrderGroup& Group, 
 		return false;
 	}
 
+	const FTransform StructXf = Structure.GetActorTransform();
+	const FVector LocalAnchor = StructXf.InverseTransformPosition(Group.AnchorLocation);
 	const FVector Extent = Structure.GetFootprintExtent();
-	const float ApproxFaceSpan = FMath::Max(Extent.X, Extent.Y) * 2.f;
-	const int32 SlotsPerRank = FMath::Max(1, FMath::FloorToInt(ApproxFaceSpan / 92.f));
+	const float OutsideX = FMath::Abs(LocalAnchor.X) - Extent.X;
+	const float OutsideY = FMath::Abs(LocalAnchor.Y) - Extent.Y;
+
+	FVector FaceNormal = FVector::ZeroVector;
+	float FaceSpan = FMath::Max(Extent.X, Extent.Y) * 2.f;
+	if (OutsideX > OutsideY)
+	{
+		const float SignX = (LocalAnchor.X >= 0.f) ? 1.f : -1.f;
+		FaceNormal = StructXf.TransformVectorNoScale(FVector(SignX, 0.f, 0.f)).GetSafeNormal2D();
+		FaceSpan = Extent.Y * 2.f;
+	}
+	else
+	{
+		const float SignY = (LocalAnchor.Y >= 0.f) ? 1.f : -1.f;
+		FaceNormal = StructXf.TransformVectorNoScale(FVector(0.f, SignY, 0.f)).GetSafeNormal2D();
+		FaceSpan = Extent.X * 2.f;
+	}
+
+	if (FaceNormal.IsNearlyZero())
+	{
+		FaceNormal = (Group.AnchorLocation - Structure.GetClosestSurfacePoint2D(Group.AnchorLocation)).GetSafeNormal2D();
+	}
+	if (FaceNormal.IsNearlyZero())
+	{
+		FaceNormal = -YawToForward2D(Group.AnchorFacingYaw);
+	}
+
+	const FVector FaceTangent = ForwardToRight2D(FaceNormal);
+	const FVector FaceAnchor = Structure.GetClosestSurfacePoint2D(
+		Structure.GetActorLocation() + FaceNormal * (FMath::Max(Extent.X, Extent.Y) + 250.f));
+
+	constexpr float BaseStandOffCm = 38.f;
+	constexpr float LateralSpacingCm = 82.f;
+	constexpr float RankSpacingCm = 86.f;
+
+	// Spread soldiers across the full accessible face width and adjacent flanks in shallow ranks
+	// (never collapsing back ranks into a narrow perpendicular column).
+	const int32 FrontCols = FMath::Clamp(
+		FMath::FloorToInt((FaceSpan + 110.f) / LateralSpacingCm) + 1,
+		FMath::Min(Count, 3),
+		FMath::Min(Count, 7));
+	const int32 BackCols = FMath::Clamp(
+		FMath::CeilToInt(FMath::Sqrt(static_cast<float>(Count) * 2.2f)),
+		FrontCols,
+		FMath::Min(Count, 7));
 
 	UWorld* const World = GetWorld();
 	UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 
 	OutSlots.Reserve(Count);
-	for (int32 i = 0; i < Count; ++i)
+	int32 RankIdx = 0;
+	while (OutSlots.Num() < Count)
 	{
-		const int32 RankIdx = i / SlotsPerRank;
-		const int32 ColIdx = i % SlotsPerRank;
-		const int32 ColsInRank = FMath::Min(SlotsPerRank, Count - RankIdx * SlotsPerRank);
-		const float LateralOffset = (static_cast<float>(ColIdx) - 0.5f * static_cast<float>(ColsInRank - 1)) * 92.f;
+		const int32 RankCap = (RankIdx == 0) ? FrontCols : BackCols;
+		const int32 ColsInRank = FMath::Min(RankCap, Count - OutSlots.Num());
+		const float StandOff = BaseStandOffCm + static_cast<float>(RankIdx) * RankSpacingCm;
 
-		FVector Approach = Structure.GetSpreadCombatApproachPoint(Group.AnchorLocation, 28.f + static_cast<float>(RankIdx) * 85.f, LateralOffset);
-		if (IsValid(NavSys))
+		TArray<int32, TInlineAllocator<32>> ColOrder;
+		BuildCenterOutwardOrder(ColsInRank, ColOrder);
+
+		for (const int32 Col : ColOrder)
 		{
-			FNavLocation Projected;
-			if (NavSys->ProjectPointToNavigation(Approach, Projected, FVector(90.f, 90.f, 180.f)))
+			if (OutSlots.Num() >= Count)
 			{
-				Approach = Projected.Location;
+				break;
 			}
+
+			const float LateralOffset = (static_cast<float>(Col) - 0.5f * static_cast<float>(ColsInRank - 1)) * LateralSpacingCm;
+			FVector CandidatePos = FaceAnchor + FaceNormal * StandOff + FaceTangent * LateralOffset;
+
+			if (IsValid(NavSys))
+			{
+				FNavLocation Projected;
+				if (NavSys->ProjectPointToNavigation(CandidatePos, Projected, FVector(90.f, 90.f, 180.f))
+					&& FVector::DotProduct(Projected.Location - FaceAnchor, FaceNormal) > -10.f)
+				{
+					CandidatePos = Projected.Location;
+				}
+				else if (NavSys->ProjectPointToNavigation(FaceAnchor + FaceNormal * StandOff, Projected, FVector(120.f, 120.f, 180.f)))
+				{
+					CandidatePos = Projected.Location;
+				}
+			}
+
+			const FVector ToSurface = (Structure.GetClosestSurfacePoint2D(CandidatePos) - CandidatePos).GetSafeNormal2D();
+			FIFFormationSlot Slot;
+			Slot.Location = CandidatePos;
+			Slot.FacingYaw = ToSurface.IsNearlyZero() ? (-FaceNormal).Rotation().Yaw : ToSurface.Rotation().Yaw;
+			OutSlots.Add(Slot);
 		}
 
-		const FVector ToSurface = (Structure.GetClosestSurfacePoint2D(Approach) - Approach).GetSafeNormal2D();
-		FIFFormationSlot Slot;
-		Slot.Location = Approach;
-		Slot.FacingYaw = ToSurface.IsNearlyZero() ? Group.AnchorFacingYaw : ToSurface.Rotation().Yaw;
-		OutSlots.Add(Slot);
+		++RankIdx;
 	}
 	return !OutSlots.IsEmpty();
 }
@@ -1576,7 +1641,7 @@ void UIFFormationSubsystem::BuildSpatialHash(bool& bOutAnyUnitSep, bool& bOutAny
 			: 28.f;
 		Snap.TeamId = Char->GetGenericTeamId().GetId();
 		Snap.SeparationParity = static_cast<uint8>(Char->GetUniqueID() & 1U);
-		Snap.bIsHero = Char->IsA<AIFPlayerCharacter>();
+		Snap.bIsHero = Char->IsCommanderHero();
 
 		if (Snap.bIsHero)
 		{

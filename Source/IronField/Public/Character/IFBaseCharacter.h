@@ -35,6 +35,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Character|State")
 	bool IsAlive() const { return !IsDead(); }
 
+	virtual bool IsCommanderHero() const { return false; }
+	virtual void RespawnAtCastle(const FVector& SpawnLocation, const FRotator& SpawnRotation) {}
+
 	UFUNCTION(BlueprintPure, Category = "IronField|Character|Combat")
 	FVector GetLastDamageDirection() const { return LastDamageDirection; }
 
