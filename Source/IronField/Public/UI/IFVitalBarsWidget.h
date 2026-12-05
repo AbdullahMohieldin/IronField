@@ -86,6 +86,13 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> DuskTerritoryCountText;
 
+	// Hero respawn countdown banner (optional; bound on WBP_PlayerHUD only).
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RespawnBannerBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RespawnCountdownText;
+
 private:
 	UFUNCTION()
 	void HandleHealthChanged(float Percent);
@@ -95,6 +102,9 @@ private:
 
 	UFUNCTION()
 	void HandleTerritoryCountsChanged(int32 DawnCount, int32 NeutralCount, int32 DuskCount);
+
+	UFUNCTION()
+	void HandlePlayerRespawnCountdownChanged(int32 RemainingSeconds);
 
 	void UnsubscribeVitalDelegates();
 	void BindTerritoryState();

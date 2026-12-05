@@ -40,14 +40,16 @@ void AIFGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(DawnHeroRespawnTimerHandle);
+		World->GetTimerManager().ClearTimer(DawnHeroRespawnCountdownTimerHandle);
 		World->GetTimerManager().ClearTimer(DuskHeroRespawnTimerHandle);
 		World->GetTimerManager().ClearTimer(TerritoryHealTimerHandle);
 	}
+	ClearDawnHeroRespawnCountdown();
 
 	Super::EndPlay(EndPlayReason);
 }
 
-void AIFGameMode::EndMatch(EIFGameResult Result)
+void AIFGameMode::EndMatch(EIFGameResult Result, EIFMatchEndReason Reason)
 {
 	AIFGameState* const GS = GetGameState<AIFGameState>();
 	if (Result == EIFGameResult::None || !IsValid(GS) || GS->GetMatchResult() != EIFGameResult::None)
@@ -58,11 +60,13 @@ void AIFGameMode::EndMatch(EIFGameResult Result)
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(DawnHeroRespawnTimerHandle);
+		World->GetTimerManager().ClearTimer(DawnHeroRespawnCountdownTimerHandle);
 		World->GetTimerManager().ClearTimer(DuskHeroRespawnTimerHandle);
 		World->GetTimerManager().ClearTimer(TerritoryHealTimerHandle);
 	}
+	ClearDawnHeroRespawnCountdown();
 
-	GS->ApplyMatchResult(Result);
+	GS->ApplyMatchResult(Result, Reason);
 }
 
 void AIFGameMode::EvaluateTerritoryMatchOutcome()
@@ -76,14 +80,14 @@ void AIFGameMode::EvaluateTerritoryMatchOutcome()
 	const int32 DuskTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::Dusk));
 	if (DuskTerritories == 0)
 	{
-		EndMatch(EIFGameResult::Victory);
+		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::AllTerritoriesConquered);
 		return;
 	}
 
 	const int32 DawnTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::Dawn));
 	if (DawnTerritories == 0)
 	{
-		EndMatch(EIFGameResult::Defeat);
+		EndMatch(EIFGameResult::Defeat, EIFMatchEndReason::AllTerritoriesConquered);
 	}
 }
 
@@ -103,12 +107,57 @@ void AIFGameMode::RequestHeroRespawn(AIFBaseCharacter* DeadHero)
 		return;
 	}
 
+	if (!bIsDuskHero)
+	{
+		const bool bHasStandingDawnKeep = IsValid(GS->FindNearestOwnedTerritoryWithKeep(DeadHero->GetGenericTeamId(), DeadHero->GetActorLocation()));
+		if (bHasStandingDawnKeep)
+		{
+			DawnHeroRespawnSecondsRemaining = FMath::Max(1, FMath::CeilToInt(HeroRespawnDelaySeconds));
+			GS->SetPlayerRespawnCountdownSeconds(DawnHeroRespawnSecondsRemaining);
+			World->GetTimerManager().SetTimer(
+				DawnHeroRespawnCountdownTimerHandle,
+				this,
+				&AIFGameMode::TickDawnHeroRespawnCountdown,
+				1.0f,
+				true);
+		}
+		else
+		{
+			ClearDawnHeroRespawnCountdown();
+		}
+	}
+
 	const TWeakObjectPtr<AIFBaseCharacter> HeroWeak(DeadHero);
 	World->GetTimerManager().SetTimer(
 		TeamTimerHandle,
 		FTimerDelegate::CreateUObject(this, &AIFGameMode::ExecuteHeroRespawn, HeroWeak),
 		HeroRespawnDelaySeconds,
 		false);
+}
+
+void AIFGameMode::TickDawnHeroRespawnCountdown()
+{
+	if (DawnHeroRespawnSecondsRemaining > 1)
+	{
+		--DawnHeroRespawnSecondsRemaining;
+		if (AIFGameState* const GS = GetGameState<AIFGameState>())
+		{
+			GS->SetPlayerRespawnCountdownSeconds(DawnHeroRespawnSecondsRemaining);
+		}
+	}
+}
+
+void AIFGameMode::ClearDawnHeroRespawnCountdown()
+{
+	DawnHeroRespawnSecondsRemaining = 0;
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(DawnHeroRespawnCountdownTimerHandle);
+	}
+	if (AIFGameState* const GS = GetGameState<AIFGameState>())
+	{
+		GS->SetPlayerRespawnCountdownSeconds(0);
+	}
 }
 
 void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
@@ -120,6 +169,12 @@ void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
 		return;
 	}
 
+	const bool bIsDuskHero = (Hero->GetGenericTeamId().GetId() == IFTeamIds::Dusk);
+	if (!bIsDuskHero)
+	{
+		ClearDawnHeroRespawnCountdown();
+	}
+
 	if (const AIFTerritory* const RespawnTerritory = GS->FindNearestOwnedTerritoryWithKeep(Hero->GetGenericTeamId(), Hero->GetActorLocation()))
 	{
 		const FTransform SpawnXf = RespawnTerritory->GetHeroRespawnTransform();
@@ -128,8 +183,14 @@ void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
 	}
 
 	// Symmetric Hero permadeath when no friendly territory has a standing Keep.
-	const bool bIsDuskHero = (Hero->GetGenericTeamId().GetId() == IFTeamIds::Dusk);
-	EndMatch(bIsDuskHero ? EIFGameResult::Victory : EIFGameResult::Defeat);
+	if (bIsDuskHero)
+	{
+		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::EnemyCommanderSlain);
+	}
+	else
+	{
+		EndMatch(EIFGameResult::Defeat, EIFMatchEndReason::PlayerSlainWithoutKeep);
+	}
 }
 
 void AIFGameMode::TickTerritoryHealing()

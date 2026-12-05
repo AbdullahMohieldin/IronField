@@ -21,7 +21,7 @@ class IRONFIELD_API UIFGameOverWidget : public UUserWidget
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "IronField|UI")
-	void SetMatchResult(EIFGameResult Result);
+	void SetMatchResult(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::AllTerritoriesConquered);
 
 protected:
 	virtual void NativeConstruct() override;
@@ -52,10 +52,16 @@ protected:
 	FText VictorySubtitle = NSLOCTEXT("IronField", "VictorySubtitle", "All enemy territories conquered");
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
+	FText VictoryCommanderSlainSubtitle = NSLOCTEXT("IronField", "VictoryCommanderSlainSubtitle", "Enemy Keep fallen and Dusk Commander defeated");
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
 	FText DefeatTitle = NSLOCTEXT("IronField", "DefeatTitle", "DEFEAT");
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
 	FText DefeatSubtitle = NSLOCTEXT("IronField", "DefeatSubtitle", "All allied territories lost");
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
+	FText DefeatHeroSlainSubtitle = NSLOCTEXT("IronField", "DefeatHeroSlainSubtitle", "Your Keep has fallen and the Dawn Hero was slain");
 
 private:
 	UFUNCTION()
@@ -67,4 +73,5 @@ private:
 	void RefreshDisplay();
 
 	EIFGameResult CurrentResult = EIFGameResult::None;
+	EIFMatchEndReason CurrentReason = EIFMatchEndReason::None;
 };

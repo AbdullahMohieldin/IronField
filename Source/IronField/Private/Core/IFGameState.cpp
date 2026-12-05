@@ -6,7 +6,7 @@
 #include "Core/IFGameMode.h"
 #include "Engine/World.h"
 
-void AIFGameState::ApplyMatchResult(EIFGameResult NewResult)
+void AIFGameState::ApplyMatchResult(EIFGameResult NewResult, EIFMatchEndReason NewReason)
 {
 	if (NewResult == EIFGameResult::None || MatchResult != EIFGameResult::None)
 	{
@@ -14,7 +14,21 @@ void AIFGameState::ApplyMatchResult(EIFGameResult NewResult)
 	}
 
 	MatchResult = NewResult;
+	MatchEndReason = NewReason;
+	SetPlayerRespawnCountdownSeconds(0);
 	OnGameResultChanged.Broadcast(NewResult);
+}
+
+void AIFGameState::SetPlayerRespawnCountdownSeconds(int32 RemainingSeconds)
+{
+	const int32 ClampedSeconds = FMath::Max(0, RemainingSeconds);
+	if (PlayerRespawnCountdownSeconds == ClampedSeconds)
+	{
+		return;
+	}
+
+	PlayerRespawnCountdownSeconds = ClampedSeconds;
+	OnPlayerRespawnCountdownChanged.Broadcast(PlayerRespawnCountdownSeconds);
 }
 
 void AIFGameState::RegisterTerritory(AIFTerritory* Territory)

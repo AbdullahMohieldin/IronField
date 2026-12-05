@@ -15,7 +15,7 @@ class IRONFIELD_API AIFGameMode : public AGameModeBase
 public:
 	AIFGameMode();
 
-	void EndMatch(EIFGameResult Result);
+	void EndMatch(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::AllTerritoriesConquered);
 	void EvaluateTerritoryMatchOutcome();
 	void RequestHeroRespawn(AIFBaseCharacter* DeadHero);
 
@@ -43,9 +43,13 @@ protected:
 
 private:
 	void ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero);
+	void TickDawnHeroRespawnCountdown();
+	void ClearDawnHeroRespawnCountdown();
 	void TickTerritoryHealing();
 
 	FTimerHandle DawnHeroRespawnTimerHandle;
+	FTimerHandle DawnHeroRespawnCountdownTimerHandle;
 	FTimerHandle DuskHeroRespawnTimerHandle;
 	FTimerHandle TerritoryHealTimerHandle;
+	int32 DawnHeroRespawnSecondsRemaining = 0;
 };

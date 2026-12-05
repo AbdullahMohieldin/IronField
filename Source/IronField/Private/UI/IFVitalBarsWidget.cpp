@@ -199,7 +199,7 @@ void UIFVitalBarsWidget::EnsureHealthTrailMID()
 
 void UIFVitalBarsWidget::BindTerritoryState()
 {
-	if (!IsValid(TerritoryStripBorder))
+	if (!IsValid(TerritoryStripBorder) && !IsValid(RespawnBannerBorder))
 	{
 		return;
 	}
@@ -209,10 +209,18 @@ void UIFVitalBarsWidget::BindTerritoryState()
 		if (AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
 		{
 			BoundGameState = GS;
-			GS->OnTerritoryCountsChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
-			int32 Dawn = 0, Neutral = 0, Dusk = 0;
-			GS->GetTerritoryCounts(Dawn, Neutral, Dusk);
-			HandleTerritoryCountsChanged(Dawn, Neutral, Dusk);
+			if (IsValid(TerritoryStripBorder))
+			{
+				GS->OnTerritoryCountsChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
+				int32 Dawn = 0, Neutral = 0, Dusk = 0;
+				GS->GetTerritoryCounts(Dawn, Neutral, Dusk);
+				HandleTerritoryCountsChanged(Dawn, Neutral, Dusk);
+			}
+			if (IsValid(RespawnBannerBorder))
+			{
+				GS->OnPlayerRespawnCountdownChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged);
+				HandlePlayerRespawnCountdownChanged(GS->GetPlayerRespawnCountdownSeconds());
+			}
 		}
 	}
 }
@@ -222,8 +230,26 @@ void UIFVitalBarsWidget::UnbindTerritoryState()
 	if (AIFGameState* const GS = BoundGameState.Get())
 	{
 		GS->OnTerritoryCountsChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
+		GS->OnPlayerRespawnCountdownChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged);
 	}
 	BoundGameState.Reset();
+}
+
+void UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged(int32 RemainingSeconds)
+{
+	if (!IsValid(RespawnBannerBorder))
+	{
+		return;
+	}
+
+	const bool bShow = (RemainingSeconds > 0);
+	if (bShow && IsValid(RespawnCountdownText))
+	{
+		RespawnCountdownText->SetText(FText::Format(
+			NSLOCTEXT("IronField", "RespawnCountdownFmt", "Respawning at Keep in {0}s..."),
+			FText::AsNumber(RemainingSeconds)));
+	}
+	RespawnBannerBorder->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 DawnCount, int32 NeutralCount, int32 DuskCount)

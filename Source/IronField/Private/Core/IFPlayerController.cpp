@@ -292,7 +292,15 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 	}
 
 	bIsGameOver = true;
-	GameOverScreenWidget->SetMatchResult(Result);
+	EIFMatchEndReason EndReason = EIFMatchEndReason::AllTerritoriesConquered;
+	if (const UWorld* const World = GetWorld())
+	{
+		if (const AIFGameState* const GS = World->GetGameState<AIFGameState>())
+		{
+			EndReason = GS->GetMatchEndReason();
+		}
+	}
+	GameOverScreenWidget->SetMatchResult(Result, EndReason);
 	ApplyUIInputMode();
 	UGameplayStatics::SetGamePaused(this, true);
 	GameOverScreenWidget->AddToViewport(100);

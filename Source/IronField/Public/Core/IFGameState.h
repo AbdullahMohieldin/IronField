@@ -19,13 +19,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Match")
 	EIFGameResult GetMatchResult() const { return MatchResult; }
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Match")
+	EIFMatchEndReason GetMatchEndReason() const { return MatchEndReason; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Match")
+	int32 GetPlayerRespawnCountdownSeconds() const { return PlayerRespawnCountdownSeconds; }
+
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Match")
 	FOnGameResultChanged OnGameResultChanged;
 
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Match")
 	FOnTerritoryCountsChanged OnTerritoryCountsChanged;
 
-	void ApplyMatchResult(EIFGameResult NewResult);
+	UPROPERTY(BlueprintAssignable, Category = "IronField|Match")
+	FOnPlayerRespawnCountdownChanged OnPlayerRespawnCountdownChanged;
+
+	void ApplyMatchResult(EIFGameResult NewResult, EIFMatchEndReason NewReason = EIFMatchEndReason::AllTerritoriesConquered);
+	void SetPlayerRespawnCountdownSeconds(int32 RemainingSeconds);
 
 	void RegisterTerritory(AIFTerritory* Territory);
 	void UnregisterTerritory(AIFTerritory* Territory);
@@ -41,6 +51,12 @@ private:
 	void HandleTerritoryOwnershipChanged(AIFTerritory* Territory, uint8 PreviousTeamId, uint8 NewTeamId);
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
 	EIFGameResult MatchResult = EIFGameResult::None;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
+	EIFMatchEndReason MatchEndReason = EIFMatchEndReason::None;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
+	int32 PlayerRespawnCountdownSeconds = 0;
 
 	TArray<TWeakObjectPtr<AIFTerritory>> RegisteredTerritories;
 };

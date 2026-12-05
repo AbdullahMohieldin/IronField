@@ -44,4 +44,14 @@ enum class EIFGameResult : uint8
 	Defeat
 };
 
+UENUM(BlueprintType)
+enum class EIFMatchEndReason : uint8
+{
+	None,
+	AllTerritoriesConquered,
+	EnemyCommanderSlain,
+	PlayerSlainWithoutKeep
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGameResultChanged, EIFGameResult, NewResult);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerRespawnCountdownChanged, int32, RemainingSeconds);

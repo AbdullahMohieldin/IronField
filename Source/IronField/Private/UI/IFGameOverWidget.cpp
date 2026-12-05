@@ -43,9 +43,10 @@ void UIFGameOverWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
-void UIFGameOverWidget::SetMatchResult(EIFGameResult Result)
+void UIFGameOverWidget::SetMatchResult(EIFGameResult Result, EIFMatchEndReason Reason)
 {
 	CurrentResult = Result;
+	CurrentReason = Reason;
 	RefreshDisplay();
 }
 
@@ -64,7 +65,20 @@ void UIFGameOverWidget::RefreshDisplay()
 
 	if (IsValid(ResultSubtitleText))
 	{
-		ResultSubtitleText->SetText(bVictory ? VictorySubtitle : DefeatSubtitle);
+		FText Subtitle;
+		if (bVictory)
+		{
+			Subtitle = (CurrentReason == EIFMatchEndReason::EnemyCommanderSlain)
+				? VictoryCommanderSlainSubtitle
+				: VictorySubtitle;
+		}
+		else
+		{
+			Subtitle = (CurrentReason == EIFMatchEndReason::PlayerSlainWithoutKeep)
+				? DefeatHeroSlainSubtitle
+				: DefeatSubtitle;
+		}
+		ResultSubtitleText->SetText(Subtitle);
 	}
 }
 
