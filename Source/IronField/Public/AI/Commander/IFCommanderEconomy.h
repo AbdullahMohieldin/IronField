@@ -97,7 +97,7 @@ struct FIFCommanderEconomyPlan
 	TArray<TWeakObjectPtr<AIFWorker>> WorkersToRetreat;
 	bool bShouldBuildBarracks = false;
 	bool bShouldBuildGoldMine = false;
-	bool bShouldRecruitSoldier = false;
+	bool bShouldRecruitCombatUnit = false;
 	bool bShouldRecruitWorker = false;
 	float EconomicExpansionBonus = 0.f;
 };

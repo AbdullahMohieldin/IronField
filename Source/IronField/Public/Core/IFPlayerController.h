@@ -48,7 +48,7 @@ public:
 	void DebugTogglePause();
 
 	UFUNCTION(Exec, BlueprintCallable, Category = "IronField|Recruitment")
-	bool RecruitSoldier();
+	bool RecruitCombatUnit();
 
 	UFUNCTION(Exec, BlueprintCallable, Category = "IronField|Recruitment")
 	bool RecruitWorker();

@@ -237,14 +237,14 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 		&& DamageEvent.DamageTypeClass->IsChildOf(UIFHeavyMeleeDamageType::StaticClass());
 
 	float EffectiveDamage = DamageAmount;
-	if (const AIFUnitCharacter* const SelfSoldier = Cast<AIFUnitCharacter>(this))
+	if (const AIFUnitCharacter* const SelfUnit = Cast<AIFUnitCharacter>(this))
 	{
 		if (const UWorld* const World = GetWorld())
 		{
 			if (const UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
 			{
 				const AActor* const DamageSource = IsValid(InstigatorActor) ? InstigatorActor : DamageCauser;
-				EffectiveDamage *= FormationSubsystem->ComputeIncomingDamageMultiplier(SelfSoldier, DamageSource);
+				EffectiveDamage *= FormationSubsystem->ComputeIncomingDamageMultiplier(SelfUnit, DamageSource);
 			}
 		}
 	}
@@ -389,7 +389,7 @@ void AIFBaseCharacter::RestoreAliveState()
 		}
 	}
 
-	// Re-apply runtime team pawn channel and faction responses (Dawn/Dusk heroes and soldiers share the same model).
+	// Re-apply runtime team pawn channel and faction responses (TeamA/TeamB heroes and units share the same model).
 	ApplyTeamCollisionResponses();
 
 	if (UWorld* const World = GetWorld())

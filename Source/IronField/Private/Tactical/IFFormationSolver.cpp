@@ -564,22 +564,22 @@ bool FIFFormationSolver::SolveFormation(
 	return !OutSlots.IsEmpty();
 }
 
-void FIFFormationSolver::AssignSoldiersToSlots(
-	const TArray<FVector>& SoldierLocations,
+void FIFFormationSolver::AssignUnitsToSlots(
+	const TArray<FVector>& UnitLocations,
 	const TArray<FIFFormationSlot>& Slots,
-	TArray<int32>& OutSoldierToSlotIndices)
+	TArray<int32>& OutUnitToSlotIndices)
 {
-	const int32 N = FMath::Min(SoldierLocations.Num(), Slots.Num());
-	OutSoldierToSlotIndices.Reset(N);
+	const int32 N = FMath::Min(UnitLocations.Num(), Slots.Num());
+	OutUnitToSlotIndices.Reset(N);
 	if (N <= 0)
 	{
 		return;
 	}
 
-	OutSoldierToSlotIndices.SetNumZeroed(N);
+	OutUnitToSlotIndices.SetNumZeroed(N);
 	for (int32 i = 0; i < N; ++i)
 	{
-		OutSoldierToSlotIndices[i] = i;
+		OutUnitToSlotIndices[i] = i;
 	}
 	if (N == 1)
 	{
@@ -589,8 +589,8 @@ void FIFFormationSolver::AssignSoldiersToSlots(
 	// Guard against NaN/Inf coordinates which would prevent Hungarian delta updates from converging.
 	for (int32 i = 0; i < N; ++i)
 	{
-		if (!SoldierLocations[i].ContainsNaN() && !Slots[i].Location.ContainsNaN()
-			&& FMath::IsFinite(SoldierLocations[i].X) && FMath::IsFinite(SoldierLocations[i].Y)
+		if (!UnitLocations[i].ContainsNaN() && !Slots[i].Location.ContainsNaN()
+			&& FMath::IsFinite(UnitLocations[i].X) && FMath::IsFinite(UnitLocations[i].Y)
 			&& FMath::IsFinite(Slots[i].Location.X) && FMath::IsFinite(Slots[i].Location.Y))
 		{
 			continue;
@@ -628,7 +628,7 @@ void FIFFormationSolver::AssignSoldiersToSlots(
 		{
 			Used[Col0] = true;
 			const int32 CurRow = P[Col0];
-			const FVector& SoldierPos = SoldierLocations[CurRow - 1];
+			const FVector& UnitPos = UnitLocations[CurRow - 1];
 			double Delta = TNumericLimits<double>::Max();
 			int32 Col1 = 0;
 
@@ -640,8 +640,8 @@ void FIFFormationSolver::AssignSoldiersToSlots(
 				}
 
 				const FVector& SlotPos = Slots[j - 1].Location;
-				const double DX = static_cast<double>(SoldierPos.X) - static_cast<double>(SlotPos.X);
-				const double DY = static_cast<double>(SoldierPos.Y) - static_cast<double>(SlotPos.Y);
+				const double DX = static_cast<double>(UnitPos.X) - static_cast<double>(SlotPos.X);
+				const double DY = static_cast<double>(UnitPos.Y) - static_cast<double>(SlotPos.Y);
 				const double Cost = (DX * DX + DY * DY) - U[CurRow] - V[j];
 
 				if (Cost < MinV[j])
@@ -696,7 +696,7 @@ void FIFFormationSolver::AssignSoldiersToSlots(
 	{
 		if (P[Col] >= 1 && P[Col] <= N)
 		{
-			OutSoldierToSlotIndices[P[Col] - 1] = Col - 1;
+			OutUnitToSlotIndices[P[Col] - 1] = Col - 1;
 		}
 	}
 }

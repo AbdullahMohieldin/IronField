@@ -61,7 +61,7 @@ AIFTerritory::AIFTerritory()
 	FlagCaptureZone = CreateDefaultSubobject<USphereComponent>(TEXT("FlagCaptureZone"));
 	FlagCaptureZone->SetupAttachment(TerritoryRoot);
 	FlagCaptureZone->InitSphereRadius(FlagCaptureRadius);
-	// Use ECC_PhysicsBody (QueryOnly) so MOVE_NavWalking soldiers (which ignore WorldStatic/WorldDynamic)
+	// Use ECC_PhysicsBody (QueryOnly) so MOVE_NavWalking units (which ignore WorldStatic/WorldDynamic)
 	// still generate clean Begin/EndOverlap events without polluting Pawn/Damageable combat queries.
 	FlagCaptureZone->SetCollisionObjectType(ECC_PhysicsBody);
 	FlagCaptureZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);

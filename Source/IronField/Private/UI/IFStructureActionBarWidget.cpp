@@ -184,8 +184,8 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 	const EIFProductionCapability Capability = bAliveStructure ? Structure->GetProductionCapability() : EIFProductionCapability::None;
 
 	const bool bShowWorkerRecruit = bAliveStructure && Capability == EIFProductionCapability::Civilian;
-	const bool bShowSoldierRecruit = bAliveStructure && Capability == EIFProductionCapability::Military;
-	const bool bShowAnyRecruit = bShowWorkerRecruit || bShowSoldierRecruit;
+	const bool bShowCombatUnitRecruit = bAliveStructure && Capability == EIFProductionCapability::Military;
+	const bool bShowAnyRecruit = bShowWorkerRecruit || bShowCombatUnitRecruit;
 
 	if (IsValid(RecruitWorkerButton))
 	{
@@ -193,7 +193,7 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 	}
 	if (IsValid(RecruitCombatUnitButton))
 	{
-		RecruitCombatUnitButton->SetVisibility(bShowSoldierRecruit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		RecruitCombatUnitButton->SetVisibility(bShowCombatUnitRecruit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 	if (IsValid(RecruitQueueText))
 	{
@@ -230,7 +230,7 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 		}
 	}
 
-	if (bShowSoldierRecruit)
+	if (bShowCombatUnitRecruit)
 	{
 		if (IsValid(RecruitCombatUnitButton))
 		{

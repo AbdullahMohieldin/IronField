@@ -184,9 +184,9 @@ namespace
 
 		case EIFCommanderStrategicPlan::AttackKeep:
 		{
-			AIFTerritory* const DawnTerr = Snapshot.BestEnemyKeepTerritory.Get();
-			AIFStructure* const DawnKeep = Snapshot.BestEnemyKeep.Get();
-			if (!IsValid(DawnTerr) || !IsValid(DawnKeep) || !DawnKeep->IsStructureAlive())
+			AIFTerritory* const EnemyTerr = Snapshot.BestEnemyKeepTerritory.Get();
+			AIFStructure* const EnemyKeep = Snapshot.BestEnemyKeep.Get();
+			if (!IsValid(EnemyTerr) || !IsValid(EnemyKeep) || !EnemyKeep->IsStructureAlive())
 			{
 				return false;
 			}
@@ -198,9 +198,9 @@ namespace
 				return false;
 			}
 
-			OutPlan.TargetTerritory = DawnTerr;
-			OutPlan.TargetActor = DawnKeep;
-			OutPlan.ObjectiveLocation = DawnKeep->GetActorLocation();
+			OutPlan.TargetTerritory = EnemyTerr;
+			OutPlan.TargetActor = EnemyKeep;
+			OutPlan.ObjectiveLocation = EnemyKeep->GetActorLocation();
 			const float DistPenalty = FMath::Clamp(Snapshot.BestEnemyKeepDistCm / 15000.f, 0.f, 0.15f);
 			OutPlan.Score = (bNeutralRemaining ? 0.70f : 0.86f) - DistPenalty;
 			return true;

@@ -19,48 +19,48 @@ struct IRONFIELD_API FIFTacticalSelectionState
 	bool ClearSelection(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
 	void ReplaceSelection(
-		const TArray<AIFUnitCharacter*>& NewSoldiers,
+		const TArray<AIFUnitCharacter*>& NewUnits,
 		bool bShowRingsNow,
 		TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
 		TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
 	bool AddToSelection(
-		const TArray<AIFUnitCharacter*>& SoldiersToAdd,
+		const TArray<AIFUnitCharacter*>& UnitsToAdd,
 		bool bShowRingsNow,
 		TFunctionRef<void(AIFUnitCharacter*)> BindDeath);
 
-	bool ToggleSoldierInSelection(
-		AIFUnitCharacter* Soldier,
+	bool ToggleUnitInSelection(
+		AIFUnitCharacter* Unit,
 		bool bShowRingsNow,
 		TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
 		TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
-	bool HandleSelectedSoldierDied(
-		AIFUnitCharacter* DeadSoldier,
+	bool HandleSelectedUnitDied(
+		AIFUnitCharacter* DeadUnit,
 		TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
-	bool PruneInvalidSoldiers(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
+	bool PruneInvalidUnits(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
-	void SetSelectedSoldierRingsVisible(bool bVisible);
+	void SetSelectedUnitRingsVisible(bool bVisible);
 
-	int32 GetSelectedSoldierCount() const;
-	bool IsSelectionEmpty() const { return SelectedSoldiers.IsEmpty(); }
+	int32 GetSelectedUnitCount() const;
+	bool IsSelectionEmpty() const { return SelectedUnits.IsEmpty(); }
 
 	void GatherAliveSelectedSquad(
 		TArray<AIFUnitCharacter*>& OutSquad,
 		TArray<FVector>& OutLocations,
 		FVector& OutCentroid) const;
 
-	static void GatherSoldiersInMarqueeBox(
+	static void GatherUnitsInMarqueeBox(
 		UWorld* World,
 		const APlayerController* PC,
 		const APawn* PlayerPawn,
 		const FVector2D& StartPos,
 		const FVector2D& EndPos,
-		TArray<AIFUnitCharacter*>& OutSoldiers);
+		TArray<AIFUnitCharacter*>& OutUnits);
 
 	void SetHighlightedHostileTarget(
-		AIFUnitCharacter* HostileSoldier,
+		AIFUnitCharacter* HostileUnit,
 		TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
 		TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
@@ -79,7 +79,7 @@ struct IRONFIELD_API FIFTacticalSelectionState
 	bool UpdateMarqueeDrag(const FVector2D& ScreenPos, float DragThresholdPixels);
 	void CancelMarquee();
 
-	// Worker selection (kept cleanly separate from SelectedSoldiers so selection, rings, and orders never collide).
+	// Worker selection (kept cleanly separate from SelectedUnits so selection, rings, and orders never collide).
 	bool ClearWorkerSelection(TFunctionRef<void(AIFWorker*)> UnbindDeath);
 
 	void ReplaceWorkerSelection(
@@ -123,7 +123,7 @@ struct IRONFIELD_API FIFTacticalSelectionState
 	const FVector2D& GetMarqueeCurrentScreenPos() const { return MarqueeCurrentScreenPos; }
 
 private:
-	TArray<TWeakObjectPtr<AIFUnitCharacter>> SelectedSoldiers;
+	TArray<TWeakObjectPtr<AIFUnitCharacter>> SelectedUnits;
 	TArray<TWeakObjectPtr<AIFWorker>> SelectedWorkers;
 	TWeakObjectPtr<AIFUnitCharacter> HighlightedHostileTarget;
 	TWeakObjectPtr<AIFStructure> HighlightedHostileStructure;

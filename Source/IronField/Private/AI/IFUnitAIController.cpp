@@ -12,7 +12,7 @@ AIFUnitAIController::AIFUnitAIController(const FObjectInitializer& ObjectInitial
 	PrimaryActorTick.bCanEverTick = false;
 }
 
-AIFUnitCharacter* AIFUnitAIController::GetSoldier() const
+AIFUnitCharacter* AIFUnitAIController::GetUnit() const
 {
 	return Cast<AIFUnitCharacter>(GetPawn());
 }
@@ -21,8 +21,8 @@ void AIFUnitAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 
-	AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(InPawn);
-	if (!IsValid(Soldier))
+	AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(InPawn);
+	if (!IsValid(Unit))
 	{
 		UE_LOG(LogIronField, Warning,
 			TEXT("[IF-AI] %s possessed %s, which is not an AIFUnitCharacter."),
@@ -30,7 +30,7 @@ void AIFUnitAIController::OnPossess(APawn* InPawn)
 		return;
 	}
 
-	SetGenericTeamId(Soldier->GetGenericTeamId());
+	SetGenericTeamId(Unit->GetGenericTeamId());
 	if (UPathFollowingComponent* const PathComp = GetPathFollowingComponent())
 	{
 		PathComp->SetComponentTickEnabled(true);
@@ -40,7 +40,7 @@ void AIFUnitAIController::OnPossess(APawn* InPawn)
 
 void AIFUnitAIController::OnUnPossess()
 {
-	if (AIFUnitCharacter* const Soldier = GetSoldier(); IsValid(Soldier) && !Soldier->IsDead())
+	if (AIFUnitCharacter* const Unit = GetUnit(); IsValid(Unit) && !Unit->IsDead())
 	{
 		RestoreMovementFacing();
 	}
@@ -110,13 +110,13 @@ void AIFUnitAIController::CommandStopMovement()
 
 void AIFUnitAIController::SetDesiredFacingYaw(float YawDegrees)
 {
-	AIFUnitCharacter* const Soldier = GetSoldier();
-	if (!IsValid(Soldier) || Soldier->IsDead())
+	AIFUnitCharacter* const Unit = GetUnit();
+	if (!IsValid(Unit) || Unit->IsDead())
 	{
 		return;
 	}
 
-	if (UCharacterMovementComponent* const Movement = Soldier->GetCharacterMovement())
+	if (UCharacterMovementComponent* const Movement = Unit->GetCharacterMovement())
 	{
 		// PhysicsRotation prioritizes bOrientRotationToMovement over bUseControllerDesiredRotation.
 		Movement->bOrientRotationToMovement = false;
@@ -128,13 +128,13 @@ void AIFUnitAIController::SetDesiredFacingYaw(float YawDegrees)
 
 void AIFUnitAIController::RestoreMovementFacing()
 {
-	AIFUnitCharacter* const Soldier = GetSoldier();
-	if (!IsValid(Soldier) || Soldier->IsDead())
+	AIFUnitCharacter* const Unit = GetUnit();
+	if (!IsValid(Unit) || Unit->IsDead())
 	{
 		return;
 	}
 
-	if (UCharacterMovementComponent* const Movement = Soldier->GetCharacterMovement())
+	if (UCharacterMovementComponent* const Movement = Unit->GetCharacterMovement())
 	{
 		Movement->bUseControllerDesiredRotation = false;
 		Movement->bOrientRotationToMovement = true;

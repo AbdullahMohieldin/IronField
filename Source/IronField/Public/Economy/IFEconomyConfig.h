@@ -70,7 +70,7 @@ class IRONFIELD_API UIFEconomyConfig : public UPrimaryDataAsset
 public:
 	UIFEconomyConfig();
 
-	// Equal starting balances for Dawn and Dusk.
+	// Equal starting balances for TeamA and TeamB.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting", meta = (ClampMin = "0"))
 	int32 StartingGold = 200;
 

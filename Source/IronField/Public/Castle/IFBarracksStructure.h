@@ -9,7 +9,7 @@ class UStaticMeshComponent;
 
 /**
  * Dedicated military production structure (Barracks).
- * Recruits Soldiers and future military unit types via UIFRecruitmentSubsystem.
+ * Recruits Units and future military unit types via UIFRecruitmentSubsystem.
  * Zero tick; uses swappable placeholder mesh and inherits standard AIFStructure bounds/health/team rules.
  */
 UCLASS()

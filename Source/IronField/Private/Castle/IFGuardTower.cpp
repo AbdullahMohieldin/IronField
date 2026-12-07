@@ -172,7 +172,7 @@ void AIFGuardTower::TryFireAtNearestHostile()
 	const FVector LaunchDir = (AimPoint - MuzzleLocation).GetSafeNormal();
 	const FTransform SpawnTransform(LaunchDir.Rotation(), MuzzleLocation);
 
-	// Owner = this supplies tower identity for soldier retaliation aggro while the projectile stays DamageCauser
+	// Owner = this supplies tower identity for unit retaliation aggro while the projectile stays DamageCauser
 	// so Shield Block and directional hit-reacts resolve from the incoming bolt direction.
 	if (AIFTowerProjectile* const Projectile = World->SpawnActorDeferred<AIFTowerProjectile>(
 		SpawnClass, SpawnTransform, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))

@@ -218,7 +218,7 @@ void AIFCommanderCharacter::OnDeathStarted()
 		CommanderAI->HandleCommanderDied();
 	}
 
-	UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Dusk Commander died — requesting symmetric Keep respawn."));
+	UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Commander died — requesting symmetric Keep respawn."));
 
 	if (const UWorld* const World = GetWorld())
 	{
@@ -264,5 +264,5 @@ void AIFCommanderCharacter::RespawnAtCastle(const FVector& SpawnLocation, const 
 		CommanderAI->HandleCommanderRespawned();
 	}
 
-	UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Dusk Commander respawned at %s."), *SpawnLocation.ToCompactString());
+	UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Commander respawned at %s."), *SpawnLocation.ToCompactString());
 }

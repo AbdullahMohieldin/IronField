@@ -44,8 +44,8 @@ struct FIFCommanderDispatchedOrder
 };
 
 /**
- * Hybrid AI controller for the Dusk Enemy Commander:
- * - Personal combat runs via BT_DuskCommander + BB_DuskCommander (UIFBTService_CommanderTactics + lean C++ BTTasks).
+ * Hybrid AI controller for the Enemy Commander:
+ * - Personal combat runs via BT_Commander + BB_Commander (UIFBTService_CommanderTactics + lean C++ BTTasks).
  * - Macro strategy runs on a zero-tick timer + throttled event-driven emergency interrupts,
  *   evaluating a BattlefieldSnapshot into a single CurrentPlan dispatched to one persistent
  *   UIFFormationSubsystem order group.
@@ -147,7 +147,7 @@ private:
 
 	bool EnsureMainOrderGroup(
 		UIFFormationSubsystem& FormationSubsystem,
-		const TArray<AIFUnitCharacter*>& AliveDuskSoldiers,
+		const TArray<AIFUnitCharacter*>& AliveFriendlyUnits,
 		EIFTacticalFormationType DefaultFormation);
 
 	AIFStructure* FindBlockingStructureForMainGroup(

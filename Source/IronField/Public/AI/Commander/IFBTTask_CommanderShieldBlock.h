@@ -10,7 +10,7 @@ struct FIFCommanderShieldBlockMemory
 };
 
 /**
- * Raises the Dusk Commander's directional shield block via UIFPlayerCombatComponent
+ * Raises the Commander's directional shield block via UIFPlayerCombatComponent
  * for a defensive window while facing CombatTarget, and cleanly releases block on completion or abort.
  */
 UCLASS()

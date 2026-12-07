@@ -210,7 +210,7 @@ FIFCommanderEconomyPlan FIFCommanderEconomyEvaluator::Evaluate(
 	}
 
 	// 5. Building Decisions:
-	// 5a. Barracks is the prerequisite for military recruitment. Build one when Dusk has none and can afford it.
+	// 5a. Barracks is the prerequisite for military recruitment. Build one when Commander has none and can afford it.
 	if (!Snapshot.bUnderMilitaryEmergency
 		&& bNeedsBarracks
 		&& Snapshot.PrimaryKeepTerritory.IsValid()
@@ -236,11 +236,11 @@ FIFCommanderEconomyPlan FIFCommanderEconomyEvaluator::Evaluate(
 		Plan.bShouldBuildGoldMine = true;
 	}
 
-	// 6. Recruitment Decisions (shared recruitment subsystem; Keep -> Worker, Barracks -> Soldier).
+	// 6. Recruitment Decisions (shared recruitment subsystem; Keep -> Worker, Barracks -> CombatUnit).
 	const int32 TotalCombatUnits = Snapshot.AliveFriendlyUnits + Snapshot.QueuedCombatUnits;
 	const int32 TotalWorkers = Snapshot.AliveFriendlyWorkers.Num() + Snapshot.QueuedWorkers;
 	const bool bHasValidBarracks = Snapshot.FriendlyBarracksCount > 0 && Snapshot.PrimaryBarracks.IsValid();
-	const bool bNeedSoldiersUrgently = Snapshot.bUnderMilitaryEmergency
+	const bool bNeedCombatUnitsUrgently = Snapshot.bUnderMilitaryEmergency
 		|| TotalCombatUnits < FMath::Max(6, Snapshot.AliveEnemyCombatants);
 
 	if (bHasValidBarracks
@@ -248,18 +248,18 @@ FIFCommanderEconomyPlan FIFCommanderEconomyEvaluator::Evaluate(
 		&& Snapshot.QueuedCombatUnits < 2
 		&& Snapshot.Balances.Gold >= Snapshot.CombatUnitRecruitGoldCost)
 	{
-		Plan.bShouldRecruitSoldier = true;
+		Plan.bShouldRecruitCombatUnit = true;
 	}
 
-	const int32 RemainingGoldAfterSoldier = Snapshot.Balances.Gold
-		- (Plan.bShouldRecruitSoldier ? Snapshot.CombatUnitRecruitGoldCost : 0);
+	const int32 RemainingGoldAfterCombatUnit = Snapshot.Balances.Gold
+		- (Plan.bShouldRecruitCombatUnit ? Snapshot.CombatUnitRecruitGoldCost : 0);
 
 	// Only recruit additional workers when useful safe work exists and military emergencies don't require all Gold.
-	if ((!bNeedSoldiersUrgently || !bHasValidBarracks)
+	if ((!bNeedCombatUnitsUrgently || !bHasValidBarracks)
 		&& TotalWorkers < Config.TargetWorkerCount
 		&& Snapshot.QueuedWorkers < 1
 		&& UsefulSafeFreeSlots > Snapshot.IdleWorkers.Num()
-		&& RemainingGoldAfterSoldier >= Snapshot.WorkerRecruitGoldCost)
+		&& RemainingGoldAfterCombatUnit >= Snapshot.WorkerRecruitGoldCost)
 	{
 		Plan.bShouldRecruitWorker = true;
 	}

@@ -10,7 +10,7 @@ struct FIFCommanderLeapSlamMemory
 };
 
 /**
- * Triggers the Dusk Commander's LeapSlam via UIFPlayerCombatComponent toward CombatTarget
+ * Triggers the Commander's LeapSlam via UIFPlayerCombatComponent toward CombatTarget
  * and completes when the LeapSlam montage finishes.
  */
 UCLASS()

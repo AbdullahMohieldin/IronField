@@ -384,7 +384,7 @@ void AIFPlayerController::SetInteractionPromptText(const FText& PromptText)
 	}
 }
 
-bool AIFPlayerController::RecruitSoldier()
+bool AIFPlayerController::RecruitCombatUnit()
 {
 	if (const UWorld* const World = GetWorld())
 	{

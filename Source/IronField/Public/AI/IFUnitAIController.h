@@ -9,9 +9,9 @@ class AActor;
 class AIFUnitCharacter;
 
 /**
- * Thin movement-execution controller for one soldier.
+ * Thin movement-execution controller for one unit.
  * All squad formation, targeting, separation, and combat decisions live centrally in UIFSquadSubsystem
- * so soldiers run with zero Behavior Tree, Blackboard, Perception, or per-soldier decision tick overhead.
+ * so units run with zero Behavior Tree, Blackboard, Perception, or per-unit decision tick overhead.
  */
 UCLASS()
 class IRONFIELD_API AIFUnitAIController : public AAIController
@@ -21,7 +21,7 @@ class IRONFIELD_API AIFUnitAIController : public AAIController
 public:
 	AIFUnitAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	AIFUnitCharacter* GetSoldier() const;
+	AIFUnitCharacter* GetUnit() const;
 
 	EPathFollowingRequestResult::Type CommandMoveToLocation(
 		const FVector& Destination,

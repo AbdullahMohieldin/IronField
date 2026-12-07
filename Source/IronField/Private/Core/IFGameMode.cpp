@@ -92,15 +92,15 @@ void AIFGameMode::EvaluateTerritoryMatchOutcome()
 		return;
 	}
 
-	const int32 DuskTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::TeamB));
-	if (DuskTerritories == 0)
+	const int32 TeamBTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::TeamB));
+	if (TeamBTerritories == 0)
 	{
 		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::AllTerritoriesConquered);
 		return;
 	}
 
-	const int32 DawnTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::TeamA));
-	if (DawnTerritories == 0)
+	const int32 TeamATerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::TeamA));
+	if (TeamATerritories == 0)
 	{
 		EndMatch(EIFGameResult::Defeat, EIFMatchEndReason::AllTerritoriesConquered);
 	}
@@ -115,17 +115,17 @@ void AIFGameMode::RequestHeroRespawn(AIFBaseCharacter* DeadHero)
 		return;
 	}
 
-	const bool bIsDuskHero = (DeadHero->GetGenericTeamId().GetId() == IFTeamIds::TeamB);
-	FTimerHandle& TeamTimerHandle = bIsDuskHero ? TeamBHeroRespawnTimerHandle : TeamAHeroRespawnTimerHandle;
+	const bool bIsTeamBHero = (DeadHero->GetGenericTeamId().GetId() == IFTeamIds::TeamB);
+	FTimerHandle& TeamTimerHandle = bIsTeamBHero ? TeamBHeroRespawnTimerHandle : TeamAHeroRespawnTimerHandle;
 	if (World->GetTimerManager().IsTimerActive(TeamTimerHandle))
 	{
 		return;
 	}
 
-	if (!bIsDuskHero)
+	if (!bIsTeamBHero)
 	{
-		const bool bHasStandingDawnKeep = IsValid(GS->FindNearestOwnedTerritoryWithKeep(DeadHero->GetGenericTeamId(), DeadHero->GetActorLocation()));
-		if (bHasStandingDawnKeep)
+		const bool bHasStandingTeamAKeep = IsValid(GS->FindNearestOwnedTerritoryWithKeep(DeadHero->GetGenericTeamId(), DeadHero->GetActorLocation()));
+		if (bHasStandingTeamAKeep)
 		{
 			TeamAHeroRespawnSecondsRemaining = FMath::Max(1, FMath::CeilToInt(HeroRespawnDelaySeconds));
 			GS->SetPlayerRespawnCountdownSeconds(TeamAHeroRespawnSecondsRemaining);
@@ -184,8 +184,8 @@ void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
 		return;
 	}
 
-	const bool bIsDuskHero = (Hero->GetGenericTeamId().GetId() == IFTeamIds::TeamB);
-	if (!bIsDuskHero)
+	const bool bIsTeamBHero = (Hero->GetGenericTeamId().GetId() == IFTeamIds::TeamB);
+	if (!bIsTeamBHero)
 	{
 		ClearTeamAHeroRespawnCountdown();
 	}
@@ -198,7 +198,7 @@ void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
 	}
 
 	// Symmetric Hero permadeath when no friendly territory has a standing Keep.
-	if (bIsDuskHero)
+	if (bIsTeamBHero)
 	{
 		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::EnemyCommanderSlain);
 	}

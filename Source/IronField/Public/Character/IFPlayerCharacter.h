@@ -46,7 +46,7 @@ public:
 
 	void RefreshInteractionPrompt();
 
-	/** Smoothly blends subtle movement drag while brushing through friendly soldiers (driven by UIFFormationSubsystem). */
+	/** Smoothly blends subtle movement drag while brushing through friendly units (driven by UIFFormationSubsystem). */
 	void UpdateCrowdDrag(bool bBrushingAllies, float DeltaTime);
 
 	UFUNCTION(Exec)
@@ -107,7 +107,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SprintInputThreshold = 0.2f;
 
-	/** Subtle speed multiplier while actively brushing through friendly soldiers for tactile weight without blocking. */
+	/** Subtle speed multiplier while actively brushing through friendly units for tactile weight without blocking. */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.5", ClampMax = "1.0"))
 	float CrowdDragSpeedMultiplier = 0.87f;
 

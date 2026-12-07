@@ -118,7 +118,7 @@ void UIFTacticalHUDWidget::BindToTacticalComponent(UIFTacticalCommandComponent* 
 
 	if (IsValid(SquadCommandBarWidget))
 	{
-		SquadCommandBarWidget->SetSelectedSoldierCount(InTacticalComponent->GetSelectedSoldierCount());
+		SquadCommandBarWidget->SetSelectedUnitCount(InTacticalComponent->GetSelectedUnitCount());
 		SquadCommandBarWidget->SetActiveFormation(InTacticalComponent->GetActiveFormationType());
 	}
 
@@ -229,7 +229,7 @@ void UIFTacticalHUDWidget::HandleSelectionChanged(int32 SelectedUnitCount)
 
 	if (IsValid(SquadCommandBarWidget))
 	{
-		SquadCommandBarWidget->SetSelectedSoldierCount(SelectedUnitCount);
+		SquadCommandBarWidget->SetSelectedUnitCount(SelectedUnitCount);
 	}
 
 	RefreshActiveDockTab();
@@ -482,7 +482,7 @@ void UIFTacticalHUDWidget::RefreshActiveDockTab()
 
 	const bool bPlacing = IsValid(Building) && Building->IsInBuildPlacementMode();
 	const bool bStructSelected = !bPlacing && IsValid(Building) && IsValid(Building->GetSelectedStructure()) && Building->GetSelectedStructure()->IsStructureAlive();
-	const bool bSquadSelected = !bPlacing && !bStructSelected && IsValid(Tactical) && Tactical->GetSelectedSoldierCount() > 0;
+	const bool bSquadSelected = !bPlacing && !bStructSelected && IsValid(Tactical) && Tactical->GetSelectedUnitCount() > 0;
 
 	int32 TargetIndex = DockIndex_BuildPalette;
 	if (bPlacing || bUserForcedBuildTab)
@@ -520,7 +520,7 @@ void UIFTacticalHUDWidget::UpdateControlsHintText()
 	const UIFTacticalCommandComponent* const Tactical = BoundTacticalComponent.Get();
 	const bool bPlacing = IsValid(Building) && Building->IsInBuildPlacementMode();
 	const bool bRelocating = bPlacing && Building->IsRelocatingStructure();
-	const int32 SelectedCount = IsValid(Tactical) ? Tactical->GetSelectedSoldierCount() : 0;
+	const int32 SelectedCount = IsValid(Tactical) ? Tactical->GetSelectedUnitCount() : 0;
 
 	if (bRelocating)
 	{

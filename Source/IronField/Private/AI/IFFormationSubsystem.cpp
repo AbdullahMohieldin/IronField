@@ -181,14 +181,14 @@ namespace
 		OutPoint = Cursor - OutForward2D * Remaining;
 	}
 
-	float ComputeDeterministicStrideScale(const AIFUnitCharacter* Soldier)
+	float ComputeDeterministicStrideScale(const AIFUnitCharacter* Unit)
 	{
-		if (!IsValid(Soldier))
+		if (!IsValid(Unit))
 		{
 			return 1.f;
 		}
-		const float Variation = FMath::Clamp(Soldier->GetSpeedVariationPercent(), 0.f, 0.1f);
-		const uint32 Hash = GetTypeHash(Soldier->GetUniqueID());
+		const float Variation = FMath::Clamp(Unit->GetSpeedVariationPercent(), 0.f, 0.1f);
+		const uint32 Hash = GetTypeHash(Unit->GetUniqueID());
 		const float Bias = (static_cast<float>(Hash % 201U) / 100.f) - 1.f;
 		return 1.f + Bias * Variation;
 	}
@@ -365,7 +365,7 @@ int32 FIFOrderGroup::CountAliveMembers() const
 	int32 Alive = 0;
 	for (const FIFOrderGroupMember& Member : Members)
 	{
-		if (const AIFUnitCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
+		if (const AIFUnitCharacter* const Unit = Member.Unit.Get(); IsValid(Unit) && Unit->IsAlive())
 		{
 			++Alive;
 		}
@@ -505,9 +505,9 @@ void UIFFormationSubsystem::RegisterCharacter(AIFBaseCharacter* Character)
 		RegisteredCharacters.Add(Character);
 	}
 
-	if (const AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Character))
+	if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Character))
 	{
-		if (Soldier->GetOrderGroupId() == INDEX_NONE)
+		if (Unit->GetOrderGroupId() == INDEX_NONE)
 		{
 			bPendingInitialCluster = true;
 		}
@@ -521,15 +521,15 @@ void UIFFormationSubsystem::UnregisterCharacter(AIFBaseCharacter* Character)
 		return !Ptr.IsValid() || Ptr.Get() == Character;
 	});
 
-	if (AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Character))
+	if (AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Character))
 	{
-		const int32 GroupId = Soldier->GetOrderGroupId();
-		Soldier->SetOrderGroupId(INDEX_NONE);
+		const int32 GroupId = Unit->GetOrderGroupId();
+		Unit->SetOrderGroupId(INDEX_NONE);
 		if (FIFOrderGroup* const Group = FindGroup(GroupId))
 		{
-			const int32 Removed = Group->Members.RemoveAll([Soldier](const FIFOrderGroupMember& Member)
+			const int32 Removed = Group->Members.RemoveAll([Unit](const FIFOrderGroupMember& Member)
 			{
-				return !Member.Soldier.IsValid() || Member.Soldier.Get() == Soldier;
+				return !Member.Unit.IsValid() || Member.Unit.Get() == Unit;
 			});
 			if (Removed > 0 && !Group->Members.IsEmpty())
 			{
@@ -557,9 +557,9 @@ const FIFOrderGroup* UIFFormationSubsystem::FindGroup(int32 GroupId) const
 	return OrderGroups.FindByPredicate([GroupId](const FIFOrderGroup& Group) { return Group.GroupId == GroupId; });
 }
 
-int32 UIFFormationSubsystem::GetOrderGroupIdForSoldier(const AIFUnitCharacter* Soldier) const
+int32 UIFFormationSubsystem::GetOrderGroupIdForUnit(const AIFUnitCharacter* Unit) const
 {
-	return IsValid(Soldier) ? Soldier->GetOrderGroupId() : INDEX_NONE;
+	return IsValid(Unit) ? Unit->GetOrderGroupId() : INDEX_NONE;
 }
 
 void UIFFormationSubsystem::GetOrderGroupMembers(int32 GroupId, TArray<AIFUnitCharacter*>& OutMembers) const
@@ -574,9 +574,9 @@ void UIFFormationSubsystem::GetOrderGroupMembers(int32 GroupId, TArray<AIFUnitCh
 	OutMembers.Reserve(Group->Members.Num());
 	for (const FIFOrderGroupMember& Member : Group->Members)
 	{
-		if (AIFUnitCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
+		if (AIFUnitCharacter* const Unit = Member.Unit.Get(); IsValid(Unit) && Unit->IsAlive())
 		{
-			OutMembers.Add(Soldier);
+			OutMembers.Add(Unit);
 		}
 	}
 }
@@ -611,17 +611,17 @@ EIFFormationOrderType UIFFormationSubsystem::GetGroupOrderType(int32 GroupId) co
 	return Group ? Group->OrderType : EIFFormationOrderType::Hold;
 }
 
-void UIFFormationSubsystem::ClusterInitialUnassignedSoldiers()
+void UIFFormationSubsystem::ClusterInitialUnassignedUnits()
 {
 	bPendingInitialCluster = false;
 
 	TArray<AIFUnitCharacter*> Unassigned;
 	for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : RegisteredCharacters)
 	{
-		AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Ptr.Get());
-		if (IsValid(Soldier) && Soldier->IsAlive() && Soldier->GetOrderGroupId() == INDEX_NONE)
+		AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Ptr.Get());
+		if (IsValid(Unit) && Unit->IsAlive() && Unit->GetOrderGroupId() == INDEX_NONE)
 		{
-			Unassigned.Add(Soldier);
+			Unassigned.Add(Unit);
 		}
 	}
 
@@ -683,34 +683,34 @@ void UIFFormationSubsystem::ClusterInitialUnassignedSoldiers()
 
 int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 	FGenericTeamId TeamId,
-	const TArray<AIFUnitCharacter*>& Soldiers,
+	const TArray<AIFUnitCharacter*>& Units,
 	EIFTacticalFormationType FormationType)
 {
-	TArray<AIFUnitCharacter*> ValidSoldiers;
-	ValidSoldiers.Reserve(Soldiers.Num());
-	for (AIFUnitCharacter* const Soldier : Soldiers)
+	TArray<AIFUnitCharacter*> ValidUnits;
+	ValidUnits.Reserve(Units.Num());
+	for (AIFUnitCharacter* const Unit : Units)
 	{
-		if (IsValid(Soldier) && Soldier->IsAlive() && Soldier->GetGenericTeamId() == TeamId)
+		if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId() == TeamId)
 		{
-			ValidSoldiers.AddUnique(Soldier);
+			ValidUnits.AddUnique(Unit);
 		}
 	}
 
-	if (ValidSoldiers.IsEmpty())
+	if (ValidUnits.IsEmpty())
 	{
 		return INDEX_NONE;
 	}
 
-	// Detach every selected soldier from any prior active order group and prune empty groups.
-	for (AIFUnitCharacter* const Soldier : ValidSoldiers)
+	// Detach every selected unit from any prior active order group and prune empty groups.
+	for (AIFUnitCharacter* const Unit : ValidUnits)
 	{
-		const int32 OldGroupId = Soldier->GetOrderGroupId();
-		Soldier->SetOrderGroupId(INDEX_NONE);
+		const int32 OldGroupId = Unit->GetOrderGroupId();
+		Unit->SetOrderGroupId(INDEX_NONE);
 		if (FIFOrderGroup* const OldGroup = FindGroup(OldGroupId))
 		{
-			OldGroup->Members.RemoveAll([Soldier](const FIFOrderGroupMember& Member)
+			OldGroup->Members.RemoveAll([Unit](const FIFOrderGroupMember& Member)
 			{
-				return !Member.Soldier.IsValid() || Member.Soldier.Get() == Soldier;
+				return !Member.Unit.IsValid() || Member.Unit.Get() == Unit;
 			});
 			if (!OldGroup->Members.IsEmpty())
 			{
@@ -723,12 +723,12 @@ int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 
 	FVector Centroid = FVector::ZeroVector;
 	FVector ForwardSum = FVector::ZeroVector;
-	for (const AIFUnitCharacter* const Soldier : ValidSoldiers)
+	for (const AIFUnitCharacter* const Unit : ValidUnits)
 	{
-		Centroid += Soldier->GetActorLocation();
-		ForwardSum += Soldier->GetActorForwardVector().GetSafeNormal2D();
+		Centroid += Unit->GetActorLocation();
+		ForwardSum += Unit->GetActorForwardVector().GetSafeNormal2D();
 	}
-	Centroid /= static_cast<float>(ValidSoldiers.Num());
+	Centroid /= static_cast<float>(ValidUnits.Num());
 	const FVector FloorAnchor = ResolveNavFloorAnchor(GetWorld(), Centroid);
 	const float FacingYaw = ForwardSum.IsNearlyZero() ? 0.f : ForwardSum.GetSafeNormal2D().Rotation().Yaw;
 
@@ -744,46 +744,46 @@ int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 	NewGroup.DestinationFacingYaw = FacingYaw;
 	NewGroup.CurrentWidthScale = 1.f;
 	NewGroup.CurrentCohesionScale = 1.f;
-	NewGroup.Members.Reserve(ValidSoldiers.Num());
+	NewGroup.Members.Reserve(ValidUnits.Num());
 
-	for (int32 i = 0; i < ValidSoldiers.Num(); ++i)
+	for (int32 i = 0; i < ValidUnits.Num(); ++i)
 	{
-		AIFUnitCharacter* const Soldier = ValidSoldiers[i];
-		Soldier->SetOrderGroupId(NewGroup.GroupId);
+		AIFUnitCharacter* const Unit = ValidUnits[i];
+		Unit->SetOrderGroupId(NewGroup.GroupId);
 		FIFOrderGroupMember& Member = NewGroup.Members.Emplace_GetRef();
-		Member.Soldier = Soldier;
+		Member.Unit = Unit;
 		Member.SlotIndex = i;
 		Member.UnitState = EIFUnitState::Settled;
-		Member.StrideSpeedScale = ComputeDeterministicStrideScale(Soldier);
-		Member.LastProgressLocation = Soldier->GetActorLocation();
+		Member.StrideSpeedScale = ComputeDeterministicStrideScale(Unit);
+		Member.LastProgressLocation = Unit->GetActorLocation();
 	}
 
 	RebuildLocalSlotsForGroup(NewGroup, true);
 	return NewGroup.GroupId;
 }
 
-bool UIFFormationSubsystem::AddSoldierToOrderGroup(int32 GroupId, AIFUnitCharacter* Soldier)
+bool UIFFormationSubsystem::AddUnitToOrderGroup(int32 GroupId, AIFUnitCharacter* Unit)
 {
 	FIFOrderGroup* const Group = FindGroup(GroupId);
-	if (!Group || !IsValid(Soldier) || Soldier->IsDead() || Soldier->GetGenericTeamId() != Group->TeamId)
+	if (!Group || !IsValid(Unit) || Unit->IsDead() || Unit->GetGenericTeamId() != Group->TeamId)
 	{
 		return false;
 	}
 
-	if (Soldier->GetOrderGroupId() == GroupId)
+	if (Unit->GetOrderGroupId() == GroupId)
 	{
 		return true;
 	}
 
 	// Detach from any previous group without recreating or resetting the target group.
-	const int32 OldGroupId = Soldier->GetOrderGroupId();
+	const int32 OldGroupId = Unit->GetOrderGroupId();
 	if (OldGroupId != INDEX_NONE)
 	{
 		if (FIFOrderGroup* const OldGroup = FindGroup(OldGroupId))
 		{
-			OldGroup->Members.RemoveAll([Soldier](const FIFOrderGroupMember& Member)
+			OldGroup->Members.RemoveAll([Unit](const FIFOrderGroupMember& Member)
 			{
-				return !Member.Soldier.IsValid() || Member.Soldier.Get() == Soldier;
+				return !Member.Unit.IsValid() || Member.Unit.Get() == Unit;
 			});
 			if (!OldGroup->Members.IsEmpty())
 			{
@@ -792,15 +792,15 @@ bool UIFFormationSubsystem::AddSoldierToOrderGroup(int32 GroupId, AIFUnitCharact
 		}
 	}
 
-	Soldier->SetOrderGroupId(GroupId);
+	Unit->SetOrderGroupId(GroupId);
 	const int32 NewSlotIndex = Group->Members.Num();
 
 	FIFOrderGroupMember& NewMember = Group->Members.Emplace_GetRef();
-	NewMember.Soldier = Soldier;
+	NewMember.Unit = Unit;
 	NewMember.SlotIndex = NewSlotIndex;
 	NewMember.UnitState = EIFUnitState::MovingToSlot;
-	NewMember.StrideSpeedScale = ComputeDeterministicStrideScale(Soldier);
-	NewMember.LastProgressLocation = Soldier->GetActorLocation();
+	NewMember.StrideSpeedScale = ComputeDeterministicStrideScale(Unit);
+	NewMember.LastProgressLocation = Unit->GetActorLocation();
 
 	GenerateLocalSlots(
 		Group->FormationType,
@@ -830,8 +830,8 @@ void UIFFormationSubsystem::PruneDeadMembersAndEmptyGroups()
 		bool bAnyRemoved = false;
 		for (int32 MemberIdx = Group.Members.Num() - 1; MemberIdx >= 0; --MemberIdx)
 		{
-			AIFUnitCharacter* const Soldier = Group.Members[MemberIdx].Soldier.Get();
-			if (!IsValid(Soldier) || Soldier->IsDead() || Soldier->GetOrderGroupId() != Group.GroupId)
+			AIFUnitCharacter* const Unit = Group.Members[MemberIdx].Unit.Get();
+			if (!IsValid(Unit) || Unit->IsDead() || Unit->GetOrderGroupId() != Group.GroupId)
 			{
 				Group.Members.RemoveAtSwap(MemberIdx, EAllowShrinking::No);
 				bAnyRemoved = true;
@@ -874,15 +874,15 @@ void UIFFormationSubsystem::RebuildLocalSlotsForGroup(FIFOrderGroup& Group, bool
 		return;
 	}
 
-	TArray<FVector> SoldierLocs;
+	TArray<FVector> UnitLocs;
 	TArray<FIFFormationSlot> WorldSlots;
-	SoldierLocs.Reserve(Count);
+	UnitLocs.Reserve(Count);
 	WorldSlots.Reserve(Count);
 
 	for (int32 i = 0; i < Count; ++i)
 	{
-		const AIFUnitCharacter* const Soldier = Group.Members[i].Soldier.Get();
-		SoldierLocs.Add(IsValid(Soldier) ? Soldier->GetActorLocation() : Group.AnchorLocation);
+		const AIFUnitCharacter* const Unit = Group.Members[i].Unit.Get();
+		UnitLocs.Add(IsValid(Unit) ? Unit->GetActorLocation() : Group.AnchorLocation);
 
 		FIFFormationSlot Slot;
 		Slot.Location = ComputeSlotWorldPosition(Group, i);
@@ -891,7 +891,7 @@ void UIFFormationSubsystem::RebuildLocalSlotsForGroup(FIFOrderGroup& Group, bool
 	}
 
 	TArray<int32> Assignment;
-	FIFFormationSolver::AssignSoldiersToSlots(SoldierLocs, WorldSlots, Assignment);
+	FIFFormationSolver::AssignUnitsToSlots(UnitLocs, WorldSlots, Assignment);
 	for (int32 i = 0; i < Count && i < Assignment.Num(); ++i)
 	{
 		Group.Members[i].SlotIndex = Assignment[i];
@@ -1117,7 +1117,7 @@ void UIFFormationSubsystem::EvaluateChokepointNarrowing(FIFOrderGroup& Group, co
 	const bool bWasSingleFile = Group.bUseSingleFileColumn;
 	Group.bUseSingleFileColumn = bWantSingleFile;
 
-	// When entering strict single-file mode (stairs/narrow ramps), order soldiers sequentially by distance
+	// When entering strict single-file mode (stairs/narrow ramps), order units sequentially by distance
 	// to the stair/chokepoint entry so they file in strictly one-by-one without side-by-side racing.
 	if (bWantSingleFile && !bWasSingleFile && Group.Members.Num() > 1)
 	{
@@ -1133,8 +1133,8 @@ void UIFFormationSubsystem::EvaluateChokepointNarrowing(FIFOrderGroup& Group, co
 		}
 		MemberOrder.Sort([&Group, &EntryRef](int32 A, int32 B)
 		{
-			const AIFUnitCharacter* const SolA = Group.Members[A].Soldier.Get();
-			const AIFUnitCharacter* const SolB = Group.Members[B].Soldier.Get();
+			const AIFUnitCharacter* const SolA = Group.Members[A].Unit.Get();
+			const AIFUnitCharacter* const SolB = Group.Members[B].Unit.Get();
 			const float DistA = IsValid(SolA) ? FVector::DistSquared2D(SolA->GetActorLocation(), EntryRef) : TNumericLimits<float>::Max();
 			const float DistB = IsValid(SolB) ? FVector::DistSquared2D(SolB->GetActorLocation(), EntryRef) : TNumericLimits<float>::Max();
 			return DistA < DistB;
@@ -1169,13 +1169,13 @@ float UIFFormationSubsystem::ComputeCohesionSpeedScale(const FIFOrderGroup& Grou
 
 	for (const FIFOrderGroupMember& Member : Group.Members)
 	{
-		const AIFUnitCharacter* const Soldier = Member.Soldier.Get();
-		if (!IsValid(Soldier) || Soldier->IsDead())
+		const AIFUnitCharacter* const Unit = Member.Unit.Get();
+		if (!IsValid(Unit) || Unit->IsDead())
 		{
 			continue;
 		}
 		const FVector SlotPos = ComputeSlotWorldPosition(Group, Member.SlotIndex);
-		const float Lag = FVector::Dist2D(Soldier->GetActorLocation(), SlotPos);
+		const float Lag = FVector::Dist2D(Unit->GetActorLocation(), SlotPos);
 		// Exclude extreme outliers (> 900 cm) so one temporarily detoured unit cannot freeze the entire army.
 		if (Lag < 900.f)
 		{
@@ -1260,7 +1260,7 @@ bool UIFFormationSubsystem::SolveStructureFaceSlots(const FIFOrderGroup& Group, 
 	constexpr float LateralSpacingCm = 82.f;
 	constexpr float RankSpacingCm = 86.f;
 
-	// Spread soldiers across the full accessible face width and adjacent flanks in shallow ranks
+	// Spread units across the full accessible face width and adjacent flanks in shallow ranks
 	// (never collapsing back ranks into a narrow perpendicular column).
 	const int32 FrontCols = FMath::Clamp(
 		FMath::FloorToInt((FaceSpan + 110.f) / LateralSpacingCm) + 1,
@@ -1409,9 +1409,9 @@ bool UIFFormationSubsystem::IssueGroupMoveOrder(
 		Group->bUseResolvedWorldSlots = false;
 		for (FIFOrderGroupMember& Member : Group->Members)
 		{
-			if (AIFUnitCharacter* const Soldier = Member.Soldier.Get())
+			if (AIFUnitCharacter* const Unit = Member.Unit.Get())
 			{
-				if (AIFUnitAIController* const AI = Soldier->GetSoldierController())
+				if (AIFUnitAIController* const AI = Unit->GetUnitController())
 				{
 					AI->CommandStopMovement();
 				}
@@ -1462,8 +1462,8 @@ bool UIFFormationSubsystem::IssueGroupAttackOrder(
 		return false;
 	}
 
-	AIFUnitCharacter* const LeadSoldier = Group->Members[0].Soldier.Get();
-	if (!IsValid(LeadSoldier))
+	AIFUnitCharacter* const LeadUnit = Group->Members[0].Unit.Get();
+	if (!IsValid(LeadUnit))
 	{
 		return false;
 	}
@@ -1478,7 +1478,7 @@ bool UIFFormationSubsystem::IssueGroupAttackOrder(
 		if (!IsStructureReachableForMelee(Group->AnchorLocation, *TargetStruct))
 		{
 			AIFStructure* const Host = TargetStruct->GetHostStructure();
-			if (IsValid(Host) && IsValidCombatTarget(LeadSoldier, Host))
+			if (IsValid(Host) && IsValidCombatTarget(LeadUnit, Host))
 			{
 				ResolvedTarget = Host;
 			}
@@ -1490,7 +1490,7 @@ bool UIFFormationSubsystem::IssueGroupAttackOrder(
 		}
 	}
 
-	if (!IsValidCombatTarget(LeadSoldier, ResolvedTarget))
+	if (!IsValidCombatTarget(LeadUnit, ResolvedTarget))
 	{
 		return false;
 	}
@@ -1535,9 +1535,9 @@ bool UIFFormationSubsystem::IssueGroupAttackOrder(
 		return true;
 	}
 
-	if (const AIFUnitCharacter* const EnemySoldier = Cast<AIFUnitCharacter>(ResolvedTarget))
+	if (const AIFUnitCharacter* const EnemyUnit = Cast<AIFUnitCharacter>(ResolvedTarget))
 	{
-		const int32 EnemyGroupId = EnemySoldier->GetOrderGroupId();
+		const int32 EnemyGroupId = EnemyUnit->GetOrderGroupId();
 		if (EnemyGroupId != INDEX_NONE && FindGroup(EnemyGroupId) != nullptr)
 		{
 			Group->OrderType = EIFFormationOrderType::AttackGroup;
@@ -1584,9 +1584,9 @@ bool UIFFormationSubsystem::IssueGroupHoldOrder(int32 GroupId)
 	int32 Alive = 0;
 	for (const FIFOrderGroupMember& Member : Group->Members)
 	{
-		if (const AIFUnitCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
+		if (const AIFUnitCharacter* const Unit = Member.Unit.Get(); IsValid(Unit) && Unit->IsAlive())
 		{
-			Centroid += Soldier->GetActorLocation();
+			Centroid += Unit->GetActorLocation();
 			++Alive;
 		}
 	}
@@ -1657,7 +1657,7 @@ void UIFFormationSubsystem::Tick(float DeltaTime)
 
 	if (bPendingInitialCluster)
 	{
-		ClusterInitialUnassignedSoldiers();
+		ClusterInitialUnassignedUnits();
 	}
 
 	PruneDeadMembersAndEmptyGroups();
@@ -1727,17 +1727,17 @@ void UIFFormationSubsystem::BuildSpatialHash(bool& bOutAnyUnitSep, bool& bOutAny
 			Snap.bHeroMoving = (Snap.Velocity2D.SizeSquared2D() > 25.f)
 				|| (Char->GetLastMovementInputVector().SizeSquared2D() > 0.01f);
 		}
-		else if (const AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Char))
+		else if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char))
 		{
-			const UIFCombatComponent* const Combat = Soldier->GetCombatComponent();
+			const UIFCombatComponent* const Combat = Unit->GetCombatComponent();
 			const bool bMidSwing = IsValid(Combat) && Combat->IsAttacking();
 			if (!bMidSwing)
 			{
 				const bool bMoving = Snap.Velocity2D.SizeSquared2D() > 25.f;
-				const FIFOrderGroup* const OwnGroup = FindGroup(Soldier->GetOrderGroupId());
+				const FIFOrderGroup* const OwnGroup = FindGroup(Unit->GetOrderGroupId());
 				const bool bInSingleFileColumn = (OwnGroup != nullptr) && OwnGroup->bUseSingleFileColumn;
 				const bool bOnStairsOrElevated = (Snap.Location.Z > ElevatedSeparationSuppressZCm);
-				// Suppress lateral friendly separation on stairs/narrow single-file ramps so soldiers never shove
+				// Suppress lateral friendly separation on stairs/narrow single-file ramps so units never shove
 				// each other sideways off the narrow WallStairs NavMesh strip.
 				Snap.bReceivesUnitSeparation = bMoving && !bInSingleFileColumn && !bOnStairsOrElevated;
 				Snap.bReceivesHeroParting = true;
@@ -1907,7 +1907,7 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 				int32 AliveCount = 0;
 				for (const FIFOrderGroupMember& EnemyMember : EnemyGroup->Members)
 				{
-					if (const AIFUnitCharacter* const E = EnemyMember.Soldier.Get(); IsValid(E) && E->IsAlive())
+					if (const AIFUnitCharacter* const E = EnemyMember.Unit.Get(); IsValid(E) && E->IsAlive())
 					{
 						EnemyCentroid += E->GetActorLocation();
 						++AliveCount;
@@ -1924,7 +1924,7 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 		if (!bTargetStillValid)
 		{
 			AActor* const TargetActor = Group.OrderTargetActor.Get();
-			AIFUnitCharacter* const Lead = Group.Members[0].Soldier.Get();
+			AIFUnitCharacter* const Lead = Group.Members[0].Unit.Get();
 			if (IsValid(Lead) && IsValidCombatTarget(Lead, TargetActor))
 			{
 				GoalLoc = TargetActor->GetActorLocation();
@@ -2016,7 +2016,7 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 	if (Group.OrderType == EIFFormationOrderType::AttackStructure)
 	{
 		AIFStructure* const Structure = Cast<AIFStructure>(Group.OrderTargetActor.Get());
-		AIFUnitCharacter* const Lead = Group.Members[0].Soldier.Get();
+		AIFUnitCharacter* const Lead = Group.Members[0].Unit.Get();
 		if (!IsValid(Lead) || !IsValid(Structure) || !IsValidCombatTarget(Lead, Structure))
 		{
 			IssueGroupHoldOrder(Group.GroupId);
@@ -2042,14 +2042,14 @@ bool UIFFormationSubsystem::HasFrontRankHostileContact(const FIFOrderGroup& Grou
 			continue;
 		}
 
-		const AIFUnitCharacter* const Soldier = Member.Soldier.Get();
-		if (!IsValid(Soldier) || Soldier->IsDead())
+		const AIFUnitCharacter* const Unit = Member.Unit.Get();
+		if (!IsValid(Unit) || Unit->IsDead())
 		{
 			continue;
 		}
 
-		const FVector SoldierLoc = Soldier->GetActorLocation();
-		const FIntPoint CenterCell = ToCellCoord(SoldierLoc);
+		const FVector UnitLoc = Unit->GetActorLocation();
+		const FIntPoint CenterCell = ToCellCoord(UnitLoc);
 		for (int32 DX = -CellSpan; DX <= CellSpan; ++DX)
 		{
 			for (int32 DY = -CellSpan; DY <= CellSpan; ++DY)
@@ -2066,12 +2066,12 @@ bool UIFFormationSubsystem::HasFrontRankHostileContact(const FIFOrderGroup& Grou
 					{
 						continue;
 					}
-					if (FMath::Abs(Other.Location.Z - SoldierLoc.Z) > Soldier->GetMaxMeleeVerticalDistance())
+					if (FMath::Abs(Other.Location.Z - UnitLoc.Z) > Unit->GetMaxMeleeVerticalDistance())
 					{
 						continue;
 					}
-					if (FVector::DistSquared2D(SoldierLoc, Other.Location) <= ContactRadiusSq
-						&& IsValidCombatTarget(Soldier, Other.Character))
+					if (FVector::DistSquared2D(UnitLoc, Other.Location) <= ContactRadiusSq
+						&& IsValidCombatTarget(Unit, Other.Character))
 					{
 						return true;
 					}
@@ -2090,20 +2090,20 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 	float MaxSlotLeash,
 	float Now)
 {
-	const AIFUnitCharacter* const Soldier = Member.Soldier.Get();
-	if (!IsValid(Soldier))
+	const AIFUnitCharacter* const Unit = Member.Unit.Get();
+	if (!IsValid(Unit))
 	{
 		return nullptr;
 	}
 
 	const float MaxSlotLeashSq = FMath::Square(MaxSlotLeash);
 	if (AActor* const Existing = Member.CombatTarget.Get();
-		IsValid(Existing) && IsValidCombatTarget(Soldier, Existing))
+		IsValid(Existing) && IsValidCombatTarget(Unit, Existing))
 	{
 		const float DistFromSlotSq = FVector::DistSquared2D(SlotWorldPos, Existing->GetActorLocation());
-		const float DistToSelf = Soldier->GetHorizontalDistanceToTarget(Existing);
-		const float MaxStickDist = FMath::Max(EngageRadius * 1.15f, Soldier->GetMaxMeleeEngagementRange(Existing) + 45.f);
-		// Respect strict slot leash even during sticky target lock so holding/back-rank soldiers never scatter.
+		const float DistToSelf = Unit->GetHorizontalDistanceToTarget(Existing);
+		const float MaxStickDist = FMath::Max(EngageRadius * 1.15f, Unit->GetMaxMeleeEngagementRange(Existing) + 45.f);
+		// Respect strict slot leash even during sticky target lock so holding/back-rank units never scatter.
 		if (DistFromSlotSq <= MaxSlotLeashSq && DistToSelf <= MaxStickDist && Now < Member.TargetLockedUntilTime)
 		{
 			return Existing;
@@ -2111,7 +2111,7 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 	}
 
 	const uint8 OwnTeam = Group.TeamId.GetId();
-	const FVector SoldierLoc = Soldier->GetActorLocation();
+	const FVector UnitLoc = Unit->GetActorLocation();
 	const float EngageRadiusSq = FMath::Square(EngageRadius);
 	const int32 CellSpan = FMath::Max(1, FMath::CeilToInt(FMath::Max(EngageRadius, MaxSlotLeash) / GridCellSizeCm));
 	const FIntPoint CenterCell = ToCellCoord(SlotWorldPos);
@@ -2136,7 +2136,7 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 				{
 					continue;
 				}
-				if (FMath::Abs(Other.Location.Z - SoldierLoc.Z) > Soldier->GetMaxMeleeVerticalDistance())
+				if (FMath::Abs(Other.Location.Z - UnitLoc.Z) > Unit->GetMaxMeleeVerticalDistance())
 				{
 					continue;
 				}
@@ -2146,11 +2146,11 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 					continue;
 				}
 				if (FVector::DistSquared2D(SlotWorldPos, Other.Location) > EngageRadiusSq
-					&& FVector::DistSquared2D(SoldierLoc, Other.Location) > EngageRadiusSq)
+					&& FVector::DistSquared2D(UnitLoc, Other.Location) > EngageRadiusSq)
 				{
 					continue;
 				}
-				if (!IsValidCombatTarget(Soldier, Other.Character))
+				if (!IsValidCombatTarget(Unit, Other.Character))
 				{
 					continue;
 				}
@@ -2166,7 +2166,7 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 					: (static_cast<float>(EffectiveAttackers) * 95.f);
 
 				const float HysteresisBonus = bIsExistingTarget ? -ExistingTargetHysteresisBonusCm : 0.f;
-				const float Score = FVector::Dist2D(SoldierLoc, Other.Location) + SaturationPenalty + HysteresisBonus;
+				const float Score = FVector::Dist2D(UnitLoc, Other.Location) + SaturationPenalty + HysteresisBonus;
 				if (Score < BestScore)
 				{
 					BestScore = Score;
@@ -2193,14 +2193,14 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 
 	for (FIFOrderGroupMember& Member : Group.Members)
 	{
-		AIFUnitCharacter* const Soldier = Member.Soldier.Get();
-		AIFUnitAIController* const AI = IsValid(Soldier) ? Soldier->GetSoldierController() : nullptr;
-		if (!IsValid(Soldier) || Soldier->IsDead() || !IsValid(AI))
+		AIFUnitCharacter* const Unit = Member.Unit.Get();
+		AIFUnitAIController* const AI = IsValid(Unit) ? Unit->GetUnitController() : nullptr;
+		if (!IsValid(Unit) || Unit->IsDead() || !IsValid(AI))
 		{
 			continue;
 		}
 
-		const FVector SoldierLoc = Soldier->GetActorLocation();
+		const FVector UnitLoc = Unit->GetActorLocation();
 		FVector SlotPos = ComputeSlotWorldPosition(Group, Member.SlotIndex);
 		if (!Group.bUseResolvedWorldSlots && IsValid(NavSys))
 		{
@@ -2218,7 +2218,7 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 		const float SlotFacingYaw = ComputeSlotWorldFacingYaw(Group, Member.SlotIndex);
 
 		// Gentle catch-up pacing: slow slightly if ahead of slot, nudge up slightly if trailing, never sprint wildly.
-		const float DistToSlot = FVector::Dist2D(SoldierLoc, SlotPos);
+		const float DistToSlot = FVector::Dist2D(UnitLoc, SlotPos);
 		float CatchUpScale = 1.f;
 		if (bAnchorStillTraveling)
 		{
@@ -2232,15 +2232,15 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 			}
 		}
 		const FIFFormationTraitEntry GroupTraits = GetTraitsForFormation(Group.FormationType);
-		Soldier->SetDesiredMoveSpeed(BaseMarchSpeedCmPerSec * GroupTraits.SpeedMultiplier * Member.StrideSpeedScale * CatchUpScale);
+		Unit->SetDesiredMoveSpeed(BaseMarchSpeedCmPerSec * GroupTraits.SpeedMultiplier * Member.StrideSpeedScale * CatchUpScale);
 
 		// Structure siege: march to assigned face slot, then attack the structure.
 		if (Group.OrderType == EIFFormationOrderType::AttackStructure)
 		{
 			AIFStructure* const TargetStruct = Cast<AIFStructure>(Group.OrderTargetActor.Get());
-			if (IsValid(TargetStruct) && IsValidCombatTarget(Soldier, TargetStruct))
+			if (IsValid(TargetStruct) && IsValidCombatTarget(Unit, TargetStruct))
 			{
-				if (Soldier->IsTargetInMeleeReach(TargetStruct, false) && DistToSlot <= 140.f)
+				if (Unit->IsTargetInMeleeReach(TargetStruct, false) && DistToSlot <= 140.f)
 				{
 					Member.CombatTarget = TargetStruct;
 					Member.UnitState = EIFUnitState::Attacking;
@@ -2274,7 +2274,7 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 		// - Hold: strict 150 cm leash around SlotPos so holding formations never break rank.
 		// - AttackGroup / AttackTarget: march in formation until front-rank contact (~200 cm);
 		//   front rank engages up to 200 cm (260 cm leash); back ranks hold formation and defend flanks/rear (<= 160 cm)
-		//   or step forward automatically via PromoteBackRankIntoDeadSlots when front-rank soldiers fall.
+		//   or step forward automatically via PromoteBackRankIntoDeadSlots when front-rank units fall.
 		const int32 MemberRank = Group.LocalSlots.IsValidIndex(Member.SlotIndex)
 			? Group.LocalSlots[Member.SlotIndex].RankIndex
 			: 0;
@@ -2323,7 +2323,7 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 				Member.TargetLockedUntilTime = Now + TargetStickinessSeconds;
 			}
 
-			if (Soldier->IsTargetInMeleeReach(LocalTarget, Member.UnitState == EIFUnitState::Attacking))
+			if (Unit->IsTargetInMeleeReach(LocalTarget, Member.UnitState == EIFUnitState::Attacking))
 			{
 				if (Member.UnitState != EIFUnitState::Attacking)
 				{
@@ -2342,7 +2342,7 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 			if (bNeedsMove)
 			{
 				AI->RestoreMovementFacing();
-				AI->CommandMoveToActor(LocalTarget, Soldier->GetEffectiveAttackRange(LocalTarget), false);
+				AI->CommandMoveToActor(LocalTarget, Unit->GetEffectiveAttackRange(LocalTarget), false);
 				Member.LastIssuedMoveGoal = LocalTarget->GetActorLocation();
 				Member.bHasIssuedMoveGoal = true;
 				Member.bMovingToActor = true;
@@ -2354,7 +2354,7 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 		// No active melee target: march smoothly to live formation slot, then stop cleanly and turn to slot facing.
 		Member.CombatTarget.Reset();
 
-		// If a friendly Hero is currently standing in or passing through this soldier's slot, let Hero parting
+		// If a friendly Hero is currently standing in or passing through this unit's slot, let Hero parting
 		// push them aside cleanly and resume returning to the slot as soon as the Hero moves clear.
 		bool bSlotOccupiedByFriendlyHero = false;
 		if (!bAnchorStillTraveling)
@@ -2365,7 +2365,7 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 			{
 				if (Snap.bIsHero
 					&& Snap.TeamId == OwnTeamId
-					&& FMath::Abs(Snap.Location.Z - SoldierLoc.Z) <= MaxVerticalSeparationDistCm
+					&& FMath::Abs(Snap.Location.Z - UnitLoc.Z) <= MaxVerticalSeparationDistCm
 					&& FVector::DistSquared2D(Snap.Location, SlotPos) < HeroClearSq)
 				{
 					bSlotOccupiedByFriendlyHero = true;
@@ -2383,9 +2383,9 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 			Member.UnitState = EIFUnitState::MovingToSlot;
 			bAllMembersSettled = false;
 
-			if (FVector::DistSquared2D(SoldierLoc, Member.LastProgressLocation) >= FMath::Square(MemberStallProgressDistCm))
+			if (FVector::DistSquared2D(UnitLoc, Member.LastProgressLocation) >= FMath::Square(MemberStallProgressDistCm))
 			{
-				Member.LastProgressLocation = SoldierLoc;
+				Member.LastProgressLocation = UnitLoc;
 				Member.StallElapsedSeconds = 0.f;
 			}
 			else
@@ -2448,33 +2448,33 @@ void UIFFormationSubsystem::TickActiveMeleeAttacks(float Now, float DeltaTime)
 				continue;
 			}
 
-			AIFUnitCharacter* const Soldier = Member.Soldier.Get();
+			AIFUnitCharacter* const Unit = Member.Unit.Get();
 			AActor* const Target = Member.CombatTarget.Get();
-			if (!IsValid(Soldier) || Soldier->IsDead() || !IsValidCombatTarget(Soldier, Target))
+			if (!IsValid(Unit) || Unit->IsDead() || !IsValidCombatTarget(Unit, Target))
 			{
 				Member.CombatTarget.Reset();
 				Member.UnitState = EIFUnitState::Settled;
 				continue;
 			}
 
-			FVector ToTarget = Target->GetActorLocation() - Soldier->GetActorLocation();
+			FVector ToTarget = Target->GetActorLocation() - Unit->GetActorLocation();
 			if (const AIFStructure* const Struct = Cast<AIFStructure>(Target))
 			{
-				ToTarget = Struct->GetClosestSurfacePoint2D(Soldier->GetActorLocation()) - Soldier->GetActorLocation();
+				ToTarget = Struct->GetClosestSurfacePoint2D(Unit->GetActorLocation()) - Unit->GetActorLocation();
 			}
 			ToTarget.Z = 0.f;
 
 			float YawError = 0.f;
 			if (!ToTarget.IsNearlyZero())
 			{
-				const FRotator CurrentRot = Soldier->GetActorRotation();
+				const FRotator CurrentRot = Unit->GetActorRotation();
 				const FRotator DesiredRot(CurrentRot.Pitch, ToTarget.Rotation().Yaw, CurrentRot.Roll);
 				const FRotator NewRot = FMath::RInterpTo(CurrentRot, DesiredRot, DeltaTime, MeleeFaceInterpSpeed);
-				Soldier->SetActorRotation(NewRot);
+				Unit->SetActorRotation(NewRot);
 				YawError = FMath::Abs(FRotator::NormalizeAxis(DesiredRot.Yaw - NewRot.Yaw));
 			}
 
-			UIFCombatComponent* const Combat = Soldier->GetCombatComponent();
+			UIFCombatComponent* const Combat = Unit->GetCombatComponent();
 			if (!IsValid(Combat) || !Combat->IsCombatReady() || !Combat->IsIdle())
 			{
 				continue;
@@ -2494,9 +2494,9 @@ void UIFFormationSubsystem::TickActiveMeleeAttacks(float Now, float DeltaTime)
 			const int32 StepCount = CombatData->ComboSteps.Num();
 			const int32 StepIndex = CombatData->bRandomizeAIComboOpener
 				? FMath::RandRange(0, StepCount - 1)
-				: (static_cast<int32>(Soldier->GetUniqueID() + static_cast<uint32>(Now * 3.f)) % StepCount);
+				: (static_cast<int32>(Unit->GetUniqueID() + static_cast<uint32>(Now * 3.f)) % StepCount);
 
-			const UIFStaminaComponent* const Stamina = Soldier->GetStaminaComponent();
+			const UIFStaminaComponent* const Stamina = Unit->GetStaminaComponent();
 			if (IsValid(Stamina) && !Stamina->HasStamina(CombatData->ComboSteps[StepIndex].StaminaCost))
 			{
 				continue;
@@ -2522,7 +2522,7 @@ void UIFFormationSubsystem::RunFriendlySeparationAndHeroParting(float DeltaTime,
 	const uint8 BatchParity = static_cast<uint8>(GFrameCounter & 1ULL);
 	const float SepDt = FMath::Min(DeltaTime * 2.f, 0.1f);
 
-	// Track whether each Hero is actively brushing through friendly soldiers for tactile crowd drag.
+	// Track whether each Hero is actively brushing through friendly units for tactile crowd drag.
 	TArray<int32, TInlineAllocator<4>> HeroIndices;
 	TArray<bool, TInlineAllocator<4>> HeroBrushingAllies;
 	for (int32 i = 0; i < CachedUnits.Num(); ++i)
@@ -2598,7 +2598,7 @@ void UIFFormationSubsystem::RunFriendlySeparationAndHeroParting(float DeltaTime,
 					HeroMaxStep = FMath::Max(HeroMaxStep, Deficit * 0.65f);
 				}
 
-				// Velocity-projected lateral lane parting (~0.30s ahead) so soldiers step aside before overlap.
+				// Velocity-projected lateral lane parting (~0.30s ahead) so units step aside before overlap.
 				if (Hero.bHeroMoving && Hero.Velocity2D.SizeSquared2D() > 25.f)
 				{
 					const FVector HeroFwd = Hero.Velocity2D.GetSafeNormal2D();
@@ -2801,18 +2801,18 @@ void UIFFormationSubsystem::DrawFormationDebug() const
 
 		for (const FIFOrderGroupMember& Member : Group.Members)
 		{
-			const AIFUnitCharacter* const Soldier = Member.Soldier.Get();
-			if (!IsValid(Soldier) || Soldier->IsDead())
+			const AIFUnitCharacter* const Unit = Member.Unit.Get();
+			if (!IsValid(Unit) || Unit->IsDead())
 			{
 				continue;
 			}
-			const FVector SoldierPos = Soldier->GetActorLocation();
+			const FVector UnitPos = Unit->GetActorLocation();
 			const FVector SlotPos = ComputeSlotWorldPosition(Group, Member.SlotIndex);
-			DrawDebugLine(World, SoldierPos, SlotPos + FVector(0.f, 0.f, 10.f), FColor(160, 160, 160), false, 0.f, 0, 1.f);
+			DrawDebugLine(World, UnitPos, SlotPos + FVector(0.f, 0.f, 10.f), FColor(160, 160, 160), false, 0.f, 0, 1.f);
 
 			if (const AActor* const Target = Member.CombatTarget.Get(); IsValid(Target))
 			{
-				DrawDebugLine(World, SoldierPos + FVector(0.f, 0.f, 30.f), Target->GetActorLocation() + FVector(0.f, 0.f, 30.f), FColor::Red, false, 0.f, 0, 1.8f);
+				DrawDebugLine(World, UnitPos + FVector(0.f, 0.f, 30.f), Target->GetActorLocation() + FVector(0.f, 0.f, 30.f), FColor::Red, false, 0.f, 0, 1.8f);
 			}
 		}
 	}

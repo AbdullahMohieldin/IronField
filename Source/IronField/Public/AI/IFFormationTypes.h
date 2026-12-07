@@ -47,10 +47,10 @@ struct FIFFormationLocalSlot
 	int32 ColumnIndex = 0;
 };
 
-/** Per-member runtime state managed centrally by UIFFormationSubsystem (zero per-soldier tick). */
+/** Per-member runtime state managed centrally by UIFFormationSubsystem (zero per-unit tick). */
 struct FIFOrderGroupMember
 {
-	TWeakObjectPtr<AIFUnitCharacter> Soldier;
+	TWeakObjectPtr<AIFUnitCharacter> Unit;
 	int32 SlotIndex = INDEX_NONE;
 	EIFUnitState UnitState = EIFUnitState::Settled;
 	TWeakObjectPtr<AActor> CombatTarget;

@@ -24,7 +24,7 @@ class IRONFIELD_API UIFSquadCommandBarWidget : public UUserWidget
 
 public:
 	void SetStyleAsset(const UIFUIStyleDataAsset* InStyle);
-	void SetSelectedSoldierCount(int32 Count);
+	void SetSelectedUnitCount(int32 Count);
 	void SetActiveFormation(EIFTacticalFormationType ActiveType);
 
 	FOnIFFormationRequested OnFormationRequested;

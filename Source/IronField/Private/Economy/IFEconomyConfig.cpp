@@ -25,7 +25,7 @@ namespace
 		return Def;
 	}
 
-	FIFUnitProductionDefinition MakeDefaultSoldierDefinition(const UIFEconomyConfig& Config)
+	FIFUnitProductionDefinition MakeDefaultCombatUnitDefinition(const UIFEconomyConfig& Config)
 	{
 		FIFUnitProductionDefinition Def;
 		Def.UnitId = FName(TEXT("Soldier"));
@@ -67,7 +67,7 @@ UIFEconomyConfig::UIFEconomyConfig()
 	AddCost(EIFStructureType::Barracks, 60, 60);
 
 	UnitProductionDefinitions.Add(MakeDefaultWorkerDefinition(*this));
-	UnitProductionDefinitions.Add(MakeDefaultSoldierDefinition(*this));
+	UnitProductionDefinitions.Add(MakeDefaultCombatUnitDefinition(*this));
 }
 
 FIFResourceBundle UIFEconomyConfig::GetStartingBundle() const
@@ -117,7 +117,7 @@ void UIFEconomyConfig::GetAllUnitProductionDefinitions(TArray<FIFUnitProductionD
 
 	// Safe fallback for saved DataAssets created before UnitProductionDefinitions was added.
 	OutDefinitions.Add(MakeDefaultWorkerDefinition(*this));
-	OutDefinitions.Add(MakeDefaultSoldierDefinition(*this));
+	OutDefinitions.Add(MakeDefaultCombatUnitDefinition(*this));
 }
 
 bool UIFEconomyConfig::FindUnitProductionDefinition(FName UnitId, FIFUnitProductionDefinition& OutDefinition) const
@@ -145,7 +145,7 @@ bool UIFEconomyConfig::FindUnitProductionDefinition(FName UnitId, FIFUnitProduct
 		}
 		if (UnitId == FName(TEXT("Soldier")))
 		{
-			OutDefinition = MakeDefaultSoldierDefinition(*this);
+			OutDefinition = MakeDefaultCombatUnitDefinition(*this);
 			return true;
 		}
 	}

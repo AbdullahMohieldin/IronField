@@ -60,7 +60,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	SpawnedUnit);
 
 /**
- * Shared authoritative recruitment subsystem for both Dawn and Dusk.
+ * Shared authoritative recruitment subsystem for both TeamA and TeamB.
  * Supports independent per-producer queues (Keep for Civilian units, Barracks for Military units),
  * data-driven unit production definitions extensible to future unit types,
  * safe NavMesh spawning outside producer footprints, and full refund on destruction or spawn failure.
@@ -85,14 +85,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Recruitment|Events")
 	FOnUnitRecruited OnUnitRecruited;
 
-	// Primary data-driven API (supports Worker, Soldier, and any future unit definitions).
+	// Primary data-driven API (supports Worker, CombatUnit, and any future unit definitions).
 	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
 	bool RequestRecruitById(uint8 TeamId, FName UnitId, AIFStructure* OptionalProducer = nullptr);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
 	bool CanRecruitById(uint8 TeamId, FName UnitId, AIFStructure* OptionalProducer = nullptr) const;
 
-	// Convenience overloads for existing Worker/Soldier callers.
+	// Convenience overloads for existing Worker/CombatUnit callers.
 	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
 	bool RequestRecruit(uint8 TeamId, EIFRecruitUnitType UnitType, AIFStructure* OptionalProducer = nullptr);
 

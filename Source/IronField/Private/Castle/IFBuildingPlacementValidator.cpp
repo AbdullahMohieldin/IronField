@@ -297,7 +297,7 @@ namespace IFBuildingSnapInternal
 				const float FlagZ = FlagZone->GetComponentLocation().Z;
 				for (const FIFWorldCollisionBox& Box : CandBoxes)
 				{
-					// Elevated walkways clear standing soldiers and the capture flag underneath.
+					// Elevated walkways clear standing units and the capture flag underneath.
 					if ((Box.WorldMinZ - Candidate.Location.Z) >= ElevatedFlagClearanceZCm)
 					{
 						continue;

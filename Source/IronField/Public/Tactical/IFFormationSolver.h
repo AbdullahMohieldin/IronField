@@ -54,11 +54,11 @@ struct IRONFIELD_API FIFFormationSolver
 		FVector& OutFormationCenter);
 
 	/**
-	 * Maps each soldier index [0..N-1] to a unique slot index [0..N-1] via the exact O(N^3)
+	 * Maps each unit index [0..N-1] to a unique slot index [0..N-1] via the exact O(N^3)
 	 * Kuhn-Munkres (Hungarian) algorithm minimizing strictly convex squared 2D travel distance.
 	 */
-	static void AssignSoldiersToSlots(
-		const TArray<FVector>& SoldierLocations,
+	static void AssignUnitsToSlots(
+		const TArray<FVector>& UnitLocations,
 		const TArray<FIFFormationSlot>& Slots,
-		TArray<int32>& OutSoldierToSlotIndices);
+		TArray<int32>& OutUnitToSlotIndices);
 };

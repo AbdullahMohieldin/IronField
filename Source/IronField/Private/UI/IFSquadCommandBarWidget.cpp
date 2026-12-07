@@ -73,7 +73,7 @@ void UIFSquadCommandBarWidget::SetStyleAsset(const UIFUIStyleDataAsset* InStyle)
 	SetActiveFormation(CurrentFormation);
 }
 
-void UIFSquadCommandBarWidget::SetSelectedSoldierCount(int32 Count)
+void UIFSquadCommandBarWidget::SetSelectedUnitCount(int32 Count)
 {
 	if (!IsValid(SquadCountText))
 	{

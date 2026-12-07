@@ -18,7 +18,7 @@ struct FIFCommanderTacticsMemory
 };
 
 /**
- * 0.25s zero-actor-tick tactical evaluation service for the Dusk Commander Behavior Tree.
+ * 0.25s zero-actor-tick tactical evaluation service for the Commander Behavior Tree.
  * Populates retreat state, nearest hostile target, blocking enemy structure (with NavMesh path
  * and stall detection, open-gate exclusion, and elevated-walkway host redirection), and combat windows.
  */

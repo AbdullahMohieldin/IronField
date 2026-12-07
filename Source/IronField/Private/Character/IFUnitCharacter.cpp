@@ -46,7 +46,7 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 	}
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
-		// Keep mesh collision disabled while alive so Chaos does not sync 18 kinematic ragdoll bodies per soldier; CapsuleComponent handles all queries.
+		// Keep mesh collision disabled while alive so Chaos does not sync 18 kinematic ragdoll bodies per unit; CapsuleComponent handles all queries.
 		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCustomNavigableGeometry(EHasCustomNavigableGeometry::No);
@@ -383,7 +383,7 @@ void AIFUnitCharacter::FreezeSettledRagdoll()
 	}
 }
 
-AIFUnitAIController* AIFUnitCharacter::GetSoldierController() const
+AIFUnitAIController* AIFUnitCharacter::GetUnitController() const
 {
 	return Cast<AIFUnitAIController>(GetController());
 }

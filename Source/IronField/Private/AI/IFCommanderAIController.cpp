@@ -436,7 +436,7 @@ void AIFCommanderAIController::HandleUnitRecruited(
 
 	if (UnitType == EIFRecruitUnitType::CombatUnit)
 	{
-		if (AIFUnitCharacter* const NewSoldier = Cast<AIFUnitCharacter>(SpawnedUnit))
+		if (AIFUnitCharacter* const NewUnit = Cast<AIFUnitCharacter>(SpawnedUnit))
 		{
 			if (const UWorld* const World = GetWorld())
 			{
@@ -444,10 +444,10 @@ void AIFCommanderAIController::HandleUnitRecruited(
 				{
 					if (MainGroupId != INDEX_NONE && FormationSubsystem->HasOrderGroup(MainGroupId))
 					{
-						if (FormationSubsystem->AddSoldierToOrderGroup(MainGroupId, NewSoldier))
+						if (FormationSubsystem->AddUnitToOrderGroup(MainGroupId, NewUnit))
 						{
-							UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Recruited soldier %s joined persistent MainGroup #%d."),
-								*GetNameSafe(NewSoldier), MainGroupId);
+							UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Recruited unit %s joined persistent MainGroup #%d."),
+								*GetNameSafe(NewUnit), MainGroupId);
 						}
 					}
 					else
@@ -587,7 +587,7 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 		}
 	}
 
-	// Gather alive Dusk soldiers and Dawn combatants (explicitly excluding civilian workers).
+	// Gather alive TeamB units and TeamA combatants (explicitly excluding civilian workers).
 	for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
 	{
 		AIFBaseCharacter* const Char = *It;
@@ -599,9 +599,9 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 		const uint8 TeamId = Char->GetGenericTeamId().GetId();
 		if (TeamId == IFTeamIds::TeamB)
 		{
-			if (AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Char))
+			if (AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char))
 			{
-				OutSnapshot.AliveFriendlyUnits.Add(Soldier);
+				OutSnapshot.AliveFriendlyUnits.Add(Unit);
 			}
 		}
 		else if (TeamId == IFTeamIds::TeamA)
@@ -617,16 +617,16 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 	if (!OutSnapshot.AliveFriendlyUnits.IsEmpty())
 	{
 		FVector Sum = FVector::ZeroVector;
-		for (const AIFUnitCharacter* const Soldier : OutSnapshot.AliveFriendlyUnits)
+		for (const AIFUnitCharacter* const Unit : OutSnapshot.AliveFriendlyUnits)
 		{
-			Sum += Soldier->GetActorLocation();
+			Sum += Unit->GetActorLocation();
 		}
 		OutSnapshot.ArmyCentroid = Sum / static_cast<float>(OutSnapshot.AliveFriendlyUnits.Num());
 
 		float SpreadSum = 0.f;
-		for (const AIFUnitCharacter* const Soldier : OutSnapshot.AliveFriendlyUnits)
+		for (const AIFUnitCharacter* const Unit : OutSnapshot.AliveFriendlyUnits)
 		{
-			SpreadSum += FVector::Dist2D(Soldier->GetActorLocation(), OutSnapshot.ArmyCentroid);
+			SpreadSum += FVector::Dist2D(Unit->GetActorLocation(), OutSnapshot.ArmyCentroid);
 		}
 		OutSnapshot.ArmyAverageSpreadCm = SpreadSum / static_cast<float>(OutSnapshot.AliveFriendlyUnits.Num());
 	}
@@ -646,7 +646,7 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 		? OutSnapshot.ArmyCentroid
 		: OutSnapshot.CommanderLocation;
 
-	// Evaluate territories: Keep defense, non-Keep territory defense, neutral expansion, and Dawn Keeps.
+	// Evaluate territories: Keep defense, non-Keep territory defense, neutral expansion, and TeamA Keeps.
 	if (const AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
 	{
 		float BestPrimaryKeepDistSq = TNumericLimits<float>::Max();
@@ -701,17 +701,17 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 					int32 LocalInvaders = 0;
 					AIFBaseCharacter* LocalNearestInvader = nullptr;
 					float LocalNearestDistSq = TNumericLimits<float>::Max();
-					for (AIFBaseCharacter* const DawnCombatant : OutSnapshot.AliveEnemyCombatants)
+					for (AIFBaseCharacter* const EnemyCombatant : OutSnapshot.AliveEnemyCombatants)
 					{
-						const FVector DawnLoc = DawnCombatant->GetActorLocation();
-						const float InvDistSq = FVector::DistSquared2D(KeepAnchor, DawnLoc);
-						if (Territory->ContainsPoint2D(DawnLoc) || InvDistSq <= FMath::Square(KeepDefenseAlertRadiusCm))
+						const FVector TeamALoc = EnemyCombatant->GetActorLocation();
+						const float InvDistSq = FVector::DistSquared2D(KeepAnchor, TeamALoc);
+						if (Territory->ContainsPoint2D(TeamALoc) || InvDistSq <= FMath::Square(KeepDefenseAlertRadiusCm))
 						{
 							++LocalInvaders;
 							if (InvDistSq < LocalNearestDistSq)
 							{
 								LocalNearestDistSq = InvDistSq;
-								LocalNearestInvader = DawnCombatant;
+								LocalNearestInvader = EnemyCombatant;
 							}
 						}
 					}
@@ -735,17 +735,17 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 					int32 LocalInvaders = 0;
 					AIFBaseCharacter* LocalNearestInvader = nullptr;
 					float LocalNearestDistSq = TNumericLimits<float>::Max();
-					for (AIFBaseCharacter* const DawnCombatant : OutSnapshot.AliveEnemyCombatants)
+					for (AIFBaseCharacter* const EnemyCombatant : OutSnapshot.AliveEnemyCombatants)
 					{
-						const FVector DawnLoc = DawnCombatant->GetActorLocation();
-						if (Territory->ContainsPoint2D(DawnLoc))
+						const FVector TeamALoc = EnemyCombatant->GetActorLocation();
+						if (Territory->ContainsPoint2D(TeamALoc))
 						{
 							++LocalInvaders;
-							const float InvDistSq = FVector::DistSquared2D(FlagAnchor, DawnLoc);
+							const float InvDistSq = FVector::DistSquared2D(FlagAnchor, TeamALoc);
 							if (InvDistSq < LocalNearestDistSq)
 							{
 								LocalNearestDistSq = InvDistSq;
-								LocalNearestInvader = DawnCombatant;
+								LocalNearestInvader = EnemyCombatant;
 							}
 						}
 					}
@@ -795,15 +795,15 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 			}
 			else if (OwnerId == IFTeamIds::TeamA)
 			{
-				if (AIFStructure* const DawnKeep = Territory->GetActiveKeep();
-					IsValid(DawnKeep) && DawnKeep->IsStructureAlive())
+				if (AIFStructure* const EnemyKeep = Territory->GetActiveKeep();
+					IsValid(EnemyKeep) && EnemyKeep->IsStructureAlive())
 				{
-					const float KeepDistSq = FVector::DistSquared2D(RefLocation, DawnKeep->GetActorLocation());
+					const float KeepDistSq = FVector::DistSquared2D(RefLocation, EnemyKeep->GetActorLocation());
 					if (KeepDistSq < BestEnemyKeepDistSq)
 					{
 						BestEnemyKeepDistSq = KeepDistSq;
 						OutSnapshot.BestEnemyKeepTerritory = Territory;
-						OutSnapshot.BestEnemyKeep = DawnKeep;
+						OutSnapshot.BestEnemyKeep = EnemyKeep;
 						OutSnapshot.BestEnemyKeepDistCm = FMath::Sqrt(KeepDistSq);
 					}
 				}
@@ -820,12 +820,12 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 	// Strictly bounded local combat threat scan (never FLT_MAX).
 	const float BoundedRadiusSq = FMath::Square(ThreatEngageRadiusCm);
 	float BestThreatDistSq = BoundedRadiusSq;
-	for (AIFBaseCharacter* const DawnCombatant : OutSnapshot.AliveEnemyCombatants)
+	for (AIFBaseCharacter* const EnemyCombatant : OutSnapshot.AliveEnemyCombatants)
 	{
-		const FVector DawnLoc = DawnCombatant->GetActorLocation();
-		const float DistFromArmySq = FVector::DistSquared2D(RefLocation, DawnLoc);
+		const FVector TeamALoc = EnemyCombatant->GetActorLocation();
+		const float DistFromArmySq = FVector::DistSquared2D(RefLocation, TeamALoc);
 		const float DistFromCommanderSq = OutSnapshot.bCommanderAlive
-			? FVector::DistSquared2D(OutSnapshot.CommanderLocation, DawnLoc)
+			? FVector::DistSquared2D(OutSnapshot.CommanderLocation, TeamALoc)
 			: TNumericLimits<float>::Max();
 		const float MinDistSq = FMath::Min(DistFromArmySq, DistFromCommanderSq);
 
@@ -835,7 +835,7 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 			if (MinDistSq < BestThreatDistSq)
 			{
 				BestThreatDistSq = MinDistSq;
-				OutSnapshot.NearestLocalEnemyThreat = DawnCombatant;
+				OutSnapshot.NearestLocalEnemyThreat = EnemyCombatant;
 				OutSnapshot.NearestLocalEnemyThreatDistCm = FMath::Sqrt(MinDistSq);
 			}
 		}
@@ -964,7 +964,7 @@ void AIFCommanderAIController::DispatchGroupAttackIfNeeded(
 
 	if (FormationSubsystem.IssueGroupAttackOrder(MainGroupId, TargetActor, Formation))
 	{
-		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d soldiers) -> %s%s [%s] (Formation=%d)."),
+		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d units) -> %s%s [%s] (Formation=%d)."),
 			Snapshot.AliveFriendlyUnits.Num(),
 			FIFCommanderStrategicEvaluator::PlanToString(CurrentPlan.Type),
 			bIsBreachRecovery ? TEXT(" [Breach]") : TEXT(""),
@@ -1025,7 +1025,7 @@ void AIFCommanderAIController::DispatchGroupMoveIfNeeded(
 			return;
 		}
 
-		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d soldiers) -> %s @ %s (Formation=%d)."),
+		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d units) -> %s @ %s (Formation=%d)."),
 			Snapshot.AliveFriendlyUnits.Num(),
 			FIFCommanderStrategicEvaluator::PlanToString(CurrentPlan.Type),
 			*Destination.ToCompactString(),
@@ -1060,7 +1060,7 @@ void AIFCommanderAIController::DispatchGroupHoldIfNeeded(
 
 	if (FormationSubsystem.IssueGroupHoldOrder(MainGroupId))
 	{
-		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d soldiers) -> Hold (fallback for %s)."),
+		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d units) -> Hold (fallback for %s)."),
 			Snapshot.AliveFriendlyUnits.Num(),
 			FIFCommanderStrategicEvaluator::PlanToString(CurrentPlan.Type));
 
@@ -1236,7 +1236,7 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEmergencyTrigger
 	if (bPlanChanged && CurrentPlan.IsValidPlan())
 	{
 		bBlockedFallbackActive = false;
-		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Plan -> %s (Score=%.2f, Soldiers=%d, LocalThreats=%d)."),
+		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Plan -> %s (Score=%.2f, Units=%d, LocalThreats=%d)."),
 			FIFCommanderStrategicEvaluator::PlanToString(CurrentPlan.Type),
 			CurrentPlan.Score,
 			Snapshot.AliveFriendlyUnits.Num(),
@@ -1475,8 +1475,8 @@ bool AIFCommanderAIController::TryBuildEconomicStructure(
 
 	UWorld* const World = GetWorld();
 	UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
-	const AIFTerritory* const DuskTerr = Snapshot.PrimaryKeepTerritory.Get();
-	if (!IsValid(World) || !IsValid(Economy) || !IsValid(DuskTerr))
+	const AIFTerritory* const FriendlyTerr = Snapshot.PrimaryKeepTerritory.Get();
+	if (!IsValid(World) || !IsValid(Economy) || !IsValid(FriendlyTerr))
 	{
 		return false;
 	}
@@ -1493,20 +1493,20 @@ bool AIFCommanderAIController::TryBuildEconomicStructure(
 	TArray<FVector> CandidateLocations;
 	if (StructureType == EIFStructureType::GoldMine)
 	{
-		// Prefer an EconomyBonusZone matching Gold inside Dusk territory.
+		// Prefer an EconomyBonusZone matching Gold inside TeamB territory.
 		for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
 		{
 			const AIFEconomyBonusZone* const Zone = *It;
 			if (IsValid(Zone)
 				&& Zone->GetResourceType() == EIFResourceType::Gold
-				&& DuskTerr->ContainsPoint2D(Zone->GetActorLocation()))
+				&& FriendlyTerr->ContainsPoint2D(Zone->GetActorLocation()))
 			{
 				CandidateLocations.Add(FVector(Zone->GetActorLocation().X, Zone->GetActorLocation().Y, 0.f));
 			}
 		}
 	}
 
-	// Radial offsets inside Dusk territory away from the Keep.
+	// Radial offsets inside TeamB territory away from the Keep.
 	const FVector KeepLoc = Snapshot.KeepLocation;
 	const FVector Offsets[] =
 	{
@@ -1522,7 +1522,7 @@ bool AIFCommanderAIController::TryBuildEconomicStructure(
 	for (const FVector& Offset : Offsets)
 	{
 		const FVector Candidate(KeepLoc.X + Offset.X, KeepLoc.Y + Offset.Y, 0.f);
-		if (DuskTerr->ContainsPoint2D(Candidate))
+		if (FriendlyTerr->ContainsPoint2D(Candidate))
 		{
 			CandidateLocations.Add(Candidate);
 		}
@@ -1578,7 +1578,7 @@ void AIFCommanderAIController::EvaluateAndExecuteEconomy(const FIFCommanderBattl
 		if (!RetreatList.IsEmpty() && EconSnapshot.bHasStandingKeep)
 		{
 			WorkerSubsystem->IssueWorkersMoveOrder(RetreatList, EconSnapshot.KeepRallyPoint);
-			UE_LOG(LogIronField, Log, TEXT("[IF-Commander-Econ] Cancelled unsafe assignments for %d Dusk workers; retreating to Keep."),
+			UE_LOG(LogIronField, Log, TEXT("[IF-Commander-Econ] Cancelled unsafe assignments for %d TeamB workers; retreating to Keep."),
 				RetreatList.Num());
 		}
 	}
@@ -1610,10 +1610,10 @@ void AIFCommanderAIController::EvaluateAndExecuteEconomy(const FIFCommanderBattl
 		TryBuildEconomicStructure(EIFStructureType::GoldMine, EconSnapshot);
 	}
 
-	// 4. Execute recruitment through the shared recruitment subsystem (Barracks -> Soldier, Keep -> Worker).
+	// 4. Execute recruitment through the shared recruitment subsystem (Barracks -> CombatUnit, Keep -> Worker).
 	if (IsValid(RecruitSubsystem))
 	{
-		if (EconPlan.bShouldRecruitSoldier && EconSnapshot.PrimaryBarracks.IsValid())
+		if (EconPlan.bShouldRecruitCombatUnit && EconSnapshot.PrimaryBarracks.IsValid())
 		{
 			RecruitSubsystem->RequestRecruit(IFTeamIds::TeamB, EIFRecruitUnitType::CombatUnit, EconSnapshot.PrimaryBarracks.Get());
 		}

@@ -86,7 +86,7 @@ public:
 	bool IsTacticalModeActive() const { return bIsTacticalModeActive; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Tactical|Selection")
-	int32 GetSelectedSoldierCount() const;
+	int32 GetSelectedUnitCount() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Tactical|Selection")
 	int32 GetSelectedWorkerCount() const;
@@ -266,7 +266,7 @@ private:
 	void HandleApplicationActivationChanged(bool bIsAppActive);
 
 	UFUNCTION()
-	void HandleSelectedSoldierDied(AIFBaseCharacter* DeadCharacter);
+	void HandleSelectedUnitDied(AIFBaseCharacter* DeadCharacter);
 
 	UFUNCTION()
 	void HandleSelectedWorkerDied(AIFBaseCharacter* DeadCharacter);
@@ -285,19 +285,19 @@ private:
 
 	void PerformSingleClickSelection();
 	void PerformMarqueeSelection(const FVector2D& StartPos, const FVector2D& EndPos);
-	void SetHighlightedHostileTarget(AIFUnitCharacter* HostileSoldier);
+	void SetHighlightedHostileTarget(AIFUnitCharacter* HostileUnit);
 	void ClearHighlightedHostileTarget();
 	void SetHighlightedHostileStructure(AIFStructure* HostileStructure);
 	void ClearHighlightedHostileStructure();
-	void BindSoldierDeath(AIFUnitCharacter* Soldier);
-	void UnbindSoldierDeath(AIFUnitCharacter* Soldier);
+	void BindUnitDeath(AIFUnitCharacter* Unit);
+	void UnbindUnitDeath(AIFUnitCharacter* Unit);
 	void BindWorkerDeath(AIFWorker* Worker);
 	void UnbindWorkerDeath(AIFWorker* Worker);
 	void BindHostileDeath(AIFUnitCharacter* Hostile);
 	void UnbindHostileDeath(AIFUnitCharacter* Hostile);
 	void BindStructureDestroyed(AIFStructure* Structure);
 	void UnbindStructureDestroyed(AIFStructure* Structure);
-	void PruneInvalidSoldiers();
+	void PruneInvalidUnits();
 	void PruneInvalidWorkers();
 	void UpdateHUDMarqueeRect(bool bActive);
 	void UpdateHUDFormationPreview(bool bActive);

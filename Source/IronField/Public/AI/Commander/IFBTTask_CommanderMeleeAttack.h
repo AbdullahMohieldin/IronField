@@ -11,7 +11,7 @@ struct FIFCommanderMeleeTaskMemory
 };
 
 /**
- * Executes the Dusk Commander's 3-hit melee combo via UIFPlayerCombatComponent against CombatTarget.
+ * Executes the Commander's 3-hit melee combo via UIFPlayerCombatComponent against CombatTarget.
  */
 UCLASS()
 class IRONFIELD_API UIFBTTask_CommanderMeleeAttack : public UBTTaskNode

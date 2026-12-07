@@ -9,7 +9,7 @@ class UIFStaminaComponent;
 class UWidgetComponent;
 
 /**
- * AI-controlled Dusk Enemy Commander (Dragonlord Greystone).
+ * AI-controlled Enemy Commander (Dragonlord Greystone).
  * Shares Greystone's 3-hit combo, directional shield block, and LeapSlam via UIFPlayerCombatComponent,
  * uses unified PawnTeamB team collision, participates in friendly unit parting, and follows the symmetric
  * 4s Keep-backed respawn / permadeath rule in AIFGameMode.

@@ -44,7 +44,7 @@ public:
 
 	static bool IsValidCombatTarget(const AActor* SourceActor, const AActor* Target);
 
-	int32 GetOrderGroupIdForSoldier(const AIFUnitCharacter* Soldier) const;
+	int32 GetOrderGroupIdForUnit(const AIFUnitCharacter* Unit) const;
 	void GetOrderGroupMembers(int32 GroupId, TArray<AIFUnitCharacter*>& OutMembers) const;
 	void GetTeamOrderGroupIds(FGenericTeamId TeamId, TArray<int32>& OutGroupIds) const;
 	bool HasOrderGroup(int32 GroupId) const;
@@ -52,15 +52,15 @@ public:
 	EIFFormationOrderType GetGroupOrderType(int32 GroupId) const;
 
 	/**
-	 * Detaches Soldiers from any prior active order groups, creates a temporary FIFOrderGroup
+	 * Detaches Units from any prior active order groups, creates a temporary FIFOrderGroup
 	 * for the new order, and prunes empty groups automatically.
 	 */
 	int32 CreateOrderGroupForSelection(
 		FGenericTeamId TeamId,
-		const TArray<AIFUnitCharacter*>& Soldiers,
+		const TArray<AIFUnitCharacter*>& Units,
 		EIFTacticalFormationType FormationType = EIFTacticalFormationType::Line);
 
-	bool AddSoldierToOrderGroup(int32 GroupId, AIFUnitCharacter* Soldier);
+	bool AddUnitToOrderGroup(int32 GroupId, AIFUnitCharacter* Unit);
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Formation")
 	bool IssueGroupMoveOrder(
@@ -107,7 +107,7 @@ private:
 	FIFOrderGroup* FindGroup(int32 GroupId);
 	const FIFOrderGroup* FindGroup(int32 GroupId) const;
 
-	void ClusterInitialUnassignedSoldiers();
+	void ClusterInitialUnassignedUnits();
 	void PruneDeadMembersAndEmptyGroups();
 	void RebuildLocalSlotsForGroup(FIFOrderGroup& Group, bool bReassignWithHungarian);
 	void PromoteBackRankIntoDeadSlots(FIFOrderGroup& Group);
