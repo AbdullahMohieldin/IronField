@@ -6,6 +6,8 @@
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFGameState.h"
 #include "Core/IFPlayerController.h"
+#include "Economy/IFEconomyConfig.h"
+#include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Stats/IFHealthComponent.h"
@@ -26,6 +28,11 @@ void AIFGameMode::BeginPlay()
 
 	if (UWorld* const World = GetWorld())
 	{
+		if (UIFEconomySubsystem* const EconomySubsystem = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			EconomySubsystem->InitializeConfig(EconomyConfig);
+		}
+
 		World->GetTimerManager().SetTimer(
 			TerritoryHealTimerHandle,
 			this,
@@ -39,6 +46,10 @@ void AIFGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UWorld* const World = GetWorld())
 	{
+		if (UIFEconomySubsystem* const EconomySubsystem = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			EconomySubsystem->StopEconomyCycle();
+		}
 		World->GetTimerManager().ClearTimer(DawnHeroRespawnTimerHandle);
 		World->GetTimerManager().ClearTimer(DawnHeroRespawnCountdownTimerHandle);
 		World->GetTimerManager().ClearTimer(DuskHeroRespawnTimerHandle);
@@ -59,6 +70,10 @@ void AIFGameMode::EndMatch(EIFGameResult Result, EIFMatchEndReason Reason)
 
 	if (UWorld* const World = GetWorld())
 	{
+		if (UIFEconomySubsystem* const EconomySubsystem = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			EconomySubsystem->StopEconomyCycle();
+		}
 		World->GetTimerManager().ClearTimer(DawnHeroRespawnTimerHandle);
 		World->GetTimerManager().ClearTimer(DawnHeroRespawnCountdownTimerHandle);
 		World->GetTimerManager().ClearTimer(DuskHeroRespawnTimerHandle);

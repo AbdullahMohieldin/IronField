@@ -154,6 +154,9 @@ FText UIFBuildCardWidget::GetConciseCardLabel(const UIFStructureDataAsset* Data)
 	case EIFStructureType::CornerWalkway:  return NSLOCTEXT("IronFieldBuild", "CardTurnway", "Turnway");
 	case EIFStructureType::GuardTower:     return NSLOCTEXT("IronFieldBuild", "CardTower", "Tower");
 	case EIFStructureType::Keep:           return NSLOCTEXT("IronFieldBuild", "CardKeep", "Keep");
+	case EIFStructureType::Farm:           return NSLOCTEXT("IronFieldBuild", "CardFarm", "Farm");
+	case EIFStructureType::GoldMine:       return NSLOCTEXT("IronFieldBuild", "CardGoldMine", "Gold Mine");
+	case EIFStructureType::Barracks:       return NSLOCTEXT("IronFieldBuild", "CardBarracks", "Barracks");
 	default:                               return Data->DisplayName;
 	}
 }

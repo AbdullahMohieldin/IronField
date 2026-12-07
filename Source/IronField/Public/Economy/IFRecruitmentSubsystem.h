@@ -1,0 +1,167 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Castle/IFCastleTypes.h"
+#include "Economy/IFEconomyConfig.h"
+#include "Economy/IFEconomyTypes.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "IFRecruitmentSubsystem.generated.h"
+
+class AActor;
+class AIFBaseCharacter;
+class AIFStructure;
+
+USTRUCT(BlueprintType)
+struct IRONFIELD_API FIFRecruitQueueEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
+	FName UnitId = NAME_None;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
+	EIFRecruitUnitType UnitType = EIFRecruitUnitType::Soldier;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
+	TWeakObjectPtr<AIFStructure> ProducerStructure;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
+	FIFResourceBundle PaidCost;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
+	float DurationSeconds = 5.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
+	float ElapsedSeconds = 0.f;
+};
+
+struct FIFProducerQueueState
+{
+	uint8 TeamId = 255;
+	TArray<FIFRecruitQueueEntry> Entries;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnRecruitmentQueueChanged, uint8, TeamId);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
+	FOnRecruitmentProgressUpdated,
+	AIFStructure*,
+	Producer,
+	uint8,
+	TeamId,
+	float,
+	Progress);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
+	FOnUnitRecruited,
+	uint8,
+	TeamId,
+	EIFRecruitUnitType,
+	UnitType,
+	AIFBaseCharacter*,
+	SpawnedUnit);
+
+/**
+ * Shared authoritative recruitment subsystem for both Dawn and Dusk.
+ * Supports independent per-producer queues (Keep for Civilian units, Barracks for Military units),
+ * data-driven unit production definitions extensible to future unit types,
+ * safe NavMesh spawning outside producer footprints, and full refund on destruction or spawn failure.
+ * Zero Actor Tick; runs a single 0.25s timer only while at least one producer queue is active.
+ */
+UCLASS()
+class IRONFIELD_API UIFRecruitmentSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+
+	UPROPERTY(BlueprintAssignable, Category = "IronField|Recruitment|Events")
+	FOnRecruitmentQueueChanged OnRecruitmentQueueChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "IronField|Recruitment|Events")
+	FOnRecruitmentProgressUpdated OnRecruitmentProgressUpdated;
+
+	UPROPERTY(BlueprintAssignable, Category = "IronField|Recruitment|Events")
+	FOnUnitRecruited OnUnitRecruited;
+
+	// Primary data-driven API (supports Worker, Soldier, and any future unit definitions).
+	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
+	bool RequestRecruitById(uint8 TeamId, FName UnitId, AIFStructure* OptionalProducer = nullptr);
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	bool CanRecruitById(uint8 TeamId, FName UnitId, AIFStructure* OptionalProducer = nullptr) const;
+
+	// Convenience overloads for existing Worker/Soldier callers.
+	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
+	bool RequestRecruit(uint8 TeamId, EIFRecruitUnitType UnitType, AIFStructure* OptionalProducer = nullptr);
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	bool CanRecruit(uint8 TeamId, EIFRecruitUnitType UnitType, AIFStructure* OptionalProducer = nullptr) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	bool ResolveUnitDefinition(FName UnitId, FIFUnitProductionDefinition& OutDefinition) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	void GetAvailableDefinitionsForProducer(const AIFStructure* Producer, TArray<FIFUnitProductionDefinition>& OutDefinitions) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	FIFResourceBundle GetRecruitCostById(FName UnitId) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	int32 GetRecruitCostGold(EIFRecruitUnitType UnitType) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	float GetRecruitDurationSeconds() const;
+
+	// Per-producer queue queries (used by UI and AI).
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	int32 GetProducerQueuedCount(const AIFStructure* Producer) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	bool GetProducerActiveProduction(const AIFStructure* Producer, FName& OutUnitId, float& OutProgress) const;
+
+	// Per-team aggregate queue queries (across all producers owned by TeamId).
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	int32 GetQueuedCountById(uint8 TeamId, FName UnitId) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	int32 GetQueuedCount(uint8 TeamId, EIFRecruitUnitType UnitType) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	int32 GetTotalQueuedCount(uint8 TeamId) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	float GetActiveProductionProgress(uint8 TeamId) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	bool HasActiveProduction(uint8 TeamId, EIFRecruitUnitType& OutUnitType, float& OutProgress) const;
+
+	// Producer discovery helpers.
+	void FindValidProducersForTeam(uint8 TeamId, EIFProductionCapability Capability, TArray<AIFStructure*>& OutProducers) const;
+	AIFStructure* FindBestProducerForTeam(uint8 TeamId, EIFProductionCapability Capability) const;
+
+	static constexpr int32 MaxQueueSizePerProducer = 5;
+
+private:
+	UFUNCTION()
+	void HandleProducerDestroyed(AIFStructure* DestroyedStructure, AActor* KillerActor);
+
+	void EnsureProductionTimerRunning();
+	void StopProductionTimer();
+	void TickProduction();
+
+	bool IsValidProducerForCapability(const AIFStructure* Producer, uint8 TeamId, EIFProductionCapability Capability) const;
+	AIFStructure* ResolveProducerForRequest(uint8 TeamId, EIFProductionCapability Capability, AIFStructure* OptionalProducer) const;
+	bool ComputeSafeSpawnTransform(const AIFStructure& Producer, const FIFUnitProductionDefinition& Def, FTransform& OutTransform) const;
+	AIFBaseCharacter* SpawnRecruitedUnit(uint8 TeamId, const FIFUnitProductionDefinition& Def, const AIFStructure& Producer);
+	void RefundBundle(uint8 TeamId, const FIFResourceBundle& Bundle);
+	void CancelAndRefundProducerQueue(AIFStructure* Producer);
+	bool HasAnyQueuedEntries() const;
+
+	TMap<TWeakObjectPtr<AIFStructure>, FIFProducerQueueState> ProducerQueues;
+	TSet<TWeakObjectPtr<AIFStructure>> BoundProducers;
+	FTimerHandle ProductionTimerHandle;
+
+	static constexpr float ProductionTickIntervalSeconds = 0.25f;
+};

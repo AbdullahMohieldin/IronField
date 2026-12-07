@@ -11,6 +11,7 @@
 #include "Components/WidgetComponent.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
+#include "Economy/IFEconomySubsystem.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
@@ -223,7 +224,22 @@ void AIFStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 EIFStructureType AIFStructure::GetStructureType() const
 {
-	return IsValid(StructureData) ? StructureData->StructureType : EIFStructureType::WallSegment;
+	return IsValid(StructureData) ? StructureData->StructureType : GetDefaultStructureType();
+}
+
+EIFProductionCapability AIFStructure::GetProductionCapability() const
+{
+	if (IsValid(StructureData) && StructureData->ProductionCapability != EIFProductionCapability::None)
+	{
+		return StructureData->ProductionCapability;
+	}
+
+	switch (GetStructureType())
+	{
+	case EIFStructureType::Keep:     return EIFProductionCapability::Civilian;
+	case EIFStructureType::Barracks: return EIFProductionCapability::Military;
+	default:                         return EIFProductionCapability::None;
+	}
 }
 
 void AIFStructure::SetOwningTerritory(AIFTerritory* InTerritory)
@@ -482,6 +498,7 @@ void AIFStructure::RelocateStructure(const FVector& NewLocation, float NewYaw, A
 
 	RebuildWorldBoundsCache();
 	SetBoxesNavEnabled(FootprintCollisionBoxes, BoundsCollision, ShouldBlockNavigation());
+	OnStructureRelocated();
 }
 
 void AIFStructure::DemolishStructure()
@@ -489,6 +506,18 @@ void AIFStructure::DemolishStructure()
 	if (!IsStructureAlive() || IsKeep())
 	{
 		return;
+	}
+
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFEconomySubsystem* const EconomySubsystem = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			const FIFResourceBundle Refund = EconomySubsystem->ComputeDemolishRefund(GetStructureType(), StructureData);
+			if (!Refund.IsZero())
+			{
+				EconomySubsystem->AddBundle(TeamID.GetId(), Refund);
+			}
+		}
 	}
 
 	HandleStructureDestroyedInternal(nullptr);

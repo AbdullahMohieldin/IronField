@@ -47,6 +47,12 @@ public:
 	UFUNCTION(Exec)
 	void DebugTogglePause();
 
+	UFUNCTION(Exec, BlueprintCallable, Category = "IronField|Recruitment")
+	bool RecruitSoldier();
+
+	UFUNCTION(Exec, BlueprintCallable, Category = "IronField|Recruitment")
+	bool RecruitWorker();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;

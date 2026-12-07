@@ -18,7 +18,18 @@ enum class EIFStructureType : uint8
 	GateDoor,
 	WoodWalkway,
 	CornerWalkway,
-	WallStairs
+	WallStairs,
+	Farm,
+	GoldMine,
+	Barracks
+};
+
+UENUM(BlueprintType)
+enum class EIFProductionCapability : uint8
+{
+	None,
+	Civilian,
+	Military
 };
 
 UENUM(BlueprintType)

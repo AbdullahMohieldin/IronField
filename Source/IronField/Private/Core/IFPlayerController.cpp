@@ -1,5 +1,8 @@
 #include "Core/IFPlayerController.h"
 
+#include "Combat/IFTeamTypes.h"
+#include "Economy/IFRecruitmentSubsystem.h"
+
 #include "Blueprint/UserWidget.h"
 #include "Castle/IFBuildingComponent.h"
 #include "Character/IFPlayerCharacter.h"
@@ -379,4 +382,30 @@ void AIFPlayerController::SetInteractionPromptText(const FText& PromptText)
 	{
 		PlayerHUDWidget->SetInteractionPrompt(PromptText);
 	}
+}
+
+bool AIFPlayerController::RecruitSoldier()
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
+		{
+			AIFStructure* const SelectedStructure = IsValid(BuildingSystem) ? BuildingSystem->GetSelectedStructure() : nullptr;
+			return Recruit->RequestRecruit(IFTeamIds::Dawn, EIFRecruitUnitType::Soldier, SelectedStructure);
+		}
+	}
+	return false;
+}
+
+bool AIFPlayerController::RecruitWorker()
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
+		{
+			AIFStructure* const SelectedStructure = IsValid(BuildingSystem) ? BuildingSystem->GetSelectedStructure() : nullptr;
+			return Recruit->RequestRecruit(IFTeamIds::Dawn, EIFRecruitUnitType::Worker, SelectedStructure);
+		}
+	}
+	return false;
 }

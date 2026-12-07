@@ -4,6 +4,7 @@
 #include "Templates/Function.h"
 
 class AActor;
+class AIFResourceNode;
 class AIFStructure;
 class APawn;
 class UWorld;
@@ -32,6 +33,13 @@ struct IRONFIELD_API FIFTacticalCursorQuery
 		const APawn* PlayerPawn,
 		const AActor* IgnoredActor,
 		bool bHostileOnly);
+
+	static AIFResourceNode* FindBestResourceNodeUnderCursor(
+		const UWorld* World,
+		const FVector& RayOrigin,
+		const FVector& RayDir,
+		float MaxDistance,
+		const AActor* IgnoredActor);
 
 	static bool TraceGroundUnderCursor(
 		const UWorld* World,

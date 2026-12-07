@@ -21,7 +21,8 @@ public class IronField : ModuleRules
 			"Slate",
 			"SlateCore",
 			"NavigationSystem",
-			"Niagara"
+			"Niagara",
+			"GeometryCollectionEngine"
 		});
 	}
 }

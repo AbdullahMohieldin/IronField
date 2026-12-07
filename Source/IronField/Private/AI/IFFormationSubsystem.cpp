@@ -593,6 +593,24 @@ void UIFFormationSubsystem::GetTeamOrderGroupIds(FGenericTeamId TeamId, TArray<i
 	}
 }
 
+bool UIFFormationSubsystem::HasOrderGroup(int32 GroupId) const
+{
+	const FIFOrderGroup* const Group = FindGroup(GroupId);
+	return Group != nullptr && Group->CountAliveMembers() > 0;
+}
+
+EIFFormationMarchState UIFFormationSubsystem::GetGroupMarchState(int32 GroupId) const
+{
+	const FIFOrderGroup* const Group = FindGroup(GroupId);
+	return Group ? Group->MarchState : EIFFormationMarchState::IdleHolding;
+}
+
+EIFFormationOrderType UIFFormationSubsystem::GetGroupOrderType(int32 GroupId) const
+{
+	const FIFOrderGroup* const Group = FindGroup(GroupId);
+	return Group ? Group->OrderType : EIFFormationOrderType::Hold;
+}
+
 void UIFFormationSubsystem::ClusterInitialUnassignedSoldiers()
 {
 	bPendingInitialCluster = false;
@@ -742,6 +760,66 @@ int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 
 	RebuildLocalSlotsForGroup(NewGroup, true);
 	return NewGroup.GroupId;
+}
+
+bool UIFFormationSubsystem::AddSoldierToOrderGroup(int32 GroupId, AIFSoldierCharacter* Soldier)
+{
+	FIFOrderGroup* const Group = FindGroup(GroupId);
+	if (!Group || !IsValid(Soldier) || Soldier->IsDead() || Soldier->GetGenericTeamId() != Group->TeamId)
+	{
+		return false;
+	}
+
+	if (Soldier->GetOrderGroupId() == GroupId)
+	{
+		return true;
+	}
+
+	// Detach from any previous group without recreating or resetting the target group.
+	const int32 OldGroupId = Soldier->GetOrderGroupId();
+	if (OldGroupId != INDEX_NONE)
+	{
+		if (FIFOrderGroup* const OldGroup = FindGroup(OldGroupId))
+		{
+			OldGroup->Members.RemoveAll([Soldier](const FIFOrderGroupMember& Member)
+			{
+				return !Member.Soldier.IsValid() || Member.Soldier.Get() == Soldier;
+			});
+			if (!OldGroup->Members.IsEmpty())
+			{
+				RebuildLocalSlotsForGroup(*OldGroup, true);
+			}
+		}
+	}
+
+	Soldier->SetOrderGroupId(GroupId);
+	const int32 NewSlotIndex = Group->Members.Num();
+
+	FIFOrderGroupMember& NewMember = Group->Members.Emplace_GetRef();
+	NewMember.Soldier = Soldier;
+	NewMember.SlotIndex = NewSlotIndex;
+	NewMember.UnitState = EIFSoldierUnitState::MovingToSlot;
+	NewMember.StrideSpeedScale = ComputeDeterministicStrideScale(Soldier);
+	NewMember.LastProgressLocation = Soldier->GetActorLocation();
+
+	GenerateLocalSlots(
+		Group->FormationType,
+		Group->Members.Num(),
+		Group->bUseCustomDragWidth,
+		Group->CustomDragWidth,
+		Group->CustomShapeRadius,
+		Group->LocalSlots);
+
+	if (Group->bUseResolvedWorldSlots)
+	{
+		FIFFormationSlot ExtraSlot;
+		ExtraSlot.Location = ComputeSlotWorldPosition(*Group, NewSlotIndex);
+		ExtraSlot.FacingYaw = Group->AnchorFacingYaw;
+		Group->ResolvedWorldSlots.Add(ExtraSlot);
+	}
+
+	PruneDeadMembersAndEmptyGroups();
+	return true;
 }
 
 void UIFFormationSubsystem::PruneDeadMembersAndEmptyGroups()

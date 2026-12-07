@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Castle/IFBuildingTypes.h"
 #include "Castle/IFCastleTypes.h"
+#include "Economy/IFEconomyTypes.h"
 #include "Tactical/IFTacticalTypes.h"
 #include "IFTacticalHUDWidget.generated.h"
 
@@ -140,6 +141,17 @@ private:
 	void HandleMoveStructureRequested();
 	void HandleDemolishStructureRequested();
 	void HandleToggleGateRequested();
+	void HandleRecruitWorkerRequested();
+	void HandleRecruitSoldierRequested();
+
+	UFUNCTION()
+	void HandleRecruitmentQueueChanged(uint8 TeamId);
+
+	UFUNCTION()
+	void HandleRecruitmentProgressUpdated(AIFStructure* Producer, uint8 TeamId, float Progress);
+
+	UFUNCTION()
+	void HandleResourceBalanceChanged(uint8 TeamId, EIFResourceType ResourceType, int32 NewBalance, int32 Delta);
 
 	void RefreshActiveDockTab();
 	void UpdateControlsHintText();

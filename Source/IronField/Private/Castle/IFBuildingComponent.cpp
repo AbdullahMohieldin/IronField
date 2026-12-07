@@ -5,11 +5,13 @@
 #include "Castle/IFPlacementGhost.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureDataAsset.h"
+#include "Castle/IFStructurePlacementService.h"
 #include "Castle/IFTerritory.h"
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
 #include "Core/IFPlayerController.h"
+#include "Economy/IFEconomySubsystem.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
@@ -752,12 +754,25 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 
 	AIFTerritory* ValidTerritory = nullptr;
 	EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
-	const bool bIsValidPlacement = FIFBuildingSnapSolver::ValidatePlacement(
+	bool bIsValidPlacement = FIFBuildingSnapSolver::ValidatePlacement(
 		ValidationCtx,
 		SolverScratch.AllAliveStructures,
 		SolverScratch,
 		ValidTerritory,
 		InvalidReason);
+
+	if (bIsValidPlacement && !bIsRelocatingMode)
+	{
+		if (const UIFEconomySubsystem* const EconomySubsystem = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			const FIFResourceBundle Cost = EconomySubsystem->ResolveStructureCost(Data->StructureType, Data);
+			if (!EconomySubsystem->CanAffordBundle(BuilderTeamId.GetId(), Cost))
+			{
+				bIsValidPlacement = false;
+				InvalidReason = EIFPlacementInvalidReason::InsufficientResources;
+			}
+		}
+	}
 
 	bIsCurrentPlacementValid = bIsValidPlacement;
 	LastSnapHostStructure = const_cast<AIFStructure*>(CachedSnapResult.HostStructure.Get());
@@ -829,35 +844,30 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 		return true;
 	}
 
-	UClass* StructureClass = Data->StructureClass.Get();
-	if (!IsValid(StructureClass) && !Data->StructureClass.IsNull())
-	{
-		StructureClass = Data->StructureClass.LoadSynchronous();
-	}
-	if (!IsValid(StructureClass))
-	{
-		StructureClass = AIFStructure::StaticClass();
-	}
-
-	const FTransform SpawnTransform(FRotator(0.f, CurrentPreviewYaw, 0.f), CurrentPreviewLocation);
-	AIFStructure* const NewStructure = World->SpawnActorDeferred<AIFStructure>(
-		StructureClass,
-		SpawnTransform,
-		Territory,
-		nullptr,
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	EIFPlacementInvalidReason PlaceInvalidReason = EIFPlacementInvalidReason::None;
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	AIFStructure* const HostToBind = bIsMountedSnap ? LastSnapHostStructure.Get() : nullptr;
+	AIFStructure* const NewStructure = FIFStructurePlacementService::TryPlaceStructureForTeam(
+		World,
+		ResolveBuilderTeamId(),
+		Data,
+		CurrentPreviewLocation,
+		CurrentPreviewYaw,
+		PlaceInvalidReason,
+		HostToBind,
+		&CachedSnapResult,
+		LastGroundActor.Get(),
+		LastGroundNormal,
+		PlacementGhost,
+		IsValid(PC) ? PC->GetPawn() : nullptr,
+		bRequireHeroInTerritory,
+		MaxPlacementSlopeDegrees);
 	if (!IsValid(NewStructure))
 	{
+		LastInvalidReason = PlaceInvalidReason;
+		OnBuildPlacementRejected.Broadcast(PlaceInvalidReason);
 		return false;
 	}
-
-	// InitializeStructure and SetHostStructure must run before FinishSpawning because AIFStructure::BeginPlay reads data, team, and territory.
-	NewStructure->InitializeStructure(Data, ResolveBuilderTeamId(), Territory, true);
-	if (bIsMountedSnap)
-	{
-		NewStructure->SetHostStructure(LastSnapHostStructure.Get());
-	}
-	NewStructure->FinishSpawning(SpawnTransform);
 
 	OnStructureActionCompleted.Broadcast(EIFTacticalOrderType::BuildStructure, CurrentPreviewLocation);
 

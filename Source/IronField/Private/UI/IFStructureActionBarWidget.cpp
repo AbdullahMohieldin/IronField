@@ -7,6 +7,8 @@
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Economy/IFRecruitmentSubsystem.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Stats/IFHealthComponent.h"
 #include "UI/IFUIStyleDataAsset.h"
@@ -29,6 +31,8 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	InitBtn(MoveStructureButton);
 	InitBtn(DemolishStructureButton);
 	InitBtn(ToggleGateButton);
+	InitBtn(RecruitWorkerButton);
+	InitBtn(RecruitSoldierButton);
 
 	if (IsValid(MoveStructureButton))
 	{
@@ -41,6 +45,14 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	if (IsValid(ToggleGateButton))
 	{
 		ToggleGateButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleToggleGateClicked);
+	}
+	if (IsValid(RecruitWorkerButton))
+	{
+		RecruitWorkerButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitWorkerClicked);
+	}
+	if (IsValid(RecruitSoldierButton))
+	{
+		RecruitSoldierButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSoldierClicked);
 	}
 }
 
@@ -59,6 +71,14 @@ void UIFStructureActionBarWidget::NativeDestruct()
 	{
 		ToggleGateButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleToggleGateClicked);
 	}
+	if (IsValid(RecruitWorkerButton))
+	{
+		RecruitWorkerButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitWorkerClicked);
+	}
+	if (IsValid(RecruitSoldierButton))
+	{
+		RecruitSoldierButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSoldierClicked);
+	}
 	Super::NativeDestruct();
 }
 
@@ -76,6 +96,8 @@ void UIFStructureActionBarWidget::BindToStructure(AIFStructure* Structure, AIFGa
 		ClearStructure();
 		return;
 	}
+
+	BoundStructure = Structure;
 
 	const UIFStructureDataAsset* const Data = Structure->GetStructureData();
 	if (IsValid(StructureNameText))
@@ -125,14 +147,128 @@ void UIFStructureActionBarWidget::BindToStructure(AIFStructure* Structure, AIFGa
 			ToggleGateButton->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
+
+	RefreshRecruitmentStatus();
 }
 
 void UIFStructureActionBarWidget::ClearStructure()
 {
 	UnbindHealth();
+	BoundStructure.Reset();
 	if (IsValid(ToggleGateButton))
 	{
 		ToggleGateButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (IsValid(RecruitWorkerButton))
+	{
+		RecruitWorkerButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (IsValid(RecruitSoldierButton))
+	{
+		RecruitSoldierButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (IsValid(RecruitQueueText))
+	{
+		RecruitQueueText->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (IsValid(RecruitProgressBar))
+	{
+		RecruitProgressBar->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
+{
+	AIFStructure* const Structure = BoundStructure.Get();
+	const bool bAliveStructure = IsValid(Structure) && Structure->IsStructureAlive();
+	const EIFProductionCapability Capability = bAliveStructure ? Structure->GetProductionCapability() : EIFProductionCapability::None;
+
+	const bool bShowWorkerRecruit = bAliveStructure && Capability == EIFProductionCapability::Civilian;
+	const bool bShowSoldierRecruit = bAliveStructure && Capability == EIFProductionCapability::Military;
+	const bool bShowAnyRecruit = bShowWorkerRecruit || bShowSoldierRecruit;
+
+	if (IsValid(RecruitWorkerButton))
+	{
+		RecruitWorkerButton->SetVisibility(bShowWorkerRecruit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	if (IsValid(RecruitSoldierButton))
+	{
+		RecruitSoldierButton->SetVisibility(bShowSoldierRecruit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	if (IsValid(RecruitQueueText))
+	{
+		RecruitQueueText->SetVisibility(bShowAnyRecruit ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (IsValid(RecruitProgressBar) && !bShowAnyRecruit)
+	{
+		RecruitProgressBar->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (!bShowAnyRecruit)
+	{
+		return;
+	}
+
+	const UWorld* const World = GetWorld();
+	const UIFRecruitmentSubsystem* const Recruit = IsValid(World) ? World->GetSubsystem<UIFRecruitmentSubsystem>() : nullptr;
+	if (!IsValid(Recruit))
+	{
+		return;
+	}
+
+	const uint8 TeamId = Structure->GetGenericTeamId().GetId();
+	if (bShowWorkerRecruit)
+	{
+		if (IsValid(RecruitWorkerButton))
+		{
+			RecruitWorkerButton->SetIsEnabled(Recruit->CanRecruit(TeamId, EIFRecruitUnitType::Worker, Structure));
+		}
+		if (IsValid(RecruitWorkerLabel))
+		{
+			const int32 CostGold = Recruit->GetRecruitCostGold(EIFRecruitUnitType::Worker);
+			RecruitWorkerLabel->SetText(FText::FromString(FString::Printf(TEXT("WORKER (%dG)"), CostGold)));
+		}
+	}
+
+	if (bShowSoldierRecruit)
+	{
+		if (IsValid(RecruitSoldierButton))
+		{
+			RecruitSoldierButton->SetIsEnabled(Recruit->CanRecruit(TeamId, EIFRecruitUnitType::Soldier, Structure));
+		}
+		if (IsValid(RecruitSoldierLabel))
+		{
+			const int32 CostGold = Recruit->GetRecruitCostGold(EIFRecruitUnitType::Soldier);
+			RecruitSoldierLabel->SetText(FText::FromString(FString::Printf(TEXT("SOLDIER (%dG)"), CostGold)));
+		}
+	}
+
+	const int32 ProducerQueued = Recruit->GetProducerQueuedCount(Structure);
+	FName ActiveUnitId = NAME_None;
+	float ActiveProgress = 0.f;
+	const bool bProducing = Recruit->GetProducerActiveProduction(Structure, ActiveUnitId, ActiveProgress);
+
+	if (IsValid(RecruitProgressBar))
+	{
+		RecruitProgressBar->SetVisibility(bProducing ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		RecruitProgressBar->SetPercent(ActiveProgress);
+	}
+
+	if (IsValid(RecruitQueueText))
+	{
+		if (bProducing)
+		{
+			const int32 Pct = FMath::RoundToInt(ActiveProgress * 100.f);
+			RecruitQueueText->SetText(FText::FromString(FString::Printf(
+				TEXT("%s %d%% (Q:%d)"),
+				*ActiveUnitId.ToString(),
+				Pct,
+				ProducerQueued)));
+		}
+		else
+		{
+			RecruitQueueText->SetText(FText::GetEmpty());
+		}
 	}
 }
 
@@ -196,6 +332,18 @@ void UIFStructureActionBarWidget::HandleDemolishClicked()
 void UIFStructureActionBarWidget::HandleToggleGateClicked()
 {
 	OnToggleGateRequested.ExecuteIfBound();
+	ReturnFocusToViewport();
+}
+
+void UIFStructureActionBarWidget::HandleRecruitWorkerClicked()
+{
+	OnRecruitWorkerRequested.ExecuteIfBound();
+	ReturnFocusToViewport();
+}
+
+void UIFStructureActionBarWidget::HandleRecruitSoldierClicked()
+{
+	OnRecruitSoldierRequested.ExecuteIfBound();
 	ReturnFocusToViewport();
 }
 

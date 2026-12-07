@@ -5,6 +5,7 @@
 #include "Combat/IFTeamTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Core/IFGameTypes.h"
+#include "Economy/IFResourceNode.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 
@@ -167,6 +168,63 @@ AIFStructure* FIFTacticalCursorQuery::FindBestStructureUnderCursor(
 		QueryParams))
 	{
 		return PickBestMatch(SweepHits);
+	}
+
+	return nullptr;
+}
+
+AIFResourceNode* FIFTacticalCursorQuery::FindBestResourceNodeUnderCursor(
+	const UWorld* World,
+	const FVector& RayOrigin,
+	const FVector& RayDir,
+	float MaxDistance,
+	const AActor* IgnoredActor)
+{
+	if (!IsValid(World))
+	{
+		return nullptr;
+	}
+
+	FCollisionObjectQueryParams NodeObjectParams;
+	NodeObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	NodeObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFTacticalResourceNodeTrace), false);
+	if (IsValid(IgnoredActor))
+	{
+		QueryParams.AddIgnoredActor(IgnoredActor);
+	}
+
+	const FVector TraceEnd = RayOrigin + RayDir * MaxDistance;
+	TArray<FHitResult> DirectHits;
+	if (World->LineTraceMultiByObjectType(DirectHits, RayOrigin, TraceEnd, NodeObjectParams, QueryParams))
+	{
+		for (const FHitResult& Hit : DirectHits)
+		{
+			if (AIFResourceNode* const Node = Cast<AIFResourceNode>(Hit.GetActor()); IsValid(Node))
+			{
+				return Node;
+			}
+		}
+	}
+
+	TArray<FHitResult> SweepHits;
+	if (World->SweepMultiByObjectType(
+		SweepHits,
+		RayOrigin,
+		TraceEnd,
+		FQuat::Identity,
+		NodeObjectParams,
+		FCollisionShape::MakeSphere(45.f),
+		QueryParams))
+	{
+		for (const FHitResult& Hit : SweepHits)
+		{
+			if (AIFResourceNode* const Node = Cast<AIFResourceNode>(Hit.GetActor()); IsValid(Node))
+			{
+				return Node;
+			}
+		}
 	}
 
 	return nullptr;

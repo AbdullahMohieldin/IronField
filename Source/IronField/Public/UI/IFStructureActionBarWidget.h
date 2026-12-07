@@ -34,6 +34,10 @@ public:
 	FOnIFStructureActionSimple OnMoveRequested;
 	FOnIFStructureActionSimple OnDemolishRequested;
 	FOnIFStructureActionSimple OnToggleGateRequested;
+	FOnIFStructureActionSimple OnRecruitWorkerRequested;
+	FOnIFStructureActionSimple OnRecruitSoldierRequested;
+
+	void RefreshRecruitmentStatus();
 
 protected:
 	virtual void NativeConstruct() override;
@@ -63,6 +67,24 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> ToggleGateLabel;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RecruitWorkerButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitWorkerLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RecruitSoldierButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitSoldierLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitQueueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UProgressBar> RecruitProgressBar;
+
 private:
 	UFUNCTION()
 	void HandleMoveClicked();
@@ -74,6 +96,12 @@ private:
 	void HandleToggleGateClicked();
 
 	UFUNCTION()
+	void HandleRecruitWorkerClicked();
+
+	UFUNCTION()
+	void HandleRecruitSoldierClicked();
+
+	UFUNCTION()
 	void HandleStructureHealthChanged(float Percent);
 
 	void UnbindHealth();
@@ -81,5 +109,6 @@ private:
 	void ReturnFocusToViewport() const;
 
 	TWeakObjectPtr<const UIFUIStyleDataAsset> CachedStyle;
+	TWeakObjectPtr<AIFStructure> BoundStructure;
 	TWeakObjectPtr<UIFHealthComponent> BoundHealthComponent;
 };

@@ -47,6 +47,9 @@ public:
 	int32 GetOrderGroupIdForSoldier(const AIFSoldierCharacter* Soldier) const;
 	void GetOrderGroupMembers(int32 GroupId, TArray<AIFSoldierCharacter*>& OutMembers) const;
 	void GetTeamOrderGroupIds(FGenericTeamId TeamId, TArray<int32>& OutGroupIds) const;
+	bool HasOrderGroup(int32 GroupId) const;
+	EIFFormationMarchState GetGroupMarchState(int32 GroupId) const;
+	EIFFormationOrderType GetGroupOrderType(int32 GroupId) const;
 
 	/**
 	 * Detaches Soldiers from any prior active order groups, creates a temporary FIFOrderGroup
@@ -56,6 +59,8 @@ public:
 		FGenericTeamId TeamId,
 		const TArray<AIFSoldierCharacter*>& Soldiers,
 		EIFTacticalFormationType FormationType = EIFTacticalFormationType::Line);
+
+	bool AddSoldierToOrderGroup(int32 GroupId, AIFSoldierCharacter* Soldier);
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Formation")
 	bool IssueGroupMoveOrder(

@@ -24,7 +24,7 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	PrimaryActorTick.bCanEverTick = false;
 
 	HealthComponent = CreateDefaultSubobject<UIFHealthComponent>(TEXT("Health"));
-	CombatComponent = CreateDefaultSubobject<UIFCombatComponent>(CombatComponentName);
+	CombatComponent = CreateOptionalDefaultSubobject<UIFCombatComponent>(CombatComponentName);
 
 	if (UCapsuleComponent* const Capsule = GetCapsuleComponent())
 	{

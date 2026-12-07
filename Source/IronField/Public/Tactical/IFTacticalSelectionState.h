@@ -5,6 +5,7 @@
 
 class AIFSoldierCharacter;
 class AIFStructure;
+class AIFWorker;
 class APawn;
 class APlayerController;
 class UWorld;
@@ -78,6 +79,44 @@ struct IRONFIELD_API FIFTacticalSelectionState
 	bool UpdateMarqueeDrag(const FVector2D& ScreenPos, float DragThresholdPixels);
 	void CancelMarquee();
 
+	// Worker selection (kept cleanly separate from SelectedSoldiers so selection, rings, and orders never collide).
+	bool ClearWorkerSelection(TFunctionRef<void(AIFWorker*)> UnbindDeath);
+
+	void ReplaceWorkerSelection(
+		const TArray<AIFWorker*>& NewWorkers,
+		bool bShowRingsNow,
+		TFunctionRef<void(AIFWorker*)> BindDeath,
+		TFunctionRef<void(AIFWorker*)> UnbindDeath);
+
+	bool AddWorkersToSelection(
+		const TArray<AIFWorker*>& WorkersToAdd,
+		bool bShowRingsNow,
+		TFunctionRef<void(AIFWorker*)> BindDeath);
+
+	bool ToggleWorkerInSelection(
+		AIFWorker* Worker,
+		bool bShowRingsNow,
+		TFunctionRef<void(AIFWorker*)> BindDeath,
+		TFunctionRef<void(AIFWorker*)> UnbindDeath);
+
+	bool HandleSelectedWorkerDied(
+		AIFWorker* DeadWorker,
+		TFunctionRef<void(AIFWorker*)> UnbindDeath);
+
+	bool PruneInvalidWorkers(TFunctionRef<void(AIFWorker*)> UnbindDeath);
+	void SetSelectedWorkerRingsVisible(bool bVisible);
+	int32 GetSelectedWorkerCount() const;
+	bool HasSelectedWorkers() const { return !SelectedWorkers.IsEmpty(); }
+	void GatherAliveSelectedWorkers(TArray<AIFWorker*>& OutWorkers) const;
+
+	static void GatherWorkersInMarqueeBox(
+		UWorld* World,
+		const APlayerController* PC,
+		const APawn* PlayerPawn,
+		const FVector2D& StartPos,
+		const FVector2D& EndPos,
+		TArray<AIFWorker*>& OutWorkers);
+
 	bool IsSelectPressed() const { return bIsSelectPressed; }
 	bool IsMarqueeDragging() const { return bIsMarqueeDragging; }
 	const FVector2D& GetMarqueeStartScreenPos() const { return MarqueeStartScreenPos; }
@@ -85,6 +124,7 @@ struct IRONFIELD_API FIFTacticalSelectionState
 
 private:
 	TArray<TWeakObjectPtr<AIFSoldierCharacter>> SelectedSoldiers;
+	TArray<TWeakObjectPtr<AIFWorker>> SelectedWorkers;
 	TWeakObjectPtr<AIFSoldierCharacter> HighlightedHostileTarget;
 	TWeakObjectPtr<AIFStructure> HighlightedHostileStructure;
 

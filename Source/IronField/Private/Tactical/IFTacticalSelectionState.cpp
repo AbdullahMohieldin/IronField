@@ -4,6 +4,7 @@
 #include "Castle/IFStructure.h"
 #include "Character/IFSoldierCharacter.h"
 #include "Combat/IFTeamTypes.h"
+#include "Economy/IFWorker.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -350,4 +351,231 @@ void FIFTacticalSelectionState::CancelMarquee()
 	bIsMarqueeDragging = false;
 	MarqueeStartScreenPos = FVector2D::ZeroVector;
 	MarqueeCurrentScreenPos = FVector2D::ZeroVector;
+}
+
+bool FIFTacticalSelectionState::ClearWorkerSelection(TFunctionRef<void(AIFWorker*)> UnbindDeath)
+{
+	const bool bHadSelection = !SelectedWorkers.IsEmpty();
+
+	for (const TWeakObjectPtr<AIFWorker>& WorkerPtr : SelectedWorkers)
+	{
+		if (AIFWorker* const Worker = WorkerPtr.Get())
+		{
+			UnbindDeath(Worker);
+			Worker->SetTacticalSelected(false, false);
+		}
+	}
+
+	SelectedWorkers.Reset();
+	return bHadSelection;
+}
+
+void FIFTacticalSelectionState::ReplaceWorkerSelection(
+	const TArray<AIFWorker*>& NewWorkers,
+	bool bShowRingsNow,
+	TFunctionRef<void(AIFWorker*)> BindDeath,
+	TFunctionRef<void(AIFWorker*)> UnbindDeath)
+{
+	for (const TWeakObjectPtr<AIFWorker>& WorkerPtr : SelectedWorkers)
+	{
+		if (AIFWorker* const Worker = WorkerPtr.Get())
+		{
+			if (!NewWorkers.Contains(Worker))
+			{
+				UnbindDeath(Worker);
+				Worker->SetTacticalSelected(false, false);
+			}
+		}
+	}
+
+	SelectedWorkers.Reset();
+	for (AIFWorker* const Worker : NewWorkers)
+	{
+		if (IsValid(Worker) && Worker->IsAlive())
+		{
+			const bool bAlreadyAdded = SelectedWorkers.ContainsByPredicate(
+				[Worker](const TWeakObjectPtr<AIFWorker>& Ptr) { return Ptr.Get() == Worker; });
+			if (!bAlreadyAdded)
+			{
+				SelectedWorkers.Add(Worker);
+			}
+			BindDeath(Worker);
+			Worker->SetTacticalSelected(true, bShowRingsNow);
+		}
+	}
+}
+
+bool FIFTacticalSelectionState::AddWorkersToSelection(
+	const TArray<AIFWorker*>& WorkersToAdd,
+	bool bShowRingsNow,
+	TFunctionRef<void(AIFWorker*)> BindDeath)
+{
+	bool bChanged = false;
+	for (AIFWorker* const Worker : WorkersToAdd)
+	{
+		if (!IsValid(Worker) || !Worker->IsAlive())
+		{
+			continue;
+		}
+
+		const bool bAlreadySelected = SelectedWorkers.ContainsByPredicate(
+			[Worker](const TWeakObjectPtr<AIFWorker>& Ptr) { return Ptr.Get() == Worker; });
+		if (!bAlreadySelected)
+		{
+			SelectedWorkers.Add(Worker);
+			BindDeath(Worker);
+			Worker->SetTacticalSelected(true, bShowRingsNow);
+			bChanged = true;
+		}
+	}
+	return bChanged;
+}
+
+bool FIFTacticalSelectionState::ToggleWorkerInSelection(
+	AIFWorker* Worker,
+	bool bShowRingsNow,
+	TFunctionRef<void(AIFWorker*)> BindDeath,
+	TFunctionRef<void(AIFWorker*)> UnbindDeath)
+{
+	if (!IsValid(Worker) || !Worker->IsAlive())
+	{
+		return false;
+	}
+
+	const int32 ExistingIndex = SelectedWorkers.IndexOfByPredicate(
+		[Worker](const TWeakObjectPtr<AIFWorker>& Ptr) { return Ptr.Get() == Worker; });
+	if (ExistingIndex != INDEX_NONE)
+	{
+		UnbindDeath(Worker);
+		Worker->SetTacticalSelected(false, false);
+		SelectedWorkers.RemoveAt(ExistingIndex);
+	}
+	else
+	{
+		SelectedWorkers.Add(Worker);
+		BindDeath(Worker);
+		Worker->SetTacticalSelected(true, bShowRingsNow);
+	}
+
+	return true;
+}
+
+bool FIFTacticalSelectionState::HandleSelectedWorkerDied(
+	AIFWorker* DeadWorker,
+	TFunctionRef<void(AIFWorker*)> UnbindDeath)
+{
+	if (!IsValid(DeadWorker))
+	{
+		return false;
+	}
+
+	UnbindDeath(DeadWorker);
+	DeadWorker->SetTacticalSelected(false, false);
+
+	const int32 Removed = SelectedWorkers.RemoveAll(
+		[DeadWorker](const TWeakObjectPtr<AIFWorker>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == DeadWorker;
+		});
+
+	return Removed > 0;
+}
+
+bool FIFTacticalSelectionState::PruneInvalidWorkers(TFunctionRef<void(AIFWorker*)> UnbindDeath)
+{
+	const int32 PrevCount = SelectedWorkers.Num();
+	SelectedWorkers.RemoveAll(
+		[&UnbindDeath](const TWeakObjectPtr<AIFWorker>& Ptr)
+		{
+			AIFWorker* const Worker = Ptr.Get();
+			if (!IsValid(Worker) || !Worker->IsAlive())
+			{
+				if (IsValid(Worker))
+				{
+					UnbindDeath(Worker);
+					Worker->SetTacticalSelected(false, false);
+				}
+				return true;
+			}
+			return false;
+		});
+
+	return SelectedWorkers.Num() != PrevCount;
+}
+
+void FIFTacticalSelectionState::SetSelectedWorkerRingsVisible(bool bVisible)
+{
+	for (const TWeakObjectPtr<AIFWorker>& WorkerPtr : SelectedWorkers)
+	{
+		if (AIFWorker* const Worker = WorkerPtr.Get())
+		{
+			Worker->SetSelectionRingDisplayVisible(bVisible);
+		}
+	}
+}
+
+int32 FIFTacticalSelectionState::GetSelectedWorkerCount() const
+{
+	int32 Count = 0;
+	for (const TWeakObjectPtr<AIFWorker>& WorkerPtr : SelectedWorkers)
+	{
+		if (const AIFWorker* const Worker = WorkerPtr.Get(); IsValid(Worker) && Worker->IsAlive())
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+void FIFTacticalSelectionState::GatherAliveSelectedWorkers(TArray<AIFWorker*>& OutWorkers) const
+{
+	OutWorkers.Reset();
+	for (const TWeakObjectPtr<AIFWorker>& WorkerPtr : SelectedWorkers)
+	{
+		if (AIFWorker* const Worker = WorkerPtr.Get(); IsValid(Worker) && Worker->IsAlive())
+		{
+			OutWorkers.Add(Worker);
+		}
+	}
+}
+
+void FIFTacticalSelectionState::GatherWorkersInMarqueeBox(
+	UWorld* World,
+	const APlayerController* PC,
+	const APawn* PlayerPawn,
+	const FVector2D& StartPos,
+	const FVector2D& EndPos,
+	TArray<AIFWorker*>& OutWorkers)
+{
+	OutWorkers.Reset();
+	if (!IsValid(World) || !IsValid(PC) || !IsValid(PlayerPawn))
+	{
+		return;
+	}
+
+	const FVector2D BoxMin(FMath::Min(StartPos.X, EndPos.X), FMath::Min(StartPos.Y, EndPos.Y));
+	const FVector2D BoxMax(FMath::Max(StartPos.X, EndPos.X), FMath::Max(StartPos.Y, EndPos.Y));
+	const FBox2D SelectionBox(BoxMin, BoxMax);
+
+	for (TActorIterator<AIFWorker> It(World); It; ++It)
+	{
+		AIFWorker* const Worker = *It;
+		if (!IsValid(Worker) || !Worker->IsAlive() || !IFTeamUtils::AreFriendly(PlayerPawn, Worker))
+		{
+			continue;
+		}
+
+		FVector2D CenterScreen = FVector2D::ZeroVector;
+		FVector2D BaseScreen = FVector2D::ZeroVector;
+		const bool bCenterInside = PC->ProjectWorldLocationToScreen(Worker->GetActorLocation(), CenterScreen, true)
+			&& SelectionBox.IsInside(CenterScreen);
+		const bool bBaseInside = !bCenterInside
+			&& PC->ProjectWorldLocationToScreen(Worker->GetActorLocation() - FVector(0.f, 0.f, 50.f), BaseScreen, true)
+			&& SelectionBox.IsInside(BaseScreen);
+
+		if (bCenterInside || bBaseInside)
+		{
+			OutWorkers.Add(Worker);
+		}
+	}
 }

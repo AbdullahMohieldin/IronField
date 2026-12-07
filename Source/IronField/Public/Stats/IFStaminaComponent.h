@@ -30,6 +30,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "IronField|Stamina")
 	void StopContinuousDrain();
 
+	// Intended for C++ constructor-time setup before BeginPlay; does not update tick state or broadcast delegates.
 	void ConfigureStaminaDefaults(float InMaxStamina, float InRegenRate, float InRegenDelay);
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Stamina")

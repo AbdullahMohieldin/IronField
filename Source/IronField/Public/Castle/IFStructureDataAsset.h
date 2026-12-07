@@ -22,6 +22,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure")
 	EIFStructureType StructureType = EIFStructureType::WallSegment;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Production")
+	EIFProductionCapability ProductionCapability = EIFProductionCapability::None;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure")
 	FText DisplayName;
 
@@ -33,6 +36,12 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Stats", meta = (ClampMin = "1.0"))
 	float MaxHealth = 400.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Economy", meta = (ClampMin = "0"))
+	int32 WoodCost = 0;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Economy", meta = (ClampMin = "0"))
+	int32 StoneCost = 0;
 
 	// Fallback half-extents (cm) for selection ring sizing and native-only spawns without Blueprint boxes.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Footprint")

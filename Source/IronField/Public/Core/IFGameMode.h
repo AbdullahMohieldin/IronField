@@ -6,6 +6,7 @@
 #include "IFGameMode.generated.h"
 
 class AIFBaseCharacter;
+class UIFEconomyConfig;
 
 UCLASS()
 class IRONFIELD_API AIFGameMode : public AGameModeBase
@@ -40,6 +41,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Healing", meta = (ClampMin = "0.25"))
 	float TerritoryHealIntervalSeconds = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy")
+	TObjectPtr<UIFEconomyConfig> EconomyConfig;
 
 private:
 	void ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero);

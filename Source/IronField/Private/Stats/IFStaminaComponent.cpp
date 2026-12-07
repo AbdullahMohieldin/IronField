@@ -32,7 +32,12 @@ void UIFStaminaComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 
 bool UIFStaminaComponent::TryConsumeStamina(float Amount)
 {
-	if (Amount <= 0.f)
+	if (Amount < 0.f)
+	{
+		return false;
+	}
+
+	if (Amount == 0.f)
 	{
 		return true;
 	}
@@ -80,6 +85,7 @@ void UIFStaminaComponent::ResetStamina()
 	ContinuousDrainRate = 0.f;
 	RegenRateMultiplier = 1.f;
 	CurrentStamina = MaxStamina;
+	// Treat regen delay as already elapsed after a full reset.
 	TimeSinceLastDrain = StaminaRegenDelay;
 	SetComponentTickEnabled(false);
 	OnStaminaChanged.Broadcast(GetStaminaPercent());
@@ -121,7 +127,7 @@ void UIFStaminaComponent::DrainStamina(float DeltaTime)
 
 void UIFStaminaComponent::RegenerateStamina(float DeltaTime)
 {
-	if (RegenRateMultiplier <= 0.f || StaminaRegenRate <= 0.f)
+	if (!CanRegenerate())
 	{
 		UpdateTickEnabled();
 		return;

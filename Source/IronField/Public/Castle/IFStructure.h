@@ -63,6 +63,12 @@ public:
 	bool IsKeep() const { return GetStructureType() == EIFStructureType::Keep; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
+	bool IsBarracks() const { return GetStructureType() == EIFStructureType::Barracks; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Production")
+	EIFProductionCapability GetProductionCapability() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	UIFHealthComponent* GetHealthComponent() const { return HealthComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
@@ -142,7 +148,9 @@ protected:
 	virtual void OnTeamChanged(FGenericTeamId PreviousTeam, FGenericTeamId NewTeam) {}
 	virtual void OnStructureActivated() {}
 	virtual void OnStructureDeactivated() {}
+	virtual void OnStructureRelocated() {}
 	virtual void OnStructureDestroyedFeedback() {}
+	virtual EIFStructureType GetDefaultStructureType() const { return EIFStructureType::WallSegment; }
 	virtual bool IsFootprintColliderBox(const UBoxComponent* Box) const;
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const { return false; }
 	virtual bool ShouldBlockNavigation() const { return IsStructureAlive(); }

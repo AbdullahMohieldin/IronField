@@ -50,6 +50,7 @@ enum class EIFPlacementInvalidReason : uint8
 	RequiresGateArchway,
 	GateAlreadyHasDoor,
 	HostHasMountedChildren,
+	InsufficientResources,
 	InvalidLocation
 };
 

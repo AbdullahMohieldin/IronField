@@ -12,6 +12,10 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Core/IFLog.h"
 #include "Core/IFPlayerController.h"
+#include "Economy/IFGatherNodeComponent.h"
+#include "Economy/IFResourceNode.h"
+#include "Economy/IFWorker.h"
+#include "Economy/IFWorkerSubsystem.h"
 #include "Engine/AssetManager.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
@@ -347,7 +351,9 @@ void UIFTacticalCommandComponent::EnterTacticalMode()
 	PC->SetViewTargetWithBlend(Rig, CompensatedBlendIn, EViewTargetBlendFunction::VTBlend_Cubic);
 
 	PruneInvalidSoldiers();
+	PruneInvalidWorkers();
 	SelectionState.SetSelectedSoldierRingsVisible(true);
+	SelectionState.SetSelectedWorkerRingsVisible(true);
 
 	if (UIFBuildingComponent* const Building = GetBuildingComponent())
 	{
@@ -383,6 +389,7 @@ void UIFTacticalCommandComponent::ExitTacticalMode(bool bImmediateSnap)
 	ClearHighlightedHostileTarget();
 	ClearHighlightedHostileStructure();
 	SelectionState.SetSelectedSoldierRingsVisible(false);
+	SelectionState.SetSelectedWorkerRingsVisible(false);
 
 	AIFPlayerController* const PC = GetOwningPlayerController();
 	AIFPlayerCharacter* const PlayerChar = IsValid(PC) ? Cast<AIFPlayerCharacter>(PC->GetPawn()) : nullptr;
@@ -473,7 +480,9 @@ void UIFTacticalCommandComponent::CancelFormationDragPreview()
 
 void UIFTacticalCommandComponent::ClearSelection()
 {
-	if (SelectionState.ClearSelection([this](AIFSoldierCharacter* Soldier) { UnbindSoldierDeath(Soldier); }))
+	const bool bClearedSoldiers = SelectionState.ClearSelection([this](AIFSoldierCharacter* Soldier) { UnbindSoldierDeath(Soldier); });
+	SelectionState.ClearWorkerSelection([this](AIFWorker* Worker) { UnbindWorkerDeath(Worker); });
+	if (bClearedSoldiers)
 	{
 		BroadcastSelectionCount();
 	}
@@ -498,6 +507,11 @@ void UIFTacticalCommandComponent::SetActiveFormationType(EIFTacticalFormationTyp
 int32 UIFTacticalCommandComponent::GetSelectedSoldierCount() const
 {
 	return SelectionState.GetSelectedSoldierCount();
+}
+
+int32 UIFTacticalCommandComponent::GetSelectedWorkerCount() const
+{
+	return SelectionState.GetSelectedWorkerCount();
 }
 
 AIFTacticalCameraRig* UIFTacticalCommandComponent::EnsureCameraRigSpawned()
@@ -881,15 +895,24 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 		TacticalCameraRig,
 		[PlayerPawn](const AActor* Candidate)
 		{
-			const AIFSoldierCharacter* const Soldier = Cast<AIFSoldierCharacter>(Candidate);
-			return IsValid(Soldier) && Soldier->IsAlive() && IFTeamUtils::AreFriendly(PlayerPawn, Soldier);
+			if (const AIFSoldierCharacter* const Soldier = Cast<AIFSoldierCharacter>(Candidate))
+			{
+				return Soldier->IsAlive() && IFTeamUtils::AreFriendly(PlayerPawn, Soldier);
+			}
+			if (const AIFWorker* const Worker = Cast<AIFWorker>(Candidate))
+			{
+				return Worker->IsAlive() && IFTeamUtils::AreFriendly(PlayerPawn, Worker);
+			}
+			return false;
 		});
 
 	AIFSoldierCharacter* const HitSoldier = Cast<AIFSoldierCharacter>(HitActor);
+	AIFWorker* const HitWorker = Cast<AIFWorker>(HitActor);
 	const bool bShiftDown = IsSelectModifierDown();
 
 	if (IsValid(HitSoldier))
 	{
+		SelectionState.ClearWorkerSelection([this](AIFWorker* W) { UnbindWorkerDeath(W); });
 		if (UIFBuildingComponent* const Building = GetBuildingComponent())
 		{
 			Building->ClearSelectedStructure();
@@ -915,6 +938,34 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 				[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); },
 				[this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); });
 			BroadcastSelectionCount();
+		}
+	}
+	else if (IsValid(HitWorker))
+	{
+		if (SelectionState.ClearSelection([this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); }))
+		{
+			BroadcastSelectionCount();
+		}
+		if (UIFBuildingComponent* const Building = GetBuildingComponent())
+		{
+			Building->ClearSelectedStructure();
+		}
+
+		if (bShiftDown)
+		{
+			SelectionState.ToggleWorkerInSelection(
+				HitWorker,
+				bIsTacticalModeActive,
+				[this](AIFWorker* W) { BindWorkerDeath(W); },
+				[this](AIFWorker* W) { UnbindWorkerDeath(W); });
+		}
+		else
+		{
+			SelectionState.ReplaceWorkerSelection(
+				{ HitWorker },
+				bIsTacticalModeActive,
+				[this](AIFWorker* W) { BindWorkerDeath(W); },
+				[this](AIFWorker* W) { UnbindWorkerDeath(W); });
 		}
 	}
 	else if (!bShiftDown)
@@ -948,8 +999,14 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 	TArray<AIFSoldierCharacter*> BoxedSoldiers;
 	FIFTacticalSelectionState::GatherSoldiersInMarqueeBox(World, PC, PlayerPawn, StartPos, EndPos, BoxedSoldiers);
 
+	TArray<AIFWorker*> BoxedWorkers;
+	if (BoxedSoldiers.IsEmpty())
+	{
+		FIFTacticalSelectionState::GatherWorkersInMarqueeBox(World, PC, PlayerPawn, StartPos, EndPos, BoxedWorkers);
+	}
+
 	const bool bShiftDown = IsSelectModifierDown();
-	if (!BoxedSoldiers.IsEmpty() || !bShiftDown)
+	if (!BoxedSoldiers.IsEmpty() || !BoxedWorkers.IsEmpty() || !bShiftDown)
 	{
 		if (UIFBuildingComponent* const Building = GetBuildingComponent())
 		{
@@ -957,24 +1014,54 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 		}
 	}
 
-	if (bShiftDown)
+	if (!BoxedSoldiers.IsEmpty())
 	{
-		if (SelectionState.AddToSelection(
-			BoxedSoldiers,
-			bIsTacticalModeActive,
-			[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); }))
+		SelectionState.ClearWorkerSelection([this](AIFWorker* W) { UnbindWorkerDeath(W); });
+		if (bShiftDown)
 		{
+			if (SelectionState.AddToSelection(
+				BoxedSoldiers,
+				bIsTacticalModeActive,
+				[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); }))
+			{
+				BroadcastSelectionCount();
+			}
+		}
+		else
+		{
+			SelectionState.ReplaceSelection(
+				BoxedSoldiers,
+				bIsTacticalModeActive,
+				[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); },
+				[this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); });
 			BroadcastSelectionCount();
 		}
 	}
-	else
+	else if (!BoxedWorkers.IsEmpty())
 	{
-		SelectionState.ReplaceSelection(
-			BoxedSoldiers,
-			bIsTacticalModeActive,
-			[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); },
-			[this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); });
-		BroadcastSelectionCount();
+		if (SelectionState.ClearSelection([this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); }))
+		{
+			BroadcastSelectionCount();
+		}
+		if (bShiftDown)
+		{
+			SelectionState.AddWorkersToSelection(
+				BoxedWorkers,
+				bIsTacticalModeActive,
+				[this](AIFWorker* W) { BindWorkerDeath(W); });
+		}
+		else
+		{
+			SelectionState.ReplaceWorkerSelection(
+				BoxedWorkers,
+				bIsTacticalModeActive,
+				[this](AIFWorker* W) { BindWorkerDeath(W); },
+				[this](AIFWorker* W) { UnbindWorkerDeath(W); });
+		}
+	}
+	else if (!bShiftDown)
+	{
+		ClearSelection();
 	}
 }
 
@@ -1017,6 +1104,22 @@ void UIFTacticalCommandComponent::UnbindSoldierDeath(AIFSoldierCharacter* Soldie
 	if (IsValid(Soldier))
 	{
 		Soldier->OnCharacterDied.RemoveDynamic(this, &UIFTacticalCommandComponent::HandleSelectedSoldierDied);
+	}
+}
+
+void UIFTacticalCommandComponent::BindWorkerDeath(AIFWorker* Worker)
+{
+	if (IsValid(Worker))
+	{
+		Worker->OnCharacterDied.AddUniqueDynamic(this, &UIFTacticalCommandComponent::HandleSelectedWorkerDied);
+	}
+}
+
+void UIFTacticalCommandComponent::UnbindWorkerDeath(AIFWorker* Worker)
+{
+	if (IsValid(Worker))
+	{
+		Worker->OnCharacterDied.RemoveDynamic(this, &UIFTacticalCommandComponent::HandleSelectedWorkerDied);
 	}
 }
 
@@ -1072,6 +1175,12 @@ void UIFTacticalCommandComponent::HandleSelectedSoldierDied(AIFBaseCharacter* De
 	}
 }
 
+void UIFTacticalCommandComponent::HandleSelectedWorkerDied(AIFBaseCharacter* DeadCharacter)
+{
+	AIFWorker* const DeadWorker = Cast<AIFWorker>(DeadCharacter);
+	SelectionState.HandleSelectedWorkerDied(DeadWorker, [this](AIFWorker* W) { UnbindWorkerDeath(W); });
+}
+
 void UIFTacticalCommandComponent::HandleHighlightedHostileDied(AIFBaseCharacter* DeadCharacter)
 {
 	if (SelectionState.GetHighlightedHostileTarget() == DeadCharacter)
@@ -1116,6 +1225,11 @@ void UIFTacticalCommandComponent::PruneInvalidSoldiers()
 	}
 }
 
+void UIFTacticalCommandComponent::PruneInvalidWorkers()
+{
+	SelectionState.PruneInvalidWorkers([this](AIFWorker* W) { UnbindWorkerDeath(W); });
+}
+
 void UIFTacticalCommandComponent::UpdateHUDMarqueeRect(bool bActive)
 {
 	if (AIFTacticalHUD* const HUD = GetTacticalHUD())
@@ -1157,7 +1271,9 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 	}
 
 	PruneInvalidSoldiers();
-	if (SelectionState.IsSelectionEmpty())
+	PruneInvalidWorkers();
+	const bool bHasWorkers = SelectionState.HasSelectedWorkers();
+	if (SelectionState.IsSelectionEmpty() && !bHasWorkers)
 	{
 		return;
 	}
@@ -1173,6 +1289,67 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 	FVector RayDir = FVector::ForwardVector;
 	if (!PC->DeprojectMousePositionToWorld(RayOrigin, RayDir))
 	{
+		return;
+	}
+
+	// Worker gather assignment: right-click an AIFResourceNode or friendly Farm/GoldMine.
+	if (bHasWorkers)
+	{
+		UIFGatherNodeComponent* TargetGatherNode = nullptr;
+		AActor* TargetNodeActor = nullptr;
+
+		if (AIFResourceNode* const ResourceNode = FIFTacticalCursorQuery::FindBestResourceNodeUnderCursor(
+			GetWorld(), RayOrigin, RayDir, CommandTraceDistance, TacticalCameraRig))
+		{
+			TargetGatherNode = ResourceNode->GetGatherNodeComponent();
+			TargetNodeActor = ResourceNode;
+		}
+		else if (AIFStructure* const FriendlyStruct = FIFTacticalCursorQuery::FindBestStructureUnderCursor(
+			GetWorld(), RayOrigin, RayDir, CommandTraceDistance, PlayerPawn, TacticalCameraRig, false))
+		{
+			if (UIFGatherNodeComponent* const StructGatherNode = FriendlyStruct->FindComponentByClass<UIFGatherNodeComponent>())
+			{
+				TargetGatherNode = StructGatherNode;
+				TargetNodeActor = FriendlyStruct;
+			}
+		}
+
+		if (IsValid(TargetGatherNode) && IsValid(TargetNodeActor))
+		{
+			bCommandHandledOnPress = true;
+			TArray<AIFWorker*> AliveWorkers;
+			SelectionState.GatherAliveSelectedWorkers(AliveWorkers);
+
+			if (UIFWorkerSubsystem* const WorkerSubsystem = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFWorkerSubsystem>() : nullptr)
+			{
+				if (WorkerSubsystem->AssignWorkersToNode(AliveWorkers, TargetGatherNode) > 0)
+				{
+					const FVector MarkerLoc = TargetNodeActor->GetActorLocation();
+					SpawnOrderMarkerVFX(EIFTacticalOrderType::GatherResource, MarkerLoc);
+					OnOrderIssued.Broadcast(EIFTacticalOrderType::GatherResource, MarkerLoc);
+				}
+			}
+			return;
+		}
+
+		// Right-click on empty ground moves selected workers there and holds them until reassigned.
+		FHitResult GroundHit;
+		if (FIFTacticalCursorQuery::TraceWalkableSurfaceUnderCursor(
+			GetWorld(), RayOrigin, RayDir, CommandTraceDistance, TacticalCameraRig, GroundHit, &GroundTraceScratchHits))
+		{
+			bCommandHandledOnPress = true;
+			TArray<AIFWorker*> AliveWorkers;
+			SelectionState.GatherAliveSelectedWorkers(AliveWorkers);
+
+			if (UIFWorkerSubsystem* const WorkerSubsystem = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFWorkerSubsystem>() : nullptr)
+			{
+				if (WorkerSubsystem->IssueWorkersMoveOrder(AliveWorkers, GroundHit.ImpactPoint) > 0)
+				{
+					SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, GroundHit.ImpactPoint + FVector(0.f, 0.f, 5.f));
+					OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, GroundHit.ImpactPoint);
+				}
+			}
+		}
 		return;
 	}
 
