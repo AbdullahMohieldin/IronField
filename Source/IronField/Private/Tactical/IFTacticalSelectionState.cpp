@@ -1,8 +1,8 @@
 #include "Tactical/IFTacticalSelectionState.h"
 
-#include "AI/IFSoldierAIController.h"
+#include "AI/IFUnitAIController.h"
 #include "Castle/IFStructure.h"
-#include "Character/IFSoldierCharacter.h"
+#include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Economy/IFWorker.h"
 #include "Engine/World.h"
@@ -10,13 +10,13 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
-bool FIFTacticalSelectionState::ClearSelection(TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath)
+bool FIFTacticalSelectionState::ClearSelection(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
 {
 	const bool bHadSelection = !SelectedSoldiers.IsEmpty();
 
-	for (const TWeakObjectPtr<AIFSoldierCharacter>& SoldierPtr : SelectedSoldiers)
+	for (const TWeakObjectPtr<AIFUnitCharacter>& SoldierPtr : SelectedSoldiers)
 	{
-		if (AIFSoldierCharacter* const Soldier = SoldierPtr.Get())
+		if (AIFUnitCharacter* const Soldier = SoldierPtr.Get())
 		{
 			UnbindDeath(Soldier);
 			Soldier->SetTacticalSelected(false, false);
@@ -28,14 +28,14 @@ bool FIFTacticalSelectionState::ClearSelection(TFunctionRef<void(AIFSoldierChara
 }
 
 void FIFTacticalSelectionState::ReplaceSelection(
-	const TArray<AIFSoldierCharacter*>& NewSoldiers,
+	const TArray<AIFUnitCharacter*>& NewSoldiers,
 	bool bShowRingsNow,
-	TFunctionRef<void(AIFSoldierCharacter*)> BindDeath,
-	TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath)
+	TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
+	TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
 {
-	for (const TWeakObjectPtr<AIFSoldierCharacter>& SoldierPtr : SelectedSoldiers)
+	for (const TWeakObjectPtr<AIFUnitCharacter>& SoldierPtr : SelectedSoldiers)
 	{
-		if (AIFSoldierCharacter* const Soldier = SoldierPtr.Get())
+		if (AIFUnitCharacter* const Soldier = SoldierPtr.Get())
 		{
 			if (!NewSoldiers.Contains(Soldier))
 			{
@@ -46,12 +46,12 @@ void FIFTacticalSelectionState::ReplaceSelection(
 	}
 
 	SelectedSoldiers.Reset();
-	for (AIFSoldierCharacter* const Soldier : NewSoldiers)
+	for (AIFUnitCharacter* const Soldier : NewSoldiers)
 	{
 		if (IsValid(Soldier) && Soldier->IsAlive())
 		{
 			const bool bAlreadyAdded = SelectedSoldiers.ContainsByPredicate(
-				[Soldier](const TWeakObjectPtr<AIFSoldierCharacter>& Ptr) { return Ptr.Get() == Soldier; });
+				[Soldier](const TWeakObjectPtr<AIFUnitCharacter>& Ptr) { return Ptr.Get() == Soldier; });
 			if (!bAlreadyAdded)
 			{
 				SelectedSoldiers.Add(Soldier);
@@ -63,12 +63,12 @@ void FIFTacticalSelectionState::ReplaceSelection(
 }
 
 bool FIFTacticalSelectionState::AddToSelection(
-	const TArray<AIFSoldierCharacter*>& SoldiersToAdd,
+	const TArray<AIFUnitCharacter*>& SoldiersToAdd,
 	bool bShowRingsNow,
-	TFunctionRef<void(AIFSoldierCharacter*)> BindDeath)
+	TFunctionRef<void(AIFUnitCharacter*)> BindDeath)
 {
 	bool bChanged = false;
-	for (AIFSoldierCharacter* const Soldier : SoldiersToAdd)
+	for (AIFUnitCharacter* const Soldier : SoldiersToAdd)
 	{
 		if (!IsValid(Soldier) || !Soldier->IsAlive())
 		{
@@ -76,7 +76,7 @@ bool FIFTacticalSelectionState::AddToSelection(
 		}
 
 		const bool bAlreadySelected = SelectedSoldiers.ContainsByPredicate(
-			[Soldier](const TWeakObjectPtr<AIFSoldierCharacter>& Ptr) { return Ptr.Get() == Soldier; });
+			[Soldier](const TWeakObjectPtr<AIFUnitCharacter>& Ptr) { return Ptr.Get() == Soldier; });
 		if (!bAlreadySelected)
 		{
 			SelectedSoldiers.Add(Soldier);
@@ -89,10 +89,10 @@ bool FIFTacticalSelectionState::AddToSelection(
 }
 
 bool FIFTacticalSelectionState::ToggleSoldierInSelection(
-	AIFSoldierCharacter* Soldier,
+	AIFUnitCharacter* Soldier,
 	bool bShowRingsNow,
-	TFunctionRef<void(AIFSoldierCharacter*)> BindDeath,
-	TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath)
+	TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
+	TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
 {
 	if (!IsValid(Soldier) || !Soldier->IsAlive())
 	{
@@ -100,7 +100,7 @@ bool FIFTacticalSelectionState::ToggleSoldierInSelection(
 	}
 
 	const int32 ExistingIndex = SelectedSoldiers.IndexOfByPredicate(
-		[Soldier](const TWeakObjectPtr<AIFSoldierCharacter>& Ptr) { return Ptr.Get() == Soldier; });
+		[Soldier](const TWeakObjectPtr<AIFUnitCharacter>& Ptr) { return Ptr.Get() == Soldier; });
 	if (ExistingIndex != INDEX_NONE)
 	{
 		UnbindDeath(Soldier);
@@ -118,8 +118,8 @@ bool FIFTacticalSelectionState::ToggleSoldierInSelection(
 }
 
 bool FIFTacticalSelectionState::HandleSelectedSoldierDied(
-	AIFSoldierCharacter* DeadSoldier,
-	TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath)
+	AIFUnitCharacter* DeadSoldier,
+	TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
 {
 	if (!IsValid(DeadSoldier))
 	{
@@ -130,7 +130,7 @@ bool FIFTacticalSelectionState::HandleSelectedSoldierDied(
 	DeadSoldier->SetTacticalSelected(false, false);
 
 	const int32 Removed = SelectedSoldiers.RemoveAll(
-		[DeadSoldier](const TWeakObjectPtr<AIFSoldierCharacter>& Ptr)
+		[DeadSoldier](const TWeakObjectPtr<AIFUnitCharacter>& Ptr)
 		{
 			return !Ptr.IsValid() || Ptr.Get() == DeadSoldier;
 		});
@@ -138,13 +138,13 @@ bool FIFTacticalSelectionState::HandleSelectedSoldierDied(
 	return Removed > 0;
 }
 
-bool FIFTacticalSelectionState::PruneInvalidSoldiers(TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath)
+bool FIFTacticalSelectionState::PruneInvalidSoldiers(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
 {
 	const int32 PrevCount = SelectedSoldiers.Num();
 	SelectedSoldiers.RemoveAll(
-		[&UnbindDeath](const TWeakObjectPtr<AIFSoldierCharacter>& Ptr)
+		[&UnbindDeath](const TWeakObjectPtr<AIFUnitCharacter>& Ptr)
 		{
-			AIFSoldierCharacter* const Soldier = Ptr.Get();
+			AIFUnitCharacter* const Soldier = Ptr.Get();
 			if (!IsValid(Soldier) || !Soldier->IsAlive())
 			{
 				if (IsValid(Soldier))
@@ -162,9 +162,9 @@ bool FIFTacticalSelectionState::PruneInvalidSoldiers(TFunctionRef<void(AIFSoldie
 
 void FIFTacticalSelectionState::SetSelectedSoldierRingsVisible(bool bVisible)
 {
-	for (const TWeakObjectPtr<AIFSoldierCharacter>& SoldierPtr : SelectedSoldiers)
+	for (const TWeakObjectPtr<AIFUnitCharacter>& SoldierPtr : SelectedSoldiers)
 	{
-		if (AIFSoldierCharacter* const Soldier = SoldierPtr.Get())
+		if (AIFUnitCharacter* const Soldier = SoldierPtr.Get())
 		{
 			Soldier->SetSelectionRingDisplayVisible(bVisible);
 		}
@@ -174,9 +174,9 @@ void FIFTacticalSelectionState::SetSelectedSoldierRingsVisible(bool bVisible)
 int32 FIFTacticalSelectionState::GetSelectedSoldierCount() const
 {
 	int32 Count = 0;
-	for (const TWeakObjectPtr<AIFSoldierCharacter>& SoldierPtr : SelectedSoldiers)
+	for (const TWeakObjectPtr<AIFUnitCharacter>& SoldierPtr : SelectedSoldiers)
 	{
-		if (const AIFSoldierCharacter* const Soldier = SoldierPtr.Get())
+		if (const AIFUnitCharacter* const Soldier = SoldierPtr.Get())
 		{
 			if (Soldier->IsAlive())
 			{
@@ -188,7 +188,7 @@ int32 FIFTacticalSelectionState::GetSelectedSoldierCount() const
 }
 
 void FIFTacticalSelectionState::GatherAliveSelectedSquad(
-	TArray<AIFSoldierCharacter*>& OutSquad,
+	TArray<AIFUnitCharacter*>& OutSquad,
 	TArray<FVector>& OutLocations,
 	FVector& OutCentroid) const
 {
@@ -196,9 +196,9 @@ void FIFTacticalSelectionState::GatherAliveSelectedSquad(
 	OutLocations.Reset();
 	OutCentroid = FVector::ZeroVector;
 
-	for (const TWeakObjectPtr<AIFSoldierCharacter>& SoldierPtr : SelectedSoldiers)
+	for (const TWeakObjectPtr<AIFUnitCharacter>& SoldierPtr : SelectedSoldiers)
 	{
-		AIFSoldierCharacter* const Soldier = SoldierPtr.Get();
+		AIFUnitCharacter* const Soldier = SoldierPtr.Get();
 		if (IsValid(Soldier) && Soldier->IsAlive() && IsValid(Soldier->GetSoldierController()))
 		{
 			const FVector Loc = Soldier->GetActorLocation();
@@ -220,7 +220,7 @@ void FIFTacticalSelectionState::GatherSoldiersInMarqueeBox(
 	const APawn* PlayerPawn,
 	const FVector2D& StartPos,
 	const FVector2D& EndPos,
-	TArray<AIFSoldierCharacter*>& OutSoldiers)
+	TArray<AIFUnitCharacter*>& OutSoldiers)
 {
 	OutSoldiers.Reset();
 	if (!IsValid(World) || !IsValid(PC) || !IsValid(PlayerPawn))
@@ -232,9 +232,9 @@ void FIFTacticalSelectionState::GatherSoldiersInMarqueeBox(
 	const FVector2D BoxMax(FMath::Max(StartPos.X, EndPos.X), FMath::Max(StartPos.Y, EndPos.Y));
 	const FBox2D SelectionBox(BoxMin, BoxMax);
 
-	for (TActorIterator<AIFSoldierCharacter> It(World); It; ++It)
+	for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
 	{
-		AIFSoldierCharacter* const Soldier = *It;
+		AIFUnitCharacter* const Soldier = *It;
 		if (!IsValid(Soldier) || !Soldier->IsAlive() || !IFTeamUtils::AreFriendly(PlayerPawn, Soldier))
 		{
 			continue;
@@ -256,9 +256,9 @@ void FIFTacticalSelectionState::GatherSoldiersInMarqueeBox(
 }
 
 void FIFTacticalSelectionState::SetHighlightedHostileTarget(
-	AIFSoldierCharacter* HostileSoldier,
-	TFunctionRef<void(AIFSoldierCharacter*)> BindDeath,
-	TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath)
+	AIFUnitCharacter* HostileSoldier,
+	TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
+	TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
 {
 	if (HighlightedHostileTarget.Get() == HostileSoldier)
 	{
@@ -281,9 +281,9 @@ void FIFTacticalSelectionState::SetHighlightedHostileTarget(
 	HostileSoldier->SetHostileTargetHighlighted(true);
 }
 
-void FIFTacticalSelectionState::ClearHighlightedHostileTarget(TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath)
+void FIFTacticalSelectionState::ClearHighlightedHostileTarget(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
 {
-	if (AIFSoldierCharacter* const Hostile = HighlightedHostileTarget.Get())
+	if (AIFUnitCharacter* const Hostile = HighlightedHostileTarget.Get())
 	{
 		UnbindDeath(Hostile);
 		Hostile->SetHostileTargetHighlighted(false);

@@ -30,7 +30,7 @@ struct FIFCommanderNodeOpportunity
 struct FIFCommanderEconomyConfig
 {
 	int32 TargetWorkerCount = 5;
-	int32 TargetSoldierCount = 8;
+	int32 TargetCombatUnitCount = 8;
 	int32 WoodLowThreshold = 80;
 	int32 WoodAbundantThreshold = 180;
 	int32 StoneLowThreshold = 80;
@@ -46,8 +46,8 @@ struct FIFCommanderEconomyConfig
 struct FIFCommanderEconomySnapshot
 {
 	FIFResourceBundle Balances;
-	int32 AliveDuskSoldiers = 0;
-	int32 AliveDawnCombatants = 0;
+	int32 AliveFriendlyUnits = 0;
+	int32 AliveEnemyCombatants = 0;
 	bool bUnderMilitaryEmergency = false;
 	bool bHasStandingKeep = false;
 
@@ -56,14 +56,14 @@ struct FIFCommanderEconomySnapshot
 	FVector KeepLocation = FVector::ZeroVector;
 	FVector KeepRallyPoint = FVector::ZeroVector;
 
-	TArray<AIFWorker*> AliveDuskWorkers;
+	TArray<AIFWorker*> AliveFriendlyWorkers;
 	TArray<AIFWorker*> IdleWorkers;
 	TArray<AIFWorker*> UnsafeAssignedWorkers;
 	int32 AssignedCountByType[4] = { 0, 0, 0, 0 };
 
-	int32 DuskGoldMineCount = 0;
-	int32 DuskFarmCount = 0;
-	int32 DuskBarracksCount = 0;
+	int32 FriendlyGoldMineCount = 0;
+	int32 FriendlyFarmCount = 0;
+	int32 FriendlyBarracksCount = 0;
 	TWeakObjectPtr<AIFStructure> PrimaryBarracks;
 	FIFResourceBundle GoldMineCost;
 	FIFResourceBundle BarracksCost;
@@ -71,9 +71,9 @@ struct FIFCommanderEconomySnapshot
 	bool bFoodHasActiveDependency = false;
 
 	int32 QueuedWorkers = 0;
-	int32 QueuedSoldiers = 0;
+	int32 QueuedCombatUnits = 0;
 	int32 WorkerRecruitGoldCost = 50;
-	int32 SoldierRecruitGoldCost = 75;
+	int32 CombatUnitRecruitGoldCost = 75;
 
 	int32 SafeFriendlyWoodRemaining = 0;
 	int32 SafeFriendlyStoneRemaining = 0;

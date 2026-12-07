@@ -58,7 +58,7 @@ void UIFGameOverWidget::RefreshDisplay()
 	{
 		ResultTitleText->SetText(bVictory ? VictoryTitle : DefeatTitle);
 		const FLinearColor TitleColor = IsValid(StyleAsset)
-			? (bVictory ? StyleAsset->BorderGoldActive : StyleAsset->TeamDuskHostile)
+			? (bVictory ? StyleAsset->BorderGoldActive : StyleAsset->TeamBHostile)
 			: (bVictory ? FLinearColor(0.665f, 0.429f, 0.102f, 1.f) : FLinearColor(0.366f, 0.032f, 0.032f, 1.f));
 		ResultTitleText->SetColorAndOpacity(FSlateColor(TitleColor));
 	}

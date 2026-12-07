@@ -75,10 +75,10 @@ public:
 	FLinearColor VitalStaminaFill = FLinearColor(0.195f, 0.087f, 0.007f, 1.00f);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Team")
-	FLinearColor TeamDawnFriendly = FLinearColor(0.068f, 0.198f, 0.386f, 1.00f);
+	FLinearColor TeamAFriendly = FLinearColor(0.068f, 0.198f, 0.386f, 1.00f);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Team")
-	FLinearColor TeamDuskHostile = FLinearColor(0.366f, 0.032f, 0.032f, 1.00f);
+	FLinearColor TeamBHostile = FLinearColor(0.366f, 0.032f, 0.032f, 1.00f);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Team")
 	FLinearColor TeamNeutralStone = FLinearColor(0.254f, 0.235f, 0.198f, 1.00f);

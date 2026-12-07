@@ -47,13 +47,13 @@ protected:
 
 private:
 	void ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero);
-	void TickDawnHeroRespawnCountdown();
-	void ClearDawnHeroRespawnCountdown();
+	void TickTeamAHeroRespawnCountdown();
+	void ClearTeamAHeroRespawnCountdown();
 	void TickTerritoryHealing();
 
-	FTimerHandle DawnHeroRespawnTimerHandle;
-	FTimerHandle DawnHeroRespawnCountdownTimerHandle;
-	FTimerHandle DuskHeroRespawnTimerHandle;
+	FTimerHandle TeamAHeroRespawnTimerHandle;
+	FTimerHandle TeamAHeroRespawnCountdownTimerHandle;
+	FTimerHandle TeamBHeroRespawnTimerHandle;
 	FTimerHandle TerritoryHealTimerHandle;
-	int32 DawnHeroRespawnSecondsRemaining = 0;
+	int32 TeamAHeroRespawnSecondsRemaining = 0;
 };

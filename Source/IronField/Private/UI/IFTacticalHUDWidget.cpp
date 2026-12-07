@@ -48,7 +48,7 @@ void UIFTacticalHUDWidget::NativeConstruct()
 		StructureActionBarWidget->OnDemolishRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleDemolishStructureRequested);
 		StructureActionBarWidget->OnToggleGateRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleToggleGateRequested);
 		StructureActionBarWidget->OnRecruitWorkerRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRecruitWorkerRequested);
-		StructureActionBarWidget->OnRecruitSoldierRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRecruitSoldierRequested);
+		StructureActionBarWidget->OnRecruitCombatUnitRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRecruitCombatUnitRequested);
 	}
 
 	if (const UWorld* const World = GetWorld())
@@ -427,12 +427,12 @@ void UIFTacticalHUDWidget::HandleRecruitWorkerRequested()
 			AIFStructure* const SelectedKeep = BoundBuildingComponent.IsValid()
 				? BoundBuildingComponent->GetSelectedStructure()
 				: nullptr;
-			Recruit->RequestRecruit(IFTeamIds::Dawn, EIFRecruitUnitType::Worker, SelectedKeep);
+			Recruit->RequestRecruit(IFTeamIds::TeamA, EIFRecruitUnitType::Worker, SelectedKeep);
 		}
 	}
 }
 
-void UIFTacticalHUDWidget::HandleRecruitSoldierRequested()
+void UIFTacticalHUDWidget::HandleRecruitCombatUnitRequested()
 {
 	if (const UWorld* const World = GetWorld())
 	{
@@ -441,14 +441,14 @@ void UIFTacticalHUDWidget::HandleRecruitSoldierRequested()
 			AIFStructure* const SelectedKeep = BoundBuildingComponent.IsValid()
 				? BoundBuildingComponent->GetSelectedStructure()
 				: nullptr;
-			Recruit->RequestRecruit(IFTeamIds::Dawn, EIFRecruitUnitType::Soldier, SelectedKeep);
+			Recruit->RequestRecruit(IFTeamIds::TeamA, EIFRecruitUnitType::CombatUnit, SelectedKeep);
 		}
 	}
 }
 
 void UIFTacticalHUDWidget::HandleRecruitmentQueueChanged(uint8 TeamId)
 {
-	if (TeamId == IFTeamIds::Dawn && IsValid(StructureActionBarWidget))
+	if (TeamId == IFTeamIds::TeamA && IsValid(StructureActionBarWidget))
 	{
 		StructureActionBarWidget->RefreshRecruitmentStatus();
 	}
@@ -456,7 +456,7 @@ void UIFTacticalHUDWidget::HandleRecruitmentQueueChanged(uint8 TeamId)
 
 void UIFTacticalHUDWidget::HandleRecruitmentProgressUpdated(AIFStructure*, uint8 TeamId, float)
 {
-	if (TeamId == IFTeamIds::Dawn && IsValid(StructureActionBarWidget))
+	if (TeamId == IFTeamIds::TeamA && IsValid(StructureActionBarWidget))
 	{
 		StructureActionBarWidget->RefreshRecruitmentStatus();
 	}
@@ -464,7 +464,7 @@ void UIFTacticalHUDWidget::HandleRecruitmentProgressUpdated(AIFStructure*, uint8
 
 void UIFTacticalHUDWidget::HandleResourceBalanceChanged(uint8 TeamId, EIFResourceType, int32, int32)
 {
-	if (TeamId == IFTeamIds::Dawn && IsValid(StructureActionBarWidget))
+	if (TeamId == IFTeamIds::TeamA && IsValid(StructureActionBarWidget))
 	{
 		StructureActionBarWidget->RefreshRecruitmentStatus();
 	}

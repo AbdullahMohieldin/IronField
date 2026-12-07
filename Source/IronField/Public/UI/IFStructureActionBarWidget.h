@@ -35,7 +35,7 @@ public:
 	FOnIFStructureActionSimple OnDemolishRequested;
 	FOnIFStructureActionSimple OnToggleGateRequested;
 	FOnIFStructureActionSimple OnRecruitWorkerRequested;
-	FOnIFStructureActionSimple OnRecruitSoldierRequested;
+	FOnIFStructureActionSimple OnRecruitCombatUnitRequested;
 
 	void RefreshRecruitmentStatus();
 
@@ -74,10 +74,10 @@ protected:
 	TObjectPtr<UTextBlock> RecruitWorkerLabel;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> RecruitSoldierButton;
+	TObjectPtr<UButton> RecruitCombatUnitButton;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> RecruitSoldierLabel;
+	TObjectPtr<UTextBlock> RecruitCombatUnitLabel;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RecruitQueueText;
@@ -99,7 +99,7 @@ private:
 	void HandleRecruitWorkerClicked();
 
 	UFUNCTION()
-	void HandleRecruitSoldierClicked();
+	void HandleRecruitCombatUnitClicked();
 
 	UFUNCTION()
 	void HandleStructureHealthChanged(float Percent);

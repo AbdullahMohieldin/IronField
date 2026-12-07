@@ -9,19 +9,19 @@
 namespace IFCollision
 {
 	constexpr ECollisionChannel Damageable = ECC_GameTraceChannel1;
-	constexpr ECollisionChannel PawnDawn = ECC_GameTraceChannel2;
-	constexpr ECollisionChannel PawnDusk = ECC_GameTraceChannel3;
+	constexpr ECollisionChannel PawnTeamA = ECC_GameTraceChannel2;
+	constexpr ECollisionChannel PawnTeamB = ECC_GameTraceChannel3;
 
 	inline ECollisionChannel GetTeamPawnChannel(FGenericTeamId TeamId)
 	{
 		const uint8 RawId = TeamId.GetId();
-		if (RawId == IFTeamIds::Dawn)
+		if (RawId == IFTeamIds::TeamA)
 		{
-			return PawnDawn;
+			return PawnTeamA;
 		}
-		if (RawId == IFTeamIds::Dusk)
+		if (RawId == IFTeamIds::TeamB)
 		{
-			return PawnDusk;
+			return PawnTeamB;
 		}
 		return ECC_Pawn;
 	}
@@ -30,8 +30,8 @@ namespace IFCollision
 	{
 		FCollisionObjectQueryParams Params;
 		Params.AddObjectTypesToQuery(ECC_Pawn);
-		Params.AddObjectTypesToQuery(PawnDawn);
-		Params.AddObjectTypesToQuery(PawnDusk);
+		Params.AddObjectTypesToQuery(PawnTeamA);
+		Params.AddObjectTypesToQuery(PawnTeamB);
 		return Params;
 	}
 }

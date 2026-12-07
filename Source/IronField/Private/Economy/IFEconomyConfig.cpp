@@ -5,8 +5,8 @@
 
 namespace
 {
-	constexpr TCHAR DefaultDawnSoldierClassPath[] = TEXT("/Game/IronField/Characters/Minions/BP_Minion_Dawn.BP_Minion_Dawn_C");
-	constexpr TCHAR DefaultDuskSoldierClassPath[] = TEXT("/Game/IronField/Characters/Minions/BP_Minion_Dusk.BP_Minion_Dusk_C");
+	constexpr TCHAR DefaultTeamAUnitClassPath[] = TEXT("/Game/IronField/Characters/Units/BP_Unit_TeamA.BP_Unit_TeamA_C");
+	constexpr TCHAR DefaultTeamBUnitClassPath[] = TEXT("/Game/IronField/Characters/Units/BP_Unit_TeamB.BP_Unit_TeamB_C");
 	constexpr TCHAR DefaultWorkerClassPath[] = TEXT("/Game/IronField/Characters/Worker/BP_Worker.BP_Worker_C");
 
 	FIFUnitProductionDefinition MakeDefaultWorkerDefinition(const UIFEconomyConfig& Config)
@@ -15,8 +15,8 @@ namespace
 		Def.UnitId = FName(TEXT("Worker"));
 		Def.UnitType = EIFRecruitUnitType::Worker;
 		Def.DisplayName = NSLOCTEXT("IronFieldRecruit", "WorkerDisplayName", "Worker");
-		Def.DawnUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultWorkerClassPath));
-		Def.DuskUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultWorkerClassPath));
+		Def.TeamAUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultWorkerClassPath));
+		Def.TeamBUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultWorkerClassPath));
 		Def.Cost.Gold = FMath::Max(0, Config.WorkerRecruitGoldCost);
 		Def.ProductionDurationSeconds = FMath::Max(0.5f, Config.RecruitDurationSeconds);
 		Def.RequiredCapability = EIFProductionCapability::Civilian;
@@ -29,11 +29,11 @@ namespace
 	{
 		FIFUnitProductionDefinition Def;
 		Def.UnitId = FName(TEXT("Soldier"));
-		Def.UnitType = EIFRecruitUnitType::Soldier;
+		Def.UnitType = EIFRecruitUnitType::CombatUnit;
 		Def.DisplayName = NSLOCTEXT("IronFieldRecruit", "SoldierDisplayName", "Soldier");
-		Def.DawnUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultDawnSoldierClassPath));
-		Def.DuskUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultDuskSoldierClassPath));
-		Def.Cost.Gold = FMath::Max(0, Config.SoldierRecruitGoldCost);
+		Def.TeamAUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultTeamAUnitClassPath));
+		Def.TeamBUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultTeamBUnitClassPath));
+		Def.Cost.Gold = FMath::Max(0, Config.CombatUnitRecruitGoldCost);
 		Def.ProductionDurationSeconds = FMath::Max(0.5f, Config.RecruitDurationSeconds);
 		Def.RequiredCapability = EIFProductionCapability::Military;
 		Def.SpawnClearanceBonusCm = 120.f;
@@ -101,7 +101,7 @@ FName UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType UnitType)
 	switch (UnitType)
 	{
 	case EIFRecruitUnitType::Worker:  return FName(TEXT("Worker"));
-	case EIFRecruitUnitType::Soldier: return FName(TEXT("Soldier"));
+	case EIFRecruitUnitType::CombatUnit: return FName(TEXT("Soldier"));
 	default:                          return NAME_None;
 	}
 }

@@ -78,7 +78,7 @@ AIFPlayerCharacter::AIFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		Movement->BrakingDecelerationWalking = 1200.f;
 	}
 
-	SetGenericTeamId(FGenericTeamId(IFTeamIds::Dawn));
+	SetGenericTeamId(FGenericTeamId(IFTeamIds::TeamA));
 	AutoPossessAI = EAutoPossessAI::Disabled;
 }
 

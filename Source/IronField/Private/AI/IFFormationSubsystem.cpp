@@ -1,11 +1,11 @@
 #include "AI/IFFormationSubsystem.h"
 
-#include "AI/IFSoldierAIController.h"
+#include "AI/IFUnitAIController.h"
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFPlayerCharacter.h"
-#include "Character/IFSoldierCharacter.h"
+#include "Character/IFUnitCharacter.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFCombatDataAsset.h"
 #include "Combat/IFTeamTypes.h"
@@ -181,7 +181,7 @@ namespace
 		OutPoint = Cursor - OutForward2D * Remaining;
 	}
 
-	float ComputeDeterministicStrideScale(const AIFSoldierCharacter* Soldier)
+	float ComputeDeterministicStrideScale(const AIFUnitCharacter* Soldier)
 	{
 		if (!IsValid(Soldier))
 		{
@@ -365,7 +365,7 @@ int32 FIFOrderGroup::CountAliveMembers() const
 	int32 Alive = 0;
 	for (const FIFOrderGroupMember& Member : Members)
 	{
-		if (const AIFSoldierCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
+		if (const AIFUnitCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
 		{
 			++Alive;
 		}
@@ -396,7 +396,7 @@ FIFFormationTraitEntry UIFFormationSubsystem::GetTraitsForFormation(EIFTacticalF
 	return DefaultTraits ? DefaultTraits->GetTraits(FormationType) : FIFFormationTraitEntry();
 }
 
-float UIFFormationSubsystem::ComputeIncomingDamageMultiplier(const AIFSoldierCharacter* Defender, const AActor* AttackerOrCauser) const
+float UIFFormationSubsystem::ComputeIncomingDamageMultiplier(const AIFUnitCharacter* Defender, const AActor* AttackerOrCauser) const
 {
 	if (!IsValid(Defender) || Defender->IsDead())
 	{
@@ -505,7 +505,7 @@ void UIFFormationSubsystem::RegisterCharacter(AIFBaseCharacter* Character)
 		RegisteredCharacters.Add(Character);
 	}
 
-	if (const AIFSoldierCharacter* const Soldier = Cast<AIFSoldierCharacter>(Character))
+	if (const AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Character))
 	{
 		if (Soldier->GetOrderGroupId() == INDEX_NONE)
 		{
@@ -521,7 +521,7 @@ void UIFFormationSubsystem::UnregisterCharacter(AIFBaseCharacter* Character)
 		return !Ptr.IsValid() || Ptr.Get() == Character;
 	});
 
-	if (AIFSoldierCharacter* const Soldier = Cast<AIFSoldierCharacter>(Character))
+	if (AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Character))
 	{
 		const int32 GroupId = Soldier->GetOrderGroupId();
 		Soldier->SetOrderGroupId(INDEX_NONE);
@@ -557,12 +557,12 @@ const FIFOrderGroup* UIFFormationSubsystem::FindGroup(int32 GroupId) const
 	return OrderGroups.FindByPredicate([GroupId](const FIFOrderGroup& Group) { return Group.GroupId == GroupId; });
 }
 
-int32 UIFFormationSubsystem::GetOrderGroupIdForSoldier(const AIFSoldierCharacter* Soldier) const
+int32 UIFFormationSubsystem::GetOrderGroupIdForSoldier(const AIFUnitCharacter* Soldier) const
 {
 	return IsValid(Soldier) ? Soldier->GetOrderGroupId() : INDEX_NONE;
 }
 
-void UIFFormationSubsystem::GetOrderGroupMembers(int32 GroupId, TArray<AIFSoldierCharacter*>& OutMembers) const
+void UIFFormationSubsystem::GetOrderGroupMembers(int32 GroupId, TArray<AIFUnitCharacter*>& OutMembers) const
 {
 	OutMembers.Reset();
 	const FIFOrderGroup* const Group = FindGroup(GroupId);
@@ -574,7 +574,7 @@ void UIFFormationSubsystem::GetOrderGroupMembers(int32 GroupId, TArray<AIFSoldie
 	OutMembers.Reserve(Group->Members.Num());
 	for (const FIFOrderGroupMember& Member : Group->Members)
 	{
-		if (AIFSoldierCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
+		if (AIFUnitCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
 		{
 			OutMembers.Add(Soldier);
 		}
@@ -615,10 +615,10 @@ void UIFFormationSubsystem::ClusterInitialUnassignedSoldiers()
 {
 	bPendingInitialCluster = false;
 
-	TArray<AIFSoldierCharacter*> Unassigned;
+	TArray<AIFUnitCharacter*> Unassigned;
 	for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : RegisteredCharacters)
 	{
-		AIFSoldierCharacter* const Soldier = Cast<AIFSoldierCharacter>(Ptr.Get());
+		AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Ptr.Get());
 		if (IsValid(Soldier) && Soldier->IsAlive() && Soldier->GetOrderGroupId() == INDEX_NONE)
 		{
 			Unassigned.Add(Soldier);
@@ -641,17 +641,17 @@ void UIFFormationSubsystem::ClusterInitialUnassignedSoldiers()
 			continue;
 		}
 
-		AIFSoldierCharacter* const Seed = Unassigned[SeedIdx];
+		AIFUnitCharacter* const Seed = Unassigned[SeedIdx];
 		const FGenericTeamId TeamId = Seed->GetGenericTeamId();
 
-		TArray<AIFSoldierCharacter*> GroupMembers;
+		TArray<AIFUnitCharacter*> GroupMembers;
 		TArray<int32> Queue;
 		Visited[SeedIdx] = true;
 		Queue.Add(SeedIdx);
 
 		for (int32 Head = 0; Head < Queue.Num() && GroupMembers.Num() < MaxAutoClusterGroupSize; ++Head)
 		{
-			AIFSoldierCharacter* const Current = Unassigned[Queue[Head]];
+			AIFUnitCharacter* const Current = Unassigned[Queue[Head]];
 			GroupMembers.Add(Current);
 			const FVector CurLoc = Current->GetActorLocation();
 
@@ -661,7 +661,7 @@ void UIFFormationSubsystem::ClusterInitialUnassignedSoldiers()
 				{
 					continue;
 				}
-				AIFSoldierCharacter* const Candidate = Unassigned[OtherIdx];
+				AIFUnitCharacter* const Candidate = Unassigned[OtherIdx];
 				if (Candidate->GetGenericTeamId() != TeamId)
 				{
 					continue;
@@ -683,12 +683,12 @@ void UIFFormationSubsystem::ClusterInitialUnassignedSoldiers()
 
 int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 	FGenericTeamId TeamId,
-	const TArray<AIFSoldierCharacter*>& Soldiers,
+	const TArray<AIFUnitCharacter*>& Soldiers,
 	EIFTacticalFormationType FormationType)
 {
-	TArray<AIFSoldierCharacter*> ValidSoldiers;
+	TArray<AIFUnitCharacter*> ValidSoldiers;
 	ValidSoldiers.Reserve(Soldiers.Num());
-	for (AIFSoldierCharacter* const Soldier : Soldiers)
+	for (AIFUnitCharacter* const Soldier : Soldiers)
 	{
 		if (IsValid(Soldier) && Soldier->IsAlive() && Soldier->GetGenericTeamId() == TeamId)
 		{
@@ -702,7 +702,7 @@ int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 	}
 
 	// Detach every selected soldier from any prior active order group and prune empty groups.
-	for (AIFSoldierCharacter* const Soldier : ValidSoldiers)
+	for (AIFUnitCharacter* const Soldier : ValidSoldiers)
 	{
 		const int32 OldGroupId = Soldier->GetOrderGroupId();
 		Soldier->SetOrderGroupId(INDEX_NONE);
@@ -723,7 +723,7 @@ int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 
 	FVector Centroid = FVector::ZeroVector;
 	FVector ForwardSum = FVector::ZeroVector;
-	for (const AIFSoldierCharacter* const Soldier : ValidSoldiers)
+	for (const AIFUnitCharacter* const Soldier : ValidSoldiers)
 	{
 		Centroid += Soldier->GetActorLocation();
 		ForwardSum += Soldier->GetActorForwardVector().GetSafeNormal2D();
@@ -748,12 +748,12 @@ int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 
 	for (int32 i = 0; i < ValidSoldiers.Num(); ++i)
 	{
-		AIFSoldierCharacter* const Soldier = ValidSoldiers[i];
+		AIFUnitCharacter* const Soldier = ValidSoldiers[i];
 		Soldier->SetOrderGroupId(NewGroup.GroupId);
 		FIFOrderGroupMember& Member = NewGroup.Members.Emplace_GetRef();
 		Member.Soldier = Soldier;
 		Member.SlotIndex = i;
-		Member.UnitState = EIFSoldierUnitState::Settled;
+		Member.UnitState = EIFUnitState::Settled;
 		Member.StrideSpeedScale = ComputeDeterministicStrideScale(Soldier);
 		Member.LastProgressLocation = Soldier->GetActorLocation();
 	}
@@ -762,7 +762,7 @@ int32 UIFFormationSubsystem::CreateOrderGroupForSelection(
 	return NewGroup.GroupId;
 }
 
-bool UIFFormationSubsystem::AddSoldierToOrderGroup(int32 GroupId, AIFSoldierCharacter* Soldier)
+bool UIFFormationSubsystem::AddSoldierToOrderGroup(int32 GroupId, AIFUnitCharacter* Soldier)
 {
 	FIFOrderGroup* const Group = FindGroup(GroupId);
 	if (!Group || !IsValid(Soldier) || Soldier->IsDead() || Soldier->GetGenericTeamId() != Group->TeamId)
@@ -798,7 +798,7 @@ bool UIFFormationSubsystem::AddSoldierToOrderGroup(int32 GroupId, AIFSoldierChar
 	FIFOrderGroupMember& NewMember = Group->Members.Emplace_GetRef();
 	NewMember.Soldier = Soldier;
 	NewMember.SlotIndex = NewSlotIndex;
-	NewMember.UnitState = EIFSoldierUnitState::MovingToSlot;
+	NewMember.UnitState = EIFUnitState::MovingToSlot;
 	NewMember.StrideSpeedScale = ComputeDeterministicStrideScale(Soldier);
 	NewMember.LastProgressLocation = Soldier->GetActorLocation();
 
@@ -830,7 +830,7 @@ void UIFFormationSubsystem::PruneDeadMembersAndEmptyGroups()
 		bool bAnyRemoved = false;
 		for (int32 MemberIdx = Group.Members.Num() - 1; MemberIdx >= 0; --MemberIdx)
 		{
-			AIFSoldierCharacter* const Soldier = Group.Members[MemberIdx].Soldier.Get();
+			AIFUnitCharacter* const Soldier = Group.Members[MemberIdx].Soldier.Get();
 			if (!IsValid(Soldier) || Soldier->IsDead() || Soldier->GetOrderGroupId() != Group.GroupId)
 			{
 				Group.Members.RemoveAtSwap(MemberIdx, EAllowShrinking::No);
@@ -881,7 +881,7 @@ void UIFFormationSubsystem::RebuildLocalSlotsForGroup(FIFOrderGroup& Group, bool
 
 	for (int32 i = 0; i < Count; ++i)
 	{
-		const AIFSoldierCharacter* const Soldier = Group.Members[i].Soldier.Get();
+		const AIFUnitCharacter* const Soldier = Group.Members[i].Soldier.Get();
 		SoldierLocs.Add(IsValid(Soldier) ? Soldier->GetActorLocation() : Group.AnchorLocation);
 
 		FIFFormationSlot Slot;
@@ -1133,8 +1133,8 @@ void UIFFormationSubsystem::EvaluateChokepointNarrowing(FIFOrderGroup& Group, co
 		}
 		MemberOrder.Sort([&Group, &EntryRef](int32 A, int32 B)
 		{
-			const AIFSoldierCharacter* const SolA = Group.Members[A].Soldier.Get();
-			const AIFSoldierCharacter* const SolB = Group.Members[B].Soldier.Get();
+			const AIFUnitCharacter* const SolA = Group.Members[A].Soldier.Get();
+			const AIFUnitCharacter* const SolB = Group.Members[B].Soldier.Get();
 			const float DistA = IsValid(SolA) ? FVector::DistSquared2D(SolA->GetActorLocation(), EntryRef) : TNumericLimits<float>::Max();
 			const float DistB = IsValid(SolB) ? FVector::DistSquared2D(SolB->GetActorLocation(), EntryRef) : TNumericLimits<float>::Max();
 			return DistA < DistB;
@@ -1169,7 +1169,7 @@ float UIFFormationSubsystem::ComputeCohesionSpeedScale(const FIFOrderGroup& Grou
 
 	for (const FIFOrderGroupMember& Member : Group.Members)
 	{
-		const AIFSoldierCharacter* const Soldier = Member.Soldier.Get();
+		const AIFUnitCharacter* const Soldier = Member.Soldier.Get();
 		if (!IsValid(Soldier) || Soldier->IsDead())
 		{
 			continue;
@@ -1409,9 +1409,9 @@ bool UIFFormationSubsystem::IssueGroupMoveOrder(
 		Group->bUseResolvedWorldSlots = false;
 		for (FIFOrderGroupMember& Member : Group->Members)
 		{
-			if (AIFSoldierCharacter* const Soldier = Member.Soldier.Get())
+			if (AIFUnitCharacter* const Soldier = Member.Soldier.Get())
 			{
-				if (AIFSoldierAIController* const AI = Soldier->GetSoldierController())
+				if (AIFUnitAIController* const AI = Soldier->GetSoldierController())
 				{
 					AI->CommandStopMovement();
 				}
@@ -1462,7 +1462,7 @@ bool UIFFormationSubsystem::IssueGroupAttackOrder(
 		return false;
 	}
 
-	AIFSoldierCharacter* const LeadSoldier = Group->Members[0].Soldier.Get();
+	AIFUnitCharacter* const LeadSoldier = Group->Members[0].Soldier.Get();
 	if (!IsValid(LeadSoldier))
 	{
 		return false;
@@ -1535,7 +1535,7 @@ bool UIFFormationSubsystem::IssueGroupAttackOrder(
 		return true;
 	}
 
-	if (const AIFSoldierCharacter* const EnemySoldier = Cast<AIFSoldierCharacter>(ResolvedTarget))
+	if (const AIFUnitCharacter* const EnemySoldier = Cast<AIFUnitCharacter>(ResolvedTarget))
 	{
 		const int32 EnemyGroupId = EnemySoldier->GetOrderGroupId();
 		if (EnemyGroupId != INDEX_NONE && FindGroup(EnemyGroupId) != nullptr)
@@ -1584,7 +1584,7 @@ bool UIFFormationSubsystem::IssueGroupHoldOrder(int32 GroupId)
 	int32 Alive = 0;
 	for (const FIFOrderGroupMember& Member : Group->Members)
 	{
-		if (const AIFSoldierCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
+		if (const AIFUnitCharacter* const Soldier = Member.Soldier.Get(); IsValid(Soldier) && Soldier->IsAlive())
 		{
 			Centroid += Soldier->GetActorLocation();
 			++Alive;
@@ -1727,7 +1727,7 @@ void UIFFormationSubsystem::BuildSpatialHash(bool& bOutAnyUnitSep, bool& bOutAny
 			Snap.bHeroMoving = (Snap.Velocity2D.SizeSquared2D() > 25.f)
 				|| (Char->GetLastMovementInputVector().SizeSquared2D() > 0.01f);
 		}
-		else if (const AIFSoldierCharacter* const Soldier = Cast<AIFSoldierCharacter>(Char))
+		else if (const AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Char))
 		{
 			const UIFCombatComponent* const Combat = Soldier->GetCombatComponent();
 			const bool bMidSwing = IsValid(Combat) && Combat->IsAttacking();
@@ -1907,7 +1907,7 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 				int32 AliveCount = 0;
 				for (const FIFOrderGroupMember& EnemyMember : EnemyGroup->Members)
 				{
-					if (const AIFSoldierCharacter* const E = EnemyMember.Soldier.Get(); IsValid(E) && E->IsAlive())
+					if (const AIFUnitCharacter* const E = EnemyMember.Soldier.Get(); IsValid(E) && E->IsAlive())
 					{
 						EnemyCentroid += E->GetActorLocation();
 						++AliveCount;
@@ -1924,7 +1924,7 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 		if (!bTargetStillValid)
 		{
 			AActor* const TargetActor = Group.OrderTargetActor.Get();
-			AIFSoldierCharacter* const Lead = Group.Members[0].Soldier.Get();
+			AIFUnitCharacter* const Lead = Group.Members[0].Soldier.Get();
 			if (IsValid(Lead) && IsValidCombatTarget(Lead, TargetActor))
 			{
 				GoalLoc = TargetActor->GetActorLocation();
@@ -2016,7 +2016,7 @@ void UIFFormationSubsystem::UpdateGroupMarchAndOrders(FIFOrderGroup& Group, floa
 	if (Group.OrderType == EIFFormationOrderType::AttackStructure)
 	{
 		AIFStructure* const Structure = Cast<AIFStructure>(Group.OrderTargetActor.Get());
-		AIFSoldierCharacter* const Lead = Group.Members[0].Soldier.Get();
+		AIFUnitCharacter* const Lead = Group.Members[0].Soldier.Get();
 		if (!IsValid(Lead) || !IsValid(Structure) || !IsValidCombatTarget(Lead, Structure))
 		{
 			IssueGroupHoldOrder(Group.GroupId);
@@ -2042,7 +2042,7 @@ bool UIFFormationSubsystem::HasFrontRankHostileContact(const FIFOrderGroup& Grou
 			continue;
 		}
 
-		const AIFSoldierCharacter* const Soldier = Member.Soldier.Get();
+		const AIFUnitCharacter* const Soldier = Member.Soldier.Get();
 		if (!IsValid(Soldier) || Soldier->IsDead())
 		{
 			continue;
@@ -2090,7 +2090,7 @@ AActor* UIFFormationSubsystem::AcquireBestTargetForMember(
 	float MaxSlotLeash,
 	float Now)
 {
-	const AIFSoldierCharacter* const Soldier = Member.Soldier.Get();
+	const AIFUnitCharacter* const Soldier = Member.Soldier.Get();
 	if (!IsValid(Soldier))
 	{
 		return nullptr;
@@ -2193,8 +2193,8 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 
 	for (FIFOrderGroupMember& Member : Group.Members)
 	{
-		AIFSoldierCharacter* const Soldier = Member.Soldier.Get();
-		AIFSoldierAIController* const AI = IsValid(Soldier) ? Soldier->GetSoldierController() : nullptr;
+		AIFUnitCharacter* const Soldier = Member.Soldier.Get();
+		AIFUnitAIController* const AI = IsValid(Soldier) ? Soldier->GetSoldierController() : nullptr;
 		if (!IsValid(Soldier) || Soldier->IsDead() || !IsValid(AI))
 		{
 			continue;
@@ -2243,7 +2243,7 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 				if (Soldier->IsTargetInMeleeReach(TargetStruct, false) && DistToSlot <= 140.f)
 				{
 					Member.CombatTarget = TargetStruct;
-					Member.UnitState = EIFSoldierUnitState::Attacking;
+					Member.UnitState = EIFUnitState::Attacking;
 					AI->CommandStopMovement();
 					Member.bHasIssuedMoveGoal = false;
 					bAllMembersSettled = false;
@@ -2251,7 +2251,7 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 				}
 
 				Member.CombatTarget = TargetStruct;
-				Member.UnitState = EIFSoldierUnitState::ApproachingTarget;
+				Member.UnitState = EIFUnitState::ApproachingTarget;
 				const bool bNeedsIssue = !Member.bHasIssuedMoveGoal
 					|| Member.bMovingToActor
 					|| FVector::DistSquared2D(Member.LastIssuedMoveGoal, SlotPos) > FMath::Square(35.f)
@@ -2323,19 +2323,19 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 				Member.TargetLockedUntilTime = Now + TargetStickinessSeconds;
 			}
 
-			if (Soldier->IsTargetInMeleeReach(LocalTarget, Member.UnitState == EIFSoldierUnitState::Attacking))
+			if (Soldier->IsTargetInMeleeReach(LocalTarget, Member.UnitState == EIFUnitState::Attacking))
 			{
-				if (Member.UnitState != EIFSoldierUnitState::Attacking)
+				if (Member.UnitState != EIFUnitState::Attacking)
 				{
 					AI->CommandStopMovement();
 					Member.bHasIssuedMoveGoal = false;
 				}
-				Member.UnitState = EIFSoldierUnitState::Attacking;
+				Member.UnitState = EIFUnitState::Attacking;
 				bAllMembersSettled = false;
 				continue;
 			}
 
-			Member.UnitState = EIFSoldierUnitState::ApproachingTarget;
+			Member.UnitState = EIFUnitState::ApproachingTarget;
 			const bool bNeedsMove = !Member.bHasIssuedMoveGoal
 				|| !Member.bMovingToActor
 				|| AI->GetMoveStatus() == EPathFollowingStatus::Idle;
@@ -2376,11 +2376,11 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 
 		const float ArrivalDist = bAnchorStillTraveling
 			? 22.f
-			: ((Member.UnitState == EIFSoldierUnitState::Settled) ? 20.f : 14.f);
+			: ((Member.UnitState == EIFUnitState::Settled) ? 20.f : 14.f);
 
 		if (!bSlotOccupiedByFriendlyHero && (DistToSlot > ArrivalDist || bAnchorStillTraveling))
 		{
-			Member.UnitState = EIFSoldierUnitState::MovingToSlot;
+			Member.UnitState = EIFUnitState::MovingToSlot;
 			bAllMembersSettled = false;
 
 			if (FVector::DistSquared2D(SoldierLoc, Member.LastProgressLocation) >= FMath::Square(MemberStallProgressDistCm))
@@ -2411,12 +2411,12 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 		}
 		else
 		{
-			if (Member.UnitState != EIFSoldierUnitState::Settled)
+			if (Member.UnitState != EIFUnitState::Settled)
 			{
 				AI->CommandStopMovement();
 				Member.bHasIssuedMoveGoal = false;
 				Member.StallElapsedSeconds = 0.f;
-				Member.UnitState = EIFSoldierUnitState::Settled;
+				Member.UnitState = EIFUnitState::Settled;
 			}
 			if (!bSlotOccupiedByFriendlyHero)
 			{
@@ -2443,17 +2443,17 @@ void UIFFormationSubsystem::TickActiveMeleeAttacks(float Now, float DeltaTime)
 	{
 		for (FIFOrderGroupMember& Member : Group.Members)
 		{
-			if (Member.UnitState != EIFSoldierUnitState::Attacking)
+			if (Member.UnitState != EIFUnitState::Attacking)
 			{
 				continue;
 			}
 
-			AIFSoldierCharacter* const Soldier = Member.Soldier.Get();
+			AIFUnitCharacter* const Soldier = Member.Soldier.Get();
 			AActor* const Target = Member.CombatTarget.Get();
 			if (!IsValid(Soldier) || Soldier->IsDead() || !IsValidCombatTarget(Soldier, Target))
 			{
 				Member.CombatTarget.Reset();
-				Member.UnitState = EIFSoldierUnitState::Settled;
+				Member.UnitState = EIFUnitState::Settled;
 				continue;
 			}
 
@@ -2756,7 +2756,7 @@ void UIFFormationSubsystem::DrawFormationDebug() const
 	const int32 DebugLevel = CVarIFDebugFormations.GetValueOnGameThread();
 	for (const FIFOrderGroup& Group : OrderGroups)
 	{
-		const FColor TeamColor = (Group.TeamId.GetId() == IFTeamIds::Dawn) ? FColor::Cyan : FColor::Orange;
+		const FColor TeamColor = (Group.TeamId.GetId() == IFTeamIds::TeamA) ? FColor::Cyan : FColor::Orange;
 		const FVector AnchorDraw = Group.AnchorLocation + FVector(0.f, 0.f, 25.f);
 		const FVector Fwd = YawToForward2D(Group.AnchorFacingYaw);
 
@@ -2801,7 +2801,7 @@ void UIFFormationSubsystem::DrawFormationDebug() const
 
 		for (const FIFOrderGroupMember& Member : Group.Members)
 		{
-			const AIFSoldierCharacter* const Soldier = Member.Soldier.Get();
+			const AIFUnitCharacter* const Soldier = Member.Soldier.Get();
 			if (!IsValid(Soldier) || Soldier->IsDead())
 			{
 				continue;

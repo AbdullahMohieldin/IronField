@@ -5,7 +5,7 @@
 #include "IFBTService_CommanderTactics.generated.h"
 
 class AAIController;
-class AIFDuskCommanderCharacter;
+class AIFCommanderCharacter;
 class AIFStructure;
 
 struct FIFCommanderTacticsMemory

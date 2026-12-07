@@ -12,7 +12,7 @@
 class AActor;
 class AIFBaseCharacter;
 class AIFPlayerController;
-class AIFSoldierCharacter;
+class AIFUnitCharacter;
 class AIFStructure;
 class AIFWorker;
 class AIFTacticalCameraRig;
@@ -285,16 +285,16 @@ private:
 
 	void PerformSingleClickSelection();
 	void PerformMarqueeSelection(const FVector2D& StartPos, const FVector2D& EndPos);
-	void SetHighlightedHostileTarget(AIFSoldierCharacter* HostileSoldier);
+	void SetHighlightedHostileTarget(AIFUnitCharacter* HostileSoldier);
 	void ClearHighlightedHostileTarget();
 	void SetHighlightedHostileStructure(AIFStructure* HostileStructure);
 	void ClearHighlightedHostileStructure();
-	void BindSoldierDeath(AIFSoldierCharacter* Soldier);
-	void UnbindSoldierDeath(AIFSoldierCharacter* Soldier);
+	void BindSoldierDeath(AIFUnitCharacter* Soldier);
+	void UnbindSoldierDeath(AIFUnitCharacter* Soldier);
 	void BindWorkerDeath(AIFWorker* Worker);
 	void UnbindWorkerDeath(AIFWorker* Worker);
-	void BindHostileDeath(AIFSoldierCharacter* Hostile);
-	void UnbindHostileDeath(AIFSoldierCharacter* Hostile);
+	void BindHostileDeath(AIFUnitCharacter* Hostile);
+	void UnbindHostileDeath(AIFUnitCharacter* Hostile);
 	void BindStructureDestroyed(AIFStructure* Structure);
 	void UnbindStructureDestroyed(AIFStructure* Structure);
 	void PruneInvalidSoldiers();

@@ -7,8 +7,8 @@ class AActor;
 
 namespace IFTeamIds
 {
-	constexpr uint8 Dawn = 0;
-	constexpr uint8 Dusk = 1;
+	constexpr uint8 TeamA = 0;
+	constexpr uint8 TeamB = 1;
 	constexpr uint8 Neutral = 255;
 }
 

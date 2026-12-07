@@ -20,7 +20,7 @@ struct IRONFIELD_API FIFRecruitQueueEntry
 	FName UnitId = NAME_None;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
-	EIFRecruitUnitType UnitType = EIFRecruitUnitType::Soldier;
+	EIFRecruitUnitType UnitType = EIFRecruitUnitType::CombatUnit;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
 	TWeakObjectPtr<AIFStructure> ProducerStructure;

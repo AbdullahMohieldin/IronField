@@ -67,8 +67,8 @@ AIFTerritory::AIFTerritory()
 	FlagCaptureZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	FlagCaptureZone->SetCollisionResponseToAllChannels(ECR_Ignore);
 	FlagCaptureZone->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Overlap);
-	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Overlap);
+	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
+	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
 	FlagCaptureZone->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	FlagCaptureZone->SetGenerateOverlapEvents(true);
 	FlagCaptureZone->SetCanEverAffectNavigation(false);
@@ -115,8 +115,8 @@ void AIFTerritory::BeginPlay()
 		FlagCaptureZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		FlagCaptureZone->SetCollisionResponseToAllChannels(ECR_Ignore);
 		FlagCaptureZone->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Overlap);
-		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Overlap);
+		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
+		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
 		FlagCaptureZone->SetGenerateOverlapEvents(true);
 
 		FlagCaptureZone->OnComponentBeginOverlap.AddUniqueDynamic(this, &AIFTerritory::HandleFlagZoneBeginOverlap);
@@ -489,8 +489,8 @@ void AIFTerritory::StopCaptureTimer()
 void AIFTerritory::TickFlagCapture()
 {
 	// Prune invalid or dead characters so corpses never capture or contest.
-	int32 DawnCount = 0;
-	int32 DuskCount = 0;
+	int32 TeamACount = 0;
+	int32 TeamBCount = 0;
 	for (auto It = OverlappingCharacters.CreateIterator(); It; ++It)
 	{
 		const AIFBaseCharacter* const Char = It->Get();
@@ -501,13 +501,13 @@ void AIFTerritory::TickFlagCapture()
 		}
 
 		const uint8 CharTeam = Char->GetGenericTeamId().GetId();
-		if (CharTeam == IFTeamIds::Dawn)
+		if (CharTeam == IFTeamIds::TeamA)
 		{
-			++DawnCount;
+			++TeamACount;
 		}
-		else if (CharTeam == IFTeamIds::Dusk)
+		else if (CharTeam == IFTeamIds::TeamB)
 		{
-			++DuskCount;
+			++TeamBCount;
 		}
 	}
 
@@ -520,7 +520,7 @@ void AIFTerritory::TickFlagCapture()
 	// - Equal non-zero counts -> Contested (progress frozen, dominant color kept visible).
 	// - Strictly greater count -> Dominant team drains rival progress to 0 first, then fills.
 	// - Empty -> Decays back to 0 and shuts down timer (Zero Idle Tick).
-	if (DawnCount > 0 && DawnCount == DuskCount)
+	if (TeamACount > 0 && TeamACount == TeamBCount)
 	{
 		SetCaptureState(EIFTerritoryCaptureState::Contested);
 		if (CaptureState != PrevState)
@@ -532,13 +532,13 @@ void AIFTerritory::TickFlagCapture()
 	}
 
 	FGenericTeamId DominantTeam = FGenericTeamId(IFTeamIds::Neutral);
-	if (DawnCount > DuskCount)
+	if (TeamACount > TeamBCount)
 	{
-		DominantTeam = FGenericTeamId(IFTeamIds::Dawn);
+		DominantTeam = FGenericTeamId(IFTeamIds::TeamA);
 	}
-	else if (DuskCount > DawnCount)
+	else if (TeamBCount > TeamACount)
 	{
-		DominantTeam = FGenericTeamId(IFTeamIds::Dusk);
+		DominantTeam = FGenericTeamId(IFTeamIds::TeamB);
 	}
 
 	const bool bIsHostileDominant = (DominantTeam != FGenericTeamId::NoTeam) && (DominantTeam != TeamID);
@@ -673,15 +673,15 @@ void AIFTerritory::ApplyFactionVisuals()
 	const uint8 RawTeamId = TeamID.GetId();
 	UMaterialInterface* BorderMat = nullptr;
 	UMaterialInterface* FlagMat = nullptr;
-	if (RawTeamId == IFTeamIds::Dawn)
+	if (RawTeamId == IFTeamIds::TeamA)
 	{
-		BorderMat = ResolveLoadedMaterial(DawnBorderMaterial);
-		FlagMat = ResolveLoadedMaterial(DawnFlagMaterial);
+		BorderMat = ResolveLoadedMaterial(TeamABorderMaterial);
+		FlagMat = ResolveLoadedMaterial(TeamAFlagMaterial);
 	}
-	else if (RawTeamId == IFTeamIds::Dusk)
+	else if (RawTeamId == IFTeamIds::TeamB)
 	{
-		BorderMat = ResolveLoadedMaterial(DuskBorderMaterial);
-		FlagMat = ResolveLoadedMaterial(DuskFlagMaterial);
+		BorderMat = ResolveLoadedMaterial(TeamBBorderMaterial);
+		FlagMat = ResolveLoadedMaterial(TeamBFlagMaterial);
 	}
 	else
 	{
@@ -769,13 +769,13 @@ void AIFTerritory::UpdateFlagRingMaterial()
 FLinearColor AIFTerritory::GetTeamRingColor(FGenericTeamId InTeamID) const
 {
 	const uint8 RawId = InTeamID.GetId();
-	if (RawId == IFTeamIds::Dawn)
+	if (RawId == IFTeamIds::TeamA)
 	{
-		return DawnRingColor;
+		return TeamARingColor;
 	}
-	if (RawId == IFTeamIds::Dusk)
+	if (RawId == IFTeamIds::TeamB)
 	{
-		return DuskRingColor;
+		return TeamBRingColor;
 	}
 	return NeutralRingColor;
 }
@@ -783,25 +783,25 @@ FLinearColor AIFTerritory::GetTeamRingColor(FGenericTeamId InTeamID) const
 void AIFTerritory::RequestTerritoryAssets()
 {
 	TArray<FSoftObjectPath> AssetPaths;
-	if (!DawnBorderMaterial.IsNull())
+	if (!TeamABorderMaterial.IsNull())
 	{
-		AssetPaths.AddUnique(DawnBorderMaterial.ToSoftObjectPath());
+		AssetPaths.AddUnique(TeamABorderMaterial.ToSoftObjectPath());
 	}
-	if (!DuskBorderMaterial.IsNull())
+	if (!TeamBBorderMaterial.IsNull())
 	{
-		AssetPaths.AddUnique(DuskBorderMaterial.ToSoftObjectPath());
+		AssetPaths.AddUnique(TeamBBorderMaterial.ToSoftObjectPath());
 	}
 	if (!NeutralBorderMaterial.IsNull())
 	{
 		AssetPaths.AddUnique(NeutralBorderMaterial.ToSoftObjectPath());
 	}
-	if (!DawnFlagMaterial.IsNull())
+	if (!TeamAFlagMaterial.IsNull())
 	{
-		AssetPaths.AddUnique(DawnFlagMaterial.ToSoftObjectPath());
+		AssetPaths.AddUnique(TeamAFlagMaterial.ToSoftObjectPath());
 	}
-	if (!DuskFlagMaterial.IsNull())
+	if (!TeamBFlagMaterial.IsNull())
 	{
-		AssetPaths.AddUnique(DuskFlagMaterial.ToSoftObjectPath());
+		AssetPaths.AddUnique(TeamBFlagMaterial.ToSoftObjectPath());
 	}
 	if (!NeutralFlagMaterial.IsNull())
 	{

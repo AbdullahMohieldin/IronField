@@ -99,7 +99,7 @@ uint8 UIFResourceBarWidget::ResolveLocalTeamId() const
 			}
 		}
 	}
-	return IFTeamIds::Dawn;
+	return IFTeamIds::TeamA;
 }
 
 void UIFResourceBarWidget::ApplyBalanceText(EIFResourceType ResourceType, int32 Value)

@@ -3,7 +3,7 @@
 #include "AI/Commander/IFCommanderBTKeys.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
-#include "Character/IFDuskCommanderCharacter.h"
+#include "Character/IFCommanderCharacter.h"
 #include "Combat/IFPlayerCombatComponent.h"
 #include "Engine/World.h"
 
@@ -20,7 +20,7 @@ EBTNodeResult::Type UIFBTTask_CommanderShieldBlock::ExecuteTask(UBehaviorTreeCom
 {
 	AAIController* const AIController = OwnerComp.GetAIOwner();
 	UBlackboardComponent* const BB = OwnerComp.GetBlackboardComponent();
-	AIFDuskCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFDuskCommanderCharacter>(AIController->GetPawn()) : nullptr;
+	AIFCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFCommanderCharacter>(AIController->GetPawn()) : nullptr;
 	UIFPlayerCombatComponent* const Combat = IsValid(Commander) ? Commander->GetCommanderCombatComponent() : nullptr;
 	const AActor* const Target = IsValid(BB) ? Cast<AActor>(BB->GetValueAsObject(TargetKey.SelectedKeyName)) : nullptr;
 	const UWorld* const World = IsValid(Commander) ? Commander->GetWorld() : nullptr;
@@ -63,7 +63,7 @@ void UIFBTTask_CommanderShieldBlock::TickTask(UBehaviorTreeComponent& OwnerComp,
 
 	AAIController* const AIController = OwnerComp.GetAIOwner();
 	UBlackboardComponent* const BB = OwnerComp.GetBlackboardComponent();
-	AIFDuskCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFDuskCommanderCharacter>(AIController->GetPawn()) : nullptr;
+	AIFCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFCommanderCharacter>(AIController->GetPawn()) : nullptr;
 	UIFPlayerCombatComponent* const Combat = IsValid(Commander) ? Commander->GetCommanderCombatComponent() : nullptr;
 	const UWorld* const World = IsValid(Commander) ? Commander->GetWorld() : nullptr;
 
@@ -113,7 +113,7 @@ EBTNodeResult::Type UIFBTTask_CommanderShieldBlock::AbortTask(UBehaviorTreeCompo
 {
 	if (AAIController* const AIController = OwnerComp.GetAIOwner())
 	{
-		if (AIFDuskCommanderCharacter* const Commander = Cast<AIFDuskCommanderCharacter>(AIController->GetPawn()))
+		if (AIFCommanderCharacter* const Commander = Cast<AIFCommanderCharacter>(AIController->GetPawn()))
 		{
 			if (UIFPlayerCombatComponent* const Combat = Commander->GetCommanderCombatComponent(); IsValid(Combat) && Combat->IsBlocking())
 			{

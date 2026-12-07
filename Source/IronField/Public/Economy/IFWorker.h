@@ -10,7 +10,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 
 /**
- * Civilian economy worker inheriting AIFBaseCharacter for team ID, PawnDawn/PawnDusk collision,
+ * Civilian economy worker inheriting AIFBaseCharacter for team ID, PawnTeamA/PawnTeamB collision,
  * and UIFHealthComponent so enemy soldiers and Commanders can attack and kill workers.
  * Zero tick; driven centrally by UIFWorkerSubsystem.
  */

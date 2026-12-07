@@ -4,7 +4,7 @@
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
-#include "Character/IFSoldierCharacter.h"
+#include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
@@ -403,7 +403,7 @@ bool UIFRecruitmentSubsystem::HasActiveProduction(uint8 TeamId, EIFRecruitUnitTy
 		}
 	}
 
-	OutUnitType = EIFRecruitUnitType::Soldier;
+	OutUnitType = EIFRecruitUnitType::CombatUnit;
 	OutProgress = 0.f;
 	return false;
 }
@@ -676,9 +676,9 @@ AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
 		return nullptr;
 	}
 
-	const TSoftClassPtr<AIFBaseCharacter>& SoftClass = (TeamId == IFTeamIds::Dusk)
-		? Def.DuskUnitClass
-		: Def.DawnUnitClass;
+	const TSoftClassPtr<AIFBaseCharacter>& SoftClass = (TeamId == IFTeamIds::TeamB)
+		? Def.TeamBUnitClass
+		: Def.TeamAUnitClass;
 
 	UClass* UnitClass = SoftClass.Get();
 	if (!IsValid(UnitClass) && !SoftClass.IsNull())
@@ -689,7 +689,7 @@ AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
 	{
 		UnitClass = (Def.UnitType == EIFRecruitUnitType::Worker)
 			? static_cast<UClass*>(AIFWorker::StaticClass())
-			: static_cast<UClass*>(AIFSoldierCharacter::StaticClass());
+			: static_cast<UClass*>(AIFUnitCharacter::StaticClass());
 	}
 
 	AIFBaseCharacter* const SpawnedUnit = World->SpawnActorDeferred<AIFBaseCharacter>(

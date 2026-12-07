@@ -999,7 +999,7 @@ FGenericTeamId UIFBuildingComponent::ResolveBuilderTeamId() const
 			}
 		}
 	}
-	return FGenericTeamId(IFTeamIds::Dawn);
+	return FGenericTeamId(IFTeamIds::TeamA);
 }
 
 AIFPlayerController* UIFBuildingComponent::GetOwningPlayerController() const

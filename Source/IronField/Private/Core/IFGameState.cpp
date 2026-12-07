@@ -41,9 +41,9 @@ void AIFGameState::RegisterTerritory(AIFTerritory* Territory)
 	RegisteredTerritories.AddUnique(Territory);
 	Territory->OnTerritoryOwnershipChanged.AddUniqueDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
 
-	int32 Dawn = 0, Neutral = 0, Dusk = 0;
-	GetTerritoryCounts(Dawn, Neutral, Dusk);
-	OnTerritoryCountsChanged.Broadcast(Dawn, Neutral, Dusk);
+	int32 TeamA = 0, Neutral = 0, TeamB = 0;
+	GetTerritoryCounts(TeamA, Neutral, TeamB);
+	OnTerritoryCountsChanged.Broadcast(TeamA, Neutral, TeamB);
 }
 
 void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
@@ -54,9 +54,9 @@ void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
 	}
 	RegisteredTerritories.RemoveSingleSwap(Territory);
 
-	int32 Dawn = 0, Neutral = 0, Dusk = 0;
-	GetTerritoryCounts(Dawn, Neutral, Dusk);
-	OnTerritoryCountsChanged.Broadcast(Dawn, Neutral, Dusk);
+	int32 TeamA = 0, Neutral = 0, TeamB = 0;
+	GetTerritoryCounts(TeamA, Neutral, TeamB);
+	OnTerritoryCountsChanged.Broadcast(TeamA, Neutral, TeamB);
 }
 
 int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
@@ -72,23 +72,23 @@ int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
 	return Count;
 }
 
-void AIFGameState::GetTerritoryCounts(int32& OutDawnCount, int32& OutNeutralCount, int32& OutDuskCount) const
+void AIFGameState::GetTerritoryCounts(int32& OutTeamACount, int32& OutNeutralCount, int32& OutTeamBCount) const
 {
-	OutDawnCount = 0;
+	OutTeamACount = 0;
 	OutNeutralCount = 0;
-	OutDuskCount = 0;
+	OutTeamBCount = 0;
 	for (const TWeakObjectPtr<AIFTerritory>& Ptr : RegisteredTerritories)
 	{
 		if (const AIFTerritory* const Territory = Ptr.Get(); IsValid(Territory))
 		{
 			const uint8 RawTeam = Territory->GetGenericTeamId().GetId();
-			if (RawTeam == IFTeamIds::Dawn)
+			if (RawTeam == IFTeamIds::TeamA)
 			{
-				++OutDawnCount;
+				++OutTeamACount;
 			}
-			else if (RawTeam == IFTeamIds::Dusk)
+			else if (RawTeam == IFTeamIds::TeamB)
 			{
-				++OutDuskCount;
+				++OutTeamBCount;
 			}
 			else
 			{
@@ -100,9 +100,9 @@ void AIFGameState::GetTerritoryCounts(int32& OutDawnCount, int32& OutNeutralCoun
 
 void AIFGameState::HandleTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
 {
-	int32 Dawn = 0, Neutral = 0, Dusk = 0;
-	GetTerritoryCounts(Dawn, Neutral, Dusk);
-	OnTerritoryCountsChanged.Broadcast(Dawn, Neutral, Dusk);
+	int32 TeamA = 0, Neutral = 0, TeamB = 0;
+	GetTerritoryCounts(TeamA, Neutral, TeamB);
+	OnTerritoryCountsChanged.Broadcast(TeamA, Neutral, TeamB);
 
 	if (const UWorld* const World = GetWorld())
 	{

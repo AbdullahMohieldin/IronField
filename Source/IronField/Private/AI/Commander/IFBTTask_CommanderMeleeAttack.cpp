@@ -4,7 +4,7 @@
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Character/IFBaseCharacter.h"
-#include "Character/IFDuskCommanderCharacter.h"
+#include "Character/IFCommanderCharacter.h"
 #include "Combat/IFPlayerCombatComponent.h"
 #include "Engine/World.h"
 
@@ -34,7 +34,7 @@ EBTNodeResult::Type UIFBTTask_CommanderMeleeAttack::ExecuteTask(UBehaviorTreeCom
 {
 	AAIController* const AIController = OwnerComp.GetAIOwner();
 	const UBlackboardComponent* const BB = OwnerComp.GetBlackboardComponent();
-	AIFDuskCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFDuskCommanderCharacter>(AIController->GetPawn()) : nullptr;
+	AIFCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFCommanderCharacter>(AIController->GetPawn()) : nullptr;
 	UIFPlayerCombatComponent* const Combat = IsValid(Commander) ? Commander->GetCommanderCombatComponent() : nullptr;
 	const AIFBaseCharacter* const Target = IsValid(BB) ? Cast<AIFBaseCharacter>(BB->GetValueAsObject(TargetKey.SelectedKeyName)) : nullptr;
 	const UWorld* const World = IsValid(Commander) ? Commander->GetWorld() : nullptr;
@@ -68,7 +68,7 @@ void UIFBTTask_CommanderMeleeAttack::TickTask(UBehaviorTreeComponent& OwnerComp,
 
 	AAIController* const AIController = OwnerComp.GetAIOwner();
 	const UBlackboardComponent* const BB = OwnerComp.GetBlackboardComponent();
-	AIFDuskCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFDuskCommanderCharacter>(AIController->GetPawn()) : nullptr;
+	AIFCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFCommanderCharacter>(AIController->GetPawn()) : nullptr;
 	UIFPlayerCombatComponent* const Combat = IsValid(Commander) ? Commander->GetCommanderCombatComponent() : nullptr;
 	const AIFBaseCharacter* const Target = IsValid(BB) ? Cast<AIFBaseCharacter>(BB->GetValueAsObject(TargetKey.SelectedKeyName)) : nullptr;
 	const UWorld* const World = IsValid(Commander) ? Commander->GetWorld() : nullptr;

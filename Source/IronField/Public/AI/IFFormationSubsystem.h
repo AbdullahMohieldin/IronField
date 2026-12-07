@@ -9,7 +9,7 @@
 
 class AActor;
 class AIFBaseCharacter;
-class AIFSoldierCharacter;
+class AIFUnitCharacter;
 class AIFStructure;
 
 /**
@@ -37,15 +37,15 @@ public:
 	FIFFormationTraitEntry GetTraitsForFormation(EIFTacticalFormationType FormationType) const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Formation")
-	float ComputeIncomingDamageMultiplier(const AIFSoldierCharacter* Defender, const AActor* AttackerOrCauser) const;
+	float ComputeIncomingDamageMultiplier(const AIFUnitCharacter* Defender, const AActor* AttackerOrCauser) const;
 
 	void RegisterCharacter(AIFBaseCharacter* Character);
 	void UnregisterCharacter(AIFBaseCharacter* Character);
 
 	static bool IsValidCombatTarget(const AActor* SourceActor, const AActor* Target);
 
-	int32 GetOrderGroupIdForSoldier(const AIFSoldierCharacter* Soldier) const;
-	void GetOrderGroupMembers(int32 GroupId, TArray<AIFSoldierCharacter*>& OutMembers) const;
+	int32 GetOrderGroupIdForSoldier(const AIFUnitCharacter* Soldier) const;
+	void GetOrderGroupMembers(int32 GroupId, TArray<AIFUnitCharacter*>& OutMembers) const;
 	void GetTeamOrderGroupIds(FGenericTeamId TeamId, TArray<int32>& OutGroupIds) const;
 	bool HasOrderGroup(int32 GroupId) const;
 	EIFFormationMarchState GetGroupMarchState(int32 GroupId) const;
@@ -57,10 +57,10 @@ public:
 	 */
 	int32 CreateOrderGroupForSelection(
 		FGenericTeamId TeamId,
-		const TArray<AIFSoldierCharacter*>& Soldiers,
+		const TArray<AIFUnitCharacter*>& Soldiers,
 		EIFTacticalFormationType FormationType = EIFTacticalFormationType::Line);
 
-	bool AddSoldierToOrderGroup(int32 GroupId, AIFSoldierCharacter* Soldier);
+	bool AddSoldierToOrderGroup(int32 GroupId, AIFUnitCharacter* Soldier);
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Formation")
 	bool IssueGroupMoveOrder(

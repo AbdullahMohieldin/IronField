@@ -77,7 +77,7 @@ void UIFEconomySubsystem::InitializeConfig(const UIFEconomyConfig* InConfig)
 	StarvingTeams.Reset();
 
 	const FIFResourceBundle StartingBundle = ActiveConfig->GetStartingBundle();
-	const uint8 Teams[] = { IFTeamIds::Dawn, IFTeamIds::Dusk };
+	const uint8 Teams[] = { IFTeamIds::TeamA, IFTeamIds::TeamB };
 	for (const uint8 TeamId : Teams)
 	{
 		TeamBalances.Add(TeamId, StartingBundle);
@@ -363,7 +363,7 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 	const UIFEconomyConfig* const Config = GetEconomyConfig();
 	++CompletedCycleCount;
 
-	const uint8 Teams[] = { IFTeamIds::Dawn, IFTeamIds::Dusk };
+	const uint8 Teams[] = { IFTeamIds::TeamA, IFTeamIds::TeamB };
 	for (const uint8 TeamId : Teams)
 	{
 		EnsureTeamInitialized(TeamId);

@@ -128,8 +128,8 @@ void AIFResourceNode::HandleDepleted()
 				SpawnedFractureComponent->SetRestCollection(GCAsset);
 				SpawnedFractureComponent->SetCollisionProfileName(TEXT("PhysicsActor"));
 				SpawnedFractureComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-				SpawnedFractureComponent->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Ignore);
-				SpawnedFractureComponent->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Ignore);
+				SpawnedFractureComponent->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
+				SpawnedFractureComponent->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
 				SpawnedFractureComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 				SpawnedFractureComponent->SetCanEverAffectNavigation(false);
 				SpawnedFractureComponent->SetSimulatePhysics(true);

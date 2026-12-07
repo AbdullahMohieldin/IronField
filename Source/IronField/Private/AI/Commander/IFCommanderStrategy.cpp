@@ -9,12 +9,12 @@ namespace
 {
 	FVector ComputeKeepRallyPoint(const FIFCommanderBattlefieldSnapshot& Snapshot)
 	{
-		const AIFTerritory* const DuskHome = Snapshot.PrimaryDuskKeepTerritory.Get();
-		const AIFStructure* const DuskKeep = Snapshot.PrimaryDuskKeep.Get();
+		const AIFTerritory* const FriendlyHome = Snapshot.PrimaryFriendlyKeepTerritory.Get();
+		const AIFStructure* const FriendlyKeep = Snapshot.PrimaryFriendlyKeep.Get();
 
-		const FVector Anchor = IsValid(DuskKeep)
-			? DuskKeep->GetActorLocation()
-			: (IsValid(DuskHome) ? DuskHome->GetActorLocation() : Snapshot.ArmyCentroid);
+		const FVector Anchor = IsValid(FriendlyKeep)
+			? FriendlyKeep->GetActorLocation()
+			: (IsValid(FriendlyHome) ? FriendlyHome->GetActorLocation() : Snapshot.ArmyCentroid);
 
 		FVector ForwardDir = (FVector::ZeroVector - Anchor).GetSafeNormal2D();
 		if (ForwardDir.IsNearlyZero())
@@ -101,21 +101,21 @@ namespace
 		{
 			if (Snapshot.bInOpeningPhase)
 			{
-				OutPlan.TargetTerritory = Snapshot.PrimaryDuskKeepTerritory;
+				OutPlan.TargetTerritory = Snapshot.PrimaryFriendlyKeepTerritory;
 				OutPlan.ObjectiveLocation = ComputeKeepRallyPoint(Snapshot);
 				OutPlan.Score = 1.10f;
 				return true;
 			}
 
-			const int32 DuskCount = Snapshot.AliveDuskSoldiers.Num();
-			const int32 DawnCount = Snapshot.AliveDawnCombatants.Num();
-			const bool bScattered = Snapshot.LocalDawnThreatCount == 0
-				&& DuskCount >= 2
+			const int32 FriendlyCount = Snapshot.AliveFriendlyUnits.Num();
+			const int32 EnemyCount = Snapshot.AliveEnemyCombatants.Num();
+			const bool bScattered = Snapshot.LocalEnemyThreatCount == 0
+				&& FriendlyCount >= 2
 				&& Snapshot.ArmyAverageSpreadCm > Config.RegroupSpreadThresholdCm;
-			const bool bOutnumbered = Snapshot.LocalDawnThreatCount == 0
-				&& Snapshot.PrimaryDuskKeepTerritory.IsValid()
-				&& DawnCount > 0
-				&& static_cast<float>(DuskCount) < static_cast<float>(DawnCount) * Config.OutnumberedRegroupRatio;
+			const bool bOutnumbered = Snapshot.LocalEnemyThreatCount == 0
+				&& Snapshot.PrimaryFriendlyKeepTerritory.IsValid()
+				&& EnemyCount > 0
+				&& static_cast<float>(FriendlyCount) < static_cast<float>(EnemyCount) * Config.OutnumberedRegroupRatio;
 
 			if (!bScattered && !bOutnumbered)
 			{
@@ -124,7 +124,7 @@ namespace
 
 			if (bOutnumbered)
 			{
-				OutPlan.TargetTerritory = Snapshot.PrimaryDuskKeepTerritory;
+				OutPlan.TargetTerritory = Snapshot.PrimaryFriendlyKeepTerritory;
 				OutPlan.ObjectiveLocation = ComputeKeepRallyPoint(Snapshot);
 				OutPlan.Score = 0.72f;
 			}
@@ -144,8 +144,8 @@ namespace
 
 			if (!IsValid(TargetTerr))
 			{
-				TargetTerr = Snapshot.BestUnfortifiedDawnTerritory.Get();
-				DistCm = Snapshot.BestUnfortifiedDawnDistCm;
+				TargetTerr = Snapshot.BestUnfortifiedEnemyTerritory.Get();
+				DistCm = Snapshot.BestUnfortifiedEnemyDistCm;
 				BaseScore = 0.84f;
 			}
 
@@ -163,16 +163,16 @@ namespace
 
 		case EIFCommanderStrategicPlan::EngageArmy:
 		{
-			AIFBaseCharacter* const Threat = Snapshot.NearestLocalDawnThreat.Get();
+			AIFBaseCharacter* const Threat = Snapshot.NearestLocalEnemyThreat.Get();
 			if (!IsValid(Threat) || !Threat->IsAlive())
 			{
 				return false;
 			}
 
 			const float SafeRadius = FMath::Max(Config.ThreatEngageRadiusCm, 100.f);
-			const float ProximityAlpha = FMath::Clamp(1.f - (Snapshot.NearestLocalDawnThreatDistCm / SafeRadius), 0.f, 1.f);
-			const float ForceRatio = (Snapshot.LocalDawnThreatCount > 0)
-				? static_cast<float>(Snapshot.AliveDuskSoldiers.Num()) / static_cast<float>(Snapshot.LocalDawnThreatCount)
+			const float ProximityAlpha = FMath::Clamp(1.f - (Snapshot.NearestLocalEnemyThreatDistCm / SafeRadius), 0.f, 1.f);
+			const float ForceRatio = (Snapshot.LocalEnemyThreatCount > 0)
+				? static_cast<float>(Snapshot.AliveFriendlyUnits.Num()) / static_cast<float>(Snapshot.LocalEnemyThreatCount)
 				: 1.5f;
 			const float ForceBonus = FMath::Clamp((ForceRatio - 1.f) * 0.15f, -0.15f, 0.15f);
 
@@ -184,8 +184,8 @@ namespace
 
 		case EIFCommanderStrategicPlan::AttackKeep:
 		{
-			AIFTerritory* const DawnTerr = Snapshot.BestDawnKeepTerritory.Get();
-			AIFStructure* const DawnKeep = Snapshot.BestDawnKeep.Get();
+			AIFTerritory* const DawnTerr = Snapshot.BestEnemyKeepTerritory.Get();
+			AIFStructure* const DawnKeep = Snapshot.BestEnemyKeep.Get();
 			if (!IsValid(DawnTerr) || !IsValid(DawnKeep) || !DawnKeep->IsStructureAlive())
 			{
 				return false;
@@ -193,7 +193,7 @@ namespace
 
 			const bool bNeutralRemaining = Snapshot.BestNeutralTerritory.IsValid();
 			if (bNeutralRemaining
-				&& (Snapshot.BestDawnKeepDistCm > Config.SiegeKeepOpportunityRadiusCm || Snapshot.LocalDawnThreatCount > 0))
+				&& (Snapshot.BestEnemyKeepDistCm > Config.SiegeKeepOpportunityRadiusCm || Snapshot.LocalEnemyThreatCount > 0))
 			{
 				return false;
 			}
@@ -201,7 +201,7 @@ namespace
 			OutPlan.TargetTerritory = DawnTerr;
 			OutPlan.TargetActor = DawnKeep;
 			OutPlan.ObjectiveLocation = DawnKeep->GetActorLocation();
-			const float DistPenalty = FMath::Clamp(Snapshot.BestDawnKeepDistCm / 15000.f, 0.f, 0.15f);
+			const float DistPenalty = FMath::Clamp(Snapshot.BestEnemyKeepDistCm / 15000.f, 0.f, 0.15f);
 			OutPlan.Score = (bNeutralRemaining ? 0.70f : 0.86f) - DistPenalty;
 			return true;
 		}
@@ -243,7 +243,7 @@ bool FIFCommanderStrategicEvaluator::IsPlanStillValid(
 	{
 		const AIFTerritory* const Terr = Plan.TargetTerritory.Get();
 		return IsValid(Terr)
-			&& Terr->GetGenericTeamId().GetId() == IFTeamIds::Dusk
+			&& Terr->GetGenericTeamId().GetId() == IFTeamIds::TeamB
 			&& Terr == Snapshot.ThreatenedKeepTerritory.Get()
 			&& (Snapshot.bKeepRecentlyDamaged || Snapshot.bKeepFlagThreatened || Snapshot.KeepInvaderCount > 0);
 	}
@@ -251,7 +251,7 @@ bool FIFCommanderStrategicEvaluator::IsPlanStillValid(
 	{
 		const AIFTerritory* const Terr = Plan.TargetTerritory.Get();
 		return IsValid(Terr)
-			&& Terr->GetGenericTeamId().GetId() == IFTeamIds::Dusk
+			&& Terr->GetGenericTeamId().GetId() == IFTeamIds::TeamB
 			&& Terr == Snapshot.ThreatenedNonKeepTerritory.Get()
 			&& (Snapshot.bNonKeepFlagThreatened || Snapshot.TerritoryInvaderCount > 0);
 	}
@@ -261,15 +261,15 @@ bool FIFCommanderStrategicEvaluator::IsPlanStillValid(
 		{
 			return true;
 		}
-		if (Snapshot.LocalDawnThreatCount > 0)
+		if (Snapshot.LocalEnemyThreatCount > 0)
 		{
 			return false;
 		}
 		const bool bStillScattered = Snapshot.ArmyAverageSpreadCm > (Config.RegroupSpreadThresholdCm * 0.75f);
-		const bool bStillOutnumbered = Snapshot.PrimaryDuskKeepTerritory.IsValid()
-			&& Snapshot.AliveDawnCombatants.Num() > 0
-			&& static_cast<float>(Snapshot.AliveDuskSoldiers.Num())
-				< static_cast<float>(Snapshot.AliveDawnCombatants.Num()) * Config.OutnumberedRegroupRatio;
+		const bool bStillOutnumbered = Snapshot.PrimaryFriendlyKeepTerritory.IsValid()
+			&& Snapshot.AliveEnemyCombatants.Num() > 0
+			&& static_cast<float>(Snapshot.AliveFriendlyUnits.Num())
+				< static_cast<float>(Snapshot.AliveEnemyCombatants.Num()) * Config.OutnumberedRegroupRatio;
 		return bStillScattered || bStillOutnumbered;
 	}
 	case EIFCommanderStrategicPlan::CaptureTerritory:
@@ -280,11 +280,11 @@ bool FIFCommanderStrategicEvaluator::IsPlanStillValid(
 			return false;
 		}
 		const uint8 OwnerId = Terr->GetGenericTeamId().GetId();
-		if (OwnerId == IFTeamIds::Dusk)
+		if (OwnerId == IFTeamIds::TeamB)
 		{
 			return false;
 		}
-		if (OwnerId == IFTeamIds::Dawn && Terr->HasActiveKeep())
+		if (OwnerId == IFTeamIds::TeamA && Terr->HasActiveKeep())
 		{
 			return false;
 		}
@@ -309,7 +309,7 @@ bool FIFCommanderStrategicEvaluator::IsPlanStillValid(
 		const AIFTerritory* const Terr = Plan.TargetTerritory.Get();
 		const AIFStructure* const Keep = Cast<AIFStructure>(Plan.TargetActor.Get());
 		return IsValid(Terr)
-			&& Terr->GetGenericTeamId().GetId() == IFTeamIds::Dawn
+			&& Terr->GetGenericTeamId().GetId() == IFTeamIds::TeamA
 			&& IsValid(Keep)
 			&& Keep->IsStructureAlive();
 	}

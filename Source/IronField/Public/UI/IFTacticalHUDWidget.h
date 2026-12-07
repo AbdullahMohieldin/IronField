@@ -142,7 +142,7 @@ private:
 	void HandleDemolishStructureRequested();
 	void HandleToggleGateRequested();
 	void HandleRecruitWorkerRequested();
-	void HandleRecruitSoldierRequested();
+	void HandleRecruitCombatUnitRequested();
 
 	UFUNCTION()
 	void HandleRecruitmentQueueChanged(uint8 TeamId);

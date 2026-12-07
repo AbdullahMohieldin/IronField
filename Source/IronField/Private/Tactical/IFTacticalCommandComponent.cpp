@@ -6,7 +6,7 @@
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFPlayerCharacter.h"
-#include "Character/IFSoldierCharacter.h"
+#include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -480,7 +480,7 @@ void UIFTacticalCommandComponent::CancelFormationDragPreview()
 
 void UIFTacticalCommandComponent::ClearSelection()
 {
-	const bool bClearedSoldiers = SelectionState.ClearSelection([this](AIFSoldierCharacter* Soldier) { UnbindSoldierDeath(Soldier); });
+	const bool bClearedSoldiers = SelectionState.ClearSelection([this](AIFUnitCharacter* Soldier) { UnbindSoldierDeath(Soldier); });
 	SelectionState.ClearWorkerSelection([this](AIFWorker* Worker) { UnbindWorkerDeath(Worker); });
 	if (bClearedSoldiers)
 	{
@@ -895,7 +895,7 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 		TacticalCameraRig,
 		[PlayerPawn](const AActor* Candidate)
 		{
-			if (const AIFSoldierCharacter* const Soldier = Cast<AIFSoldierCharacter>(Candidate))
+			if (const AIFUnitCharacter* const Soldier = Cast<AIFUnitCharacter>(Candidate))
 			{
 				return Soldier->IsAlive() && IFTeamUtils::AreFriendly(PlayerPawn, Soldier);
 			}
@@ -906,7 +906,7 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 			return false;
 		});
 
-	AIFSoldierCharacter* const HitSoldier = Cast<AIFSoldierCharacter>(HitActor);
+	AIFUnitCharacter* const HitSoldier = Cast<AIFUnitCharacter>(HitActor);
 	AIFWorker* const HitWorker = Cast<AIFWorker>(HitActor);
 	const bool bShiftDown = IsSelectModifierDown();
 
@@ -924,8 +924,8 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 			if (SelectionState.ToggleSoldierInSelection(
 				HitSoldier,
 				bIsTacticalModeActive,
-				[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); },
-				[this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); }))
+				[this](AIFUnitCharacter* S) { BindSoldierDeath(S); },
+				[this](AIFUnitCharacter* S) { UnbindSoldierDeath(S); }))
 			{
 				BroadcastSelectionCount();
 			}
@@ -935,14 +935,14 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 			SelectionState.ReplaceSelection(
 				{ HitSoldier },
 				bIsTacticalModeActive,
-				[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); },
-				[this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); });
+				[this](AIFUnitCharacter* S) { BindSoldierDeath(S); },
+				[this](AIFUnitCharacter* S) { UnbindSoldierDeath(S); });
 			BroadcastSelectionCount();
 		}
 	}
 	else if (IsValid(HitWorker))
 	{
-		if (SelectionState.ClearSelection([this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); }))
+		if (SelectionState.ClearSelection([this](AIFUnitCharacter* S) { UnbindSoldierDeath(S); }))
 		{
 			BroadcastSelectionCount();
 		}
@@ -996,7 +996,7 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 		return;
 	}
 
-	TArray<AIFSoldierCharacter*> BoxedSoldiers;
+	TArray<AIFUnitCharacter*> BoxedSoldiers;
 	FIFTacticalSelectionState::GatherSoldiersInMarqueeBox(World, PC, PlayerPawn, StartPos, EndPos, BoxedSoldiers);
 
 	TArray<AIFWorker*> BoxedWorkers;
@@ -1022,7 +1022,7 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 			if (SelectionState.AddToSelection(
 				BoxedSoldiers,
 				bIsTacticalModeActive,
-				[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); }))
+				[this](AIFUnitCharacter* S) { BindSoldierDeath(S); }))
 			{
 				BroadcastSelectionCount();
 			}
@@ -1032,14 +1032,14 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 			SelectionState.ReplaceSelection(
 				BoxedSoldiers,
 				bIsTacticalModeActive,
-				[this](AIFSoldierCharacter* S) { BindSoldierDeath(S); },
-				[this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); });
+				[this](AIFUnitCharacter* S) { BindSoldierDeath(S); },
+				[this](AIFUnitCharacter* S) { UnbindSoldierDeath(S); });
 			BroadcastSelectionCount();
 		}
 	}
 	else if (!BoxedWorkers.IsEmpty())
 	{
-		if (SelectionState.ClearSelection([this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); }))
+		if (SelectionState.ClearSelection([this](AIFUnitCharacter* S) { UnbindSoldierDeath(S); }))
 		{
 			BroadcastSelectionCount();
 		}
@@ -1065,17 +1065,17 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 	}
 }
 
-void UIFTacticalCommandComponent::SetHighlightedHostileTarget(AIFSoldierCharacter* HostileSoldier)
+void UIFTacticalCommandComponent::SetHighlightedHostileTarget(AIFUnitCharacter* HostileSoldier)
 {
 	SelectionState.SetHighlightedHostileTarget(
 		HostileSoldier,
-		[this](AIFSoldierCharacter* H) { BindHostileDeath(H); },
-		[this](AIFSoldierCharacter* H) { UnbindHostileDeath(H); });
+		[this](AIFUnitCharacter* H) { BindHostileDeath(H); },
+		[this](AIFUnitCharacter* H) { UnbindHostileDeath(H); });
 }
 
 void UIFTacticalCommandComponent::ClearHighlightedHostileTarget()
 {
-	SelectionState.ClearHighlightedHostileTarget([this](AIFSoldierCharacter* H) { UnbindHostileDeath(H); });
+	SelectionState.ClearHighlightedHostileTarget([this](AIFUnitCharacter* H) { UnbindHostileDeath(H); });
 }
 
 void UIFTacticalCommandComponent::SetHighlightedHostileStructure(AIFStructure* HostileStructure)
@@ -1091,7 +1091,7 @@ void UIFTacticalCommandComponent::ClearHighlightedHostileStructure()
 	SelectionState.ClearHighlightedHostileStructure([this](AIFStructure* S) { UnbindStructureDestroyed(S); });
 }
 
-void UIFTacticalCommandComponent::BindSoldierDeath(AIFSoldierCharacter* Soldier)
+void UIFTacticalCommandComponent::BindSoldierDeath(AIFUnitCharacter* Soldier)
 {
 	if (IsValid(Soldier))
 	{
@@ -1099,7 +1099,7 @@ void UIFTacticalCommandComponent::BindSoldierDeath(AIFSoldierCharacter* Soldier)
 	}
 }
 
-void UIFTacticalCommandComponent::UnbindSoldierDeath(AIFSoldierCharacter* Soldier)
+void UIFTacticalCommandComponent::UnbindSoldierDeath(AIFUnitCharacter* Soldier)
 {
 	if (IsValid(Soldier))
 	{
@@ -1123,7 +1123,7 @@ void UIFTacticalCommandComponent::UnbindWorkerDeath(AIFWorker* Worker)
 	}
 }
 
-void UIFTacticalCommandComponent::BindHostileDeath(AIFSoldierCharacter* Hostile)
+void UIFTacticalCommandComponent::BindHostileDeath(AIFUnitCharacter* Hostile)
 {
 	if (IsValid(Hostile))
 	{
@@ -1131,7 +1131,7 @@ void UIFTacticalCommandComponent::BindHostileDeath(AIFSoldierCharacter* Hostile)
 	}
 }
 
-void UIFTacticalCommandComponent::UnbindHostileDeath(AIFSoldierCharacter* Hostile)
+void UIFTacticalCommandComponent::UnbindHostileDeath(AIFUnitCharacter* Hostile)
 {
 	if (IsValid(Hostile))
 	{
@@ -1168,8 +1168,8 @@ void UIFTacticalCommandComponent::UnbindStructureDestroyed(AIFStructure* Structu
 
 void UIFTacticalCommandComponent::HandleSelectedSoldierDied(AIFBaseCharacter* DeadCharacter)
 {
-	AIFSoldierCharacter* const DeadSoldier = Cast<AIFSoldierCharacter>(DeadCharacter);
-	if (SelectionState.HandleSelectedSoldierDied(DeadSoldier, [this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); }))
+	AIFUnitCharacter* const DeadSoldier = Cast<AIFUnitCharacter>(DeadCharacter);
+	if (SelectionState.HandleSelectedSoldierDied(DeadSoldier, [this](AIFUnitCharacter* S) { UnbindSoldierDeath(S); }))
 	{
 		BroadcastSelectionCount();
 	}
@@ -1219,7 +1219,7 @@ void UIFTacticalCommandComponent::HandleBuildPlacementModeChanged(bool bIsPlacem
 
 void UIFTacticalCommandComponent::PruneInvalidSoldiers()
 {
-	if (SelectionState.PruneInvalidSoldiers([this](AIFSoldierCharacter* S) { UnbindSoldierDeath(S); }))
+	if (SelectionState.PruneInvalidSoldiers([this](AIFUnitCharacter* S) { UnbindSoldierDeath(S); }))
 	{
 		BroadcastSelectionCount();
 	}
@@ -1376,7 +1376,7 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		ClearHighlightedHostileStructure();
 		bCommandHandledOnPress = true;
 
-		TArray<AIFSoldierCharacter*> AliveSquad;
+		TArray<AIFUnitCharacter*> AliveSquad;
 		TArray<FVector> AliveLocations;
 		FVector UnusedCentroid = FVector::ZeroVector;
 		SelectionState.GatherAliveSelectedSquad(AliveSquad, AliveLocations, UnusedCentroid);
@@ -1405,7 +1405,7 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 			FormationSubsystem->IssueGroupAttackOrder(GroupId, TargetActor, ActiveFormationType);
 		}
 
-		SetHighlightedHostileTarget(Cast<AIFSoldierCharacter>(TargetActor));
+		SetHighlightedHostileTarget(Cast<AIFUnitCharacter>(TargetActor));
 		const FVector MarkerLoc = TargetActor->GetActorLocation();
 		SpawnOrderMarkerVFX(EIFTacticalOrderType::AttackTarget, MarkerLoc, TargetActor);
 		OnOrderIssued.Broadcast(EIFTacticalOrderType::AttackTarget, MarkerLoc);
@@ -1419,7 +1419,7 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		ClearHighlightedHostileTarget();
 		bCommandHandledOnPress = true;
 
-		TArray<AIFSoldierCharacter*> AliveSquad;
+		TArray<AIFUnitCharacter*> AliveSquad;
 		TArray<FVector> AliveLocations;
 		FVector UnusedCentroid = FVector::ZeroVector;
 		SelectionState.GatherAliveSelectedSquad(AliveSquad, AliveLocations, UnusedCentroid);
@@ -1539,7 +1539,7 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview(const FVector& Curr
 		return;
 	}
 
-	TArray<AIFSoldierCharacter*> ActiveSquad;
+	TArray<AIFUnitCharacter*> ActiveSquad;
 	TArray<FVector> SoldierLocations;
 	FVector SquadCentroid = FVector::ZeroVector;
 	SelectionState.GatherAliveSelectedSquad(ActiveSquad, SoldierLocations, SquadCentroid);
@@ -1636,7 +1636,7 @@ void UIFTacticalCommandComponent::IssueFormationMoveOrder(const FVector& AnchorP
 
 	ClearHighlightedHostileTarget();
 
-	TArray<AIFSoldierCharacter*> ActiveSquad;
+	TArray<AIFUnitCharacter*> ActiveSquad;
 	TArray<FVector> SoldierLocations;
 	FVector SquadCentroid = FVector::ZeroVector;
 	SelectionState.GatherAliveSelectedSquad(ActiveSquad, SoldierLocations, SquadCentroid);

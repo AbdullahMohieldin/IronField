@@ -6,7 +6,7 @@
 #include "IFFormationTypes.generated.h"
 
 class AActor;
-class AIFSoldierCharacter;
+class AIFUnitCharacter;
 
 UENUM(BlueprintType)
 enum class EIFFormationOrderType : uint8
@@ -30,7 +30,7 @@ enum class EIFFormationMarchState : uint8
 };
 
 UENUM(BlueprintType)
-enum class EIFSoldierUnitState : uint8
+enum class EIFUnitState : uint8
 {
 	Settled,
 	MovingToSlot,
@@ -50,9 +50,9 @@ struct FIFFormationLocalSlot
 /** Per-member runtime state managed centrally by UIFFormationSubsystem (zero per-soldier tick). */
 struct FIFOrderGroupMember
 {
-	TWeakObjectPtr<AIFSoldierCharacter> Soldier;
+	TWeakObjectPtr<AIFUnitCharacter> Soldier;
 	int32 SlotIndex = INDEX_NONE;
-	EIFSoldierUnitState UnitState = EIFSoldierUnitState::Settled;
+	EIFUnitState UnitState = EIFUnitState::Settled;
 	TWeakObjectPtr<AActor> CombatTarget;
 	float TargetLockedUntilTime = 0.f;
 	float NextAttackAllowedTime = 0.f;

@@ -8,7 +8,7 @@
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
-#include "Character/IFDuskCommanderCharacter.h"
+#include "Character/IFCommanderCharacter.h"
 #include "Combat/IFPlayerCombatComponent.h"
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFGameState.h"
@@ -65,7 +65,7 @@ void UIFBTService_CommanderTactics::TickNode(UBehaviorTreeComponent& OwnerComp, 
 
 	AAIController* const AIController = OwnerComp.GetAIOwner();
 	UBlackboardComponent* const BB = OwnerComp.GetBlackboardComponent();
-	AIFDuskCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFDuskCommanderCharacter>(AIController->GetPawn()) : nullptr;
+	AIFCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFCommanderCharacter>(AIController->GetPawn()) : nullptr;
 	UWorld* const World = IsValid(Commander) ? Commander->GetWorld() : nullptr;
 
 	if (!IsValid(AIController) || !IsValid(BB) || !IsValid(Commander) || Commander->IsDead() || !IsValid(World))

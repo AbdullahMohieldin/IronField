@@ -5,7 +5,7 @@
 
 class AActor;
 class AIFBaseCharacter;
-class AIFSoldierCharacter;
+class AIFUnitCharacter;
 class AIFStructure;
 class AIFTerritory;
 
@@ -84,8 +84,8 @@ struct FIFCommanderBattlefieldSnapshot
 	bool bCommanderRetreating = false;
 	FVector CommanderLocation = FVector::ZeroVector;
 
-	TArray<AIFSoldierCharacter*> AliveDuskSoldiers;
-	TArray<AIFBaseCharacter*> AliveDawnCombatants;
+	TArray<AIFUnitCharacter*> AliveFriendlyUnits;
+	TArray<AIFBaseCharacter*> AliveEnemyCombatants;
 	FVector ArmyCentroid = FVector::ZeroVector;
 	float ArmyAverageSpreadCm = 0.f;
 
@@ -93,10 +93,10 @@ struct FIFCommanderBattlefieldSnapshot
 	EIFFormationMarchState MainGroupMarchState = EIFFormationMarchState::IdleHolding;
 	EIFFormationOrderType MainGroupOrderType = EIFFormationOrderType::Hold;
 
-	TWeakObjectPtr<AIFTerritory> PrimaryDuskKeepTerritory;
-	TWeakObjectPtr<AIFStructure> PrimaryDuskKeep;
-	float DuskKeepHealthPercent = 1.f;
-	float SecondsSinceDuskKeepDamaged = TNumericLimits<float>::Max();
+	TWeakObjectPtr<AIFTerritory> PrimaryFriendlyKeepTerritory;
+	TWeakObjectPtr<AIFStructure> PrimaryFriendlyKeep;
+	float FriendlyKeepHealthPercent = 1.f;
+	float SecondsSinceFriendlyKeepDamaged = TNumericLimits<float>::Max();
 
 	TWeakObjectPtr<AIFTerritory> ThreatenedKeepTerritory;
 	TWeakObjectPtr<AIFBaseCharacter> NearestKeepInvader;
@@ -112,16 +112,16 @@ struct FIFCommanderBattlefieldSnapshot
 	TWeakObjectPtr<AIFTerritory> BestNeutralTerritory;
 	float BestNeutralDistCm = 0.f;
 
-	TWeakObjectPtr<AIFTerritory> BestUnfortifiedDawnTerritory;
-	float BestUnfortifiedDawnDistCm = 0.f;
+	TWeakObjectPtr<AIFTerritory> BestUnfortifiedEnemyTerritory;
+	float BestUnfortifiedEnemyDistCm = 0.f;
 
-	TWeakObjectPtr<AIFTerritory> BestDawnKeepTerritory;
-	TWeakObjectPtr<AIFStructure> BestDawnKeep;
-	float BestDawnKeepDistCm = 0.f;
+	TWeakObjectPtr<AIFTerritory> BestEnemyKeepTerritory;
+	TWeakObjectPtr<AIFStructure> BestEnemyKeep;
+	float BestEnemyKeepDistCm = 0.f;
 
-	TWeakObjectPtr<AIFBaseCharacter> NearestLocalDawnThreat;
-	float NearestLocalDawnThreatDistCm = 0.f;
-	int32 LocalDawnThreatCount = 0;
+	TWeakObjectPtr<AIFBaseCharacter> NearestLocalEnemyThreat;
+	float NearestLocalEnemyThreatDistCm = 0.f;
+	int32 LocalEnemyThreatCount = 0;
 
 	float EconomicExpansionBonus = 0.f;
 };

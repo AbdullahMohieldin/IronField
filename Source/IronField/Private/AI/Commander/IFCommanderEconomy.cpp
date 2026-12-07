@@ -43,8 +43,8 @@ FIFCommanderEconomyPlan FIFCommanderEconomyEvaluator::Evaluate(
 	const int32 Stone = Snapshot.Balances.Stone;
 	const int32 Gold = Snapshot.Balances.Gold;
 
-	const bool bNeedsBarracks = (Snapshot.DuskBarracksCount == 0);
-	const bool bWantsGoldMine = (Snapshot.DuskGoldMineCount == 0);
+	const bool bNeedsBarracks = (Snapshot.FriendlyBarracksCount == 0);
+	const bool bWantsGoldMine = (Snapshot.FriendlyGoldMineCount == 0);
 	const int32 PlannedWoodNeed = (bNeedsBarracks ? Snapshot.BarracksCost.Wood : 0)
 		+ (bWantsGoldMine ? (Snapshot.GoldMineCost.Wood + Config.WoodReserveForGoldMine) : 0);
 	const int32 PlannedStoneNeed = bNeedsBarracks ? Snapshot.BarracksCost.Stone : 0;
@@ -84,7 +84,7 @@ FIFCommanderEconomyPlan FIFCommanderEconomyEvaluator::Evaluate(
 	}
 
 	float GoldPriority = 0.65f;
-	if (Gold < Snapshot.SoldierRecruitGoldCost)
+	if (Gold < Snapshot.CombatUnitRecruitGoldCost)
 	{
 		GoldPriority = 1.05f;
 	}
@@ -228,8 +228,8 @@ FIFCommanderEconomyPlan FIFCommanderEconomyEvaluator::Evaluate(
 	const int32 WoodAvailableForGoldMine = Snapshot.Balances.Wood - WoodReservedForBarracks;
 
 	if (!Snapshot.bUnderMilitaryEmergency
-		&& Snapshot.DuskGoldMineCount < 1
-		&& Snapshot.AliveDuskWorkers.Num() >= 2
+		&& Snapshot.FriendlyGoldMineCount < 1
+		&& Snapshot.AliveFriendlyWorkers.Num() >= 2
 		&& WoodAvailableForGoldMine >= (Snapshot.GoldMineCost.Wood + Config.WoodReserveForGoldMine)
 		&& Snapshot.PrimaryKeepTerritory.IsValid())
 	{
@@ -237,22 +237,22 @@ FIFCommanderEconomyPlan FIFCommanderEconomyEvaluator::Evaluate(
 	}
 
 	// 6. Recruitment Decisions (shared recruitment subsystem; Keep -> Worker, Barracks -> Soldier).
-	const int32 TotalSoldiers = Snapshot.AliveDuskSoldiers + Snapshot.QueuedSoldiers;
-	const int32 TotalWorkers = Snapshot.AliveDuskWorkers.Num() + Snapshot.QueuedWorkers;
-	const bool bHasValidBarracks = Snapshot.DuskBarracksCount > 0 && Snapshot.PrimaryBarracks.IsValid();
+	const int32 TotalCombatUnits = Snapshot.AliveFriendlyUnits + Snapshot.QueuedCombatUnits;
+	const int32 TotalWorkers = Snapshot.AliveFriendlyWorkers.Num() + Snapshot.QueuedWorkers;
+	const bool bHasValidBarracks = Snapshot.FriendlyBarracksCount > 0 && Snapshot.PrimaryBarracks.IsValid();
 	const bool bNeedSoldiersUrgently = Snapshot.bUnderMilitaryEmergency
-		|| TotalSoldiers < FMath::Max(6, Snapshot.AliveDawnCombatants);
+		|| TotalCombatUnits < FMath::Max(6, Snapshot.AliveEnemyCombatants);
 
 	if (bHasValidBarracks
-		&& TotalSoldiers < Config.TargetSoldierCount
-		&& Snapshot.QueuedSoldiers < 2
-		&& Snapshot.Balances.Gold >= Snapshot.SoldierRecruitGoldCost)
+		&& TotalCombatUnits < Config.TargetCombatUnitCount
+		&& Snapshot.QueuedCombatUnits < 2
+		&& Snapshot.Balances.Gold >= Snapshot.CombatUnitRecruitGoldCost)
 	{
 		Plan.bShouldRecruitSoldier = true;
 	}
 
 	const int32 RemainingGoldAfterSoldier = Snapshot.Balances.Gold
-		- (Plan.bShouldRecruitSoldier ? Snapshot.SoldierRecruitGoldCost : 0);
+		- (Plan.bShouldRecruitSoldier ? Snapshot.CombatUnitRecruitGoldCost : 0);
 
 	// Only recruit additional workers when useful safe work exists and military emergencies don't require all Gold.
 	if ((!bNeedSoldiersUrgently || !bHasValidBarracks)
@@ -267,9 +267,9 @@ FIFCommanderEconomyPlan FIFCommanderEconomyEvaluator::Evaluate(
 	// 7. Expansion coupling: boost CaptureTerritory when accessing valuable neutral resources justifies military risk.
 	const bool bLocalResourcesScarce = (Snapshot.SafeFriendlyWoodRemaining < 80 || Snapshot.SafeFriendlyStoneRemaining < 80);
 	const bool bRichNeutralResources = (Snapshot.SafeNeutralWoodRemaining + Snapshot.SafeNeutralStoneRemaining) >= 120;
-	const bool bMilitaryStrongEnough = Snapshot.AliveDuskSoldiers >= 3
-		&& (Snapshot.AliveDawnCombatants == 0
-			|| static_cast<float>(Snapshot.AliveDuskSoldiers) >= static_cast<float>(Snapshot.AliveDawnCombatants) * 0.70f);
+	const bool bMilitaryStrongEnough = Snapshot.AliveFriendlyUnits >= 3
+		&& (Snapshot.AliveEnemyCombatants == 0
+			|| static_cast<float>(Snapshot.AliveFriendlyUnits) >= static_cast<float>(Snapshot.AliveEnemyCombatants) * 0.70f);
 
 	if (!Snapshot.bUnderMilitaryEmergency
 		&& bMilitaryStrongEnough

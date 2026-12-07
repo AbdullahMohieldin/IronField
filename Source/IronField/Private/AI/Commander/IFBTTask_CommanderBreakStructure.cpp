@@ -5,7 +5,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
-#include "Character/IFDuskCommanderCharacter.h"
+#include "Character/IFCommanderCharacter.h"
 #include "Combat/IFPlayerCombatComponent.h"
 #include "Combat/IFTeamTypes.h"
 #include "Engine/World.h"
@@ -30,7 +30,7 @@ namespace
 		return YawError;
 	}
 
-	bool IsValidBreakTarget(const AIFDuskCommanderCharacter& Commander, const AIFStructure* Structure)
+	bool IsValidBreakTarget(const AIFCommanderCharacter& Commander, const AIFStructure* Structure)
 	{
 		if (!IsValid(Structure) || !Structure->IsStructureAlive() || !IFTeamUtils::AreHostile(&Commander, Structure))
 		{
@@ -57,7 +57,7 @@ EBTNodeResult::Type UIFBTTask_CommanderBreakStructure::ExecuteTask(UBehaviorTree
 {
 	AAIController* const AIController = OwnerComp.GetAIOwner();
 	UBlackboardComponent* const BB = OwnerComp.GetBlackboardComponent();
-	AIFDuskCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFDuskCommanderCharacter>(AIController->GetPawn()) : nullptr;
+	AIFCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFCommanderCharacter>(AIController->GetPawn()) : nullptr;
 	UIFPlayerCombatComponent* const Combat = IsValid(Commander) ? Commander->GetCommanderCombatComponent() : nullptr;
 	const AIFStructure* const Structure = IsValid(BB) ? Cast<AIFStructure>(BB->GetValueAsObject(StructureKey.SelectedKeyName)) : nullptr;
 	const UWorld* const World = IsValid(Commander) ? Commander->GetWorld() : nullptr;
@@ -102,7 +102,7 @@ void UIFBTTask_CommanderBreakStructure::TickTask(UBehaviorTreeComponent& OwnerCo
 
 	AAIController* const AIController = OwnerComp.GetAIOwner();
 	UBlackboardComponent* const BB = OwnerComp.GetBlackboardComponent();
-	AIFDuskCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFDuskCommanderCharacter>(AIController->GetPawn()) : nullptr;
+	AIFCommanderCharacter* const Commander = IsValid(AIController) ? Cast<AIFCommanderCharacter>(AIController->GetPawn()) : nullptr;
 	UIFPlayerCombatComponent* const Combat = IsValid(Commander) ? Commander->GetCommanderCombatComponent() : nullptr;
 	const AIFStructure* const Structure = IsValid(BB) ? Cast<AIFStructure>(BB->GetValueAsObject(StructureKey.SelectedKeyName)) : nullptr;
 	const UWorld* const World = IsValid(Commander) ? Commander->GetWorld() : nullptr;

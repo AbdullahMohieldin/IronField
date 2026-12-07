@@ -32,7 +32,7 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	InitBtn(DemolishStructureButton);
 	InitBtn(ToggleGateButton);
 	InitBtn(RecruitWorkerButton);
-	InitBtn(RecruitSoldierButton);
+	InitBtn(RecruitCombatUnitButton);
 
 	if (IsValid(MoveStructureButton))
 	{
@@ -50,9 +50,9 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	{
 		RecruitWorkerButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitWorkerClicked);
 	}
-	if (IsValid(RecruitSoldierButton))
+	if (IsValid(RecruitCombatUnitButton))
 	{
-		RecruitSoldierButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSoldierClicked);
+		RecruitCombatUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked);
 	}
 }
 
@@ -75,9 +75,9 @@ void UIFStructureActionBarWidget::NativeDestruct()
 	{
 		RecruitWorkerButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitWorkerClicked);
 	}
-	if (IsValid(RecruitSoldierButton))
+	if (IsValid(RecruitCombatUnitButton))
 	{
-		RecruitSoldierButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSoldierClicked);
+		RecruitCombatUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked);
 	}
 	Super::NativeDestruct();
 }
@@ -163,9 +163,9 @@ void UIFStructureActionBarWidget::ClearStructure()
 	{
 		RecruitWorkerButton->SetVisibility(ESlateVisibility::Collapsed);
 	}
-	if (IsValid(RecruitSoldierButton))
+	if (IsValid(RecruitCombatUnitButton))
 	{
-		RecruitSoldierButton->SetVisibility(ESlateVisibility::Collapsed);
+		RecruitCombatUnitButton->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	if (IsValid(RecruitQueueText))
 	{
@@ -191,9 +191,9 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 	{
 		RecruitWorkerButton->SetVisibility(bShowWorkerRecruit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
-	if (IsValid(RecruitSoldierButton))
+	if (IsValid(RecruitCombatUnitButton))
 	{
-		RecruitSoldierButton->SetVisibility(bShowSoldierRecruit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		RecruitCombatUnitButton->SetVisibility(bShowSoldierRecruit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 	if (IsValid(RecruitQueueText))
 	{
@@ -232,14 +232,14 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 
 	if (bShowSoldierRecruit)
 	{
-		if (IsValid(RecruitSoldierButton))
+		if (IsValid(RecruitCombatUnitButton))
 		{
-			RecruitSoldierButton->SetIsEnabled(Recruit->CanRecruit(TeamId, EIFRecruitUnitType::Soldier, Structure));
+			RecruitCombatUnitButton->SetIsEnabled(Recruit->CanRecruit(TeamId, EIFRecruitUnitType::CombatUnit, Structure));
 		}
-		if (IsValid(RecruitSoldierLabel))
+		if (IsValid(RecruitCombatUnitLabel))
 		{
-			const int32 CostGold = Recruit->GetRecruitCostGold(EIFRecruitUnitType::Soldier);
-			RecruitSoldierLabel->SetText(FText::FromString(FString::Printf(TEXT("SOLDIER (%dG)"), CostGold)));
+			const int32 CostGold = Recruit->GetRecruitCostGold(EIFRecruitUnitType::CombatUnit);
+			RecruitCombatUnitLabel->SetText(FText::FromString(FString::Printf(TEXT("SOLDIER (%dG)"), CostGold)));
 		}
 	}
 
@@ -341,9 +341,9 @@ void UIFStructureActionBarWidget::HandleRecruitWorkerClicked()
 	ReturnFocusToViewport();
 }
 
-void UIFStructureActionBarWidget::HandleRecruitSoldierClicked()
+void UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked()
 {
-	OnRecruitSoldierRequested.ExecuteIfBound();
+	OnRecruitCombatUnitRequested.ExecuteIfBound();
 	ReturnFocusToViewport();
 }
 

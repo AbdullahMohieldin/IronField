@@ -8,7 +8,7 @@ class APawn;
 class UWorld;
 
 /**
- * Shared utility-scored breach target selector used by both AIFDuskCommanderAIController (troop macro orders)
+ * Shared utility-scored breach target selector used by both AIFCommanderAIController (troop macro orders)
  * and UIFBTService_CommanderTactics (Commander personal BT) so soldiers and Commander pick consistent,
  * sticky, nearby breach points instead of flapping when enemies shift behind walls.
  */

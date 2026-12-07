@@ -8,7 +8,7 @@
 
 class AIFTerritory;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnTerritoryCountsChanged, int32, DawnCount, int32, NeutralCount, int32, DuskCount);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnTerritoryCountsChanged, int32, TeamACount, int32, NeutralCount, int32, TeamBCount);
 
 UCLASS()
 class IRONFIELD_API AIFGameState : public AGameStateBase
@@ -40,7 +40,7 @@ public:
 	void RegisterTerritory(AIFTerritory* Territory);
 	void UnregisterTerritory(AIFTerritory* Territory);
 	int32 CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const;
-	void GetTerritoryCounts(int32& OutDawnCount, int32& OutNeutralCount, int32& OutDuskCount) const;
+	void GetTerritoryCounts(int32& OutTeamACount, int32& OutNeutralCount, int32& OutTeamBCount) const;
 	const TArray<TWeakObjectPtr<AIFTerritory>>& GetRegisteredTerritories() const { return RegisteredTerritories; }
 	AIFTerritory* FindTerritoryAtLocation(const FVector& WorldLocation) const;
 	AIFTerritory* FindTerritoryContainingBox(const FVector& WorldCenter, const FVector2D& HalfExtents, float YawDegrees) const;

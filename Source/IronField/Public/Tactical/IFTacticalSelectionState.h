@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Templates/Function.h"
 
-class AIFSoldierCharacter;
+class AIFUnitCharacter;
 class AIFStructure;
 class AIFWorker;
 class APawn;
@@ -16,30 +16,30 @@ class UWorld;
  */
 struct IRONFIELD_API FIFTacticalSelectionState
 {
-	bool ClearSelection(TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath);
+	bool ClearSelection(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
 	void ReplaceSelection(
-		const TArray<AIFSoldierCharacter*>& NewSoldiers,
+		const TArray<AIFUnitCharacter*>& NewSoldiers,
 		bool bShowRingsNow,
-		TFunctionRef<void(AIFSoldierCharacter*)> BindDeath,
-		TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath);
+		TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
+		TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
 	bool AddToSelection(
-		const TArray<AIFSoldierCharacter*>& SoldiersToAdd,
+		const TArray<AIFUnitCharacter*>& SoldiersToAdd,
 		bool bShowRingsNow,
-		TFunctionRef<void(AIFSoldierCharacter*)> BindDeath);
+		TFunctionRef<void(AIFUnitCharacter*)> BindDeath);
 
 	bool ToggleSoldierInSelection(
-		AIFSoldierCharacter* Soldier,
+		AIFUnitCharacter* Soldier,
 		bool bShowRingsNow,
-		TFunctionRef<void(AIFSoldierCharacter*)> BindDeath,
-		TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath);
+		TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
+		TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
 	bool HandleSelectedSoldierDied(
-		AIFSoldierCharacter* DeadSoldier,
-		TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath);
+		AIFUnitCharacter* DeadSoldier,
+		TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
-	bool PruneInvalidSoldiers(TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath);
+	bool PruneInvalidSoldiers(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
 	void SetSelectedSoldierRingsVisible(bool bVisible);
 
@@ -47,7 +47,7 @@ struct IRONFIELD_API FIFTacticalSelectionState
 	bool IsSelectionEmpty() const { return SelectedSoldiers.IsEmpty(); }
 
 	void GatherAliveSelectedSquad(
-		TArray<AIFSoldierCharacter*>& OutSquad,
+		TArray<AIFUnitCharacter*>& OutSquad,
 		TArray<FVector>& OutLocations,
 		FVector& OutCentroid) const;
 
@@ -57,15 +57,15 @@ struct IRONFIELD_API FIFTacticalSelectionState
 		const APawn* PlayerPawn,
 		const FVector2D& StartPos,
 		const FVector2D& EndPos,
-		TArray<AIFSoldierCharacter*>& OutSoldiers);
+		TArray<AIFUnitCharacter*>& OutSoldiers);
 
 	void SetHighlightedHostileTarget(
-		AIFSoldierCharacter* HostileSoldier,
-		TFunctionRef<void(AIFSoldierCharacter*)> BindDeath,
-		TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath);
+		AIFUnitCharacter* HostileSoldier,
+		TFunctionRef<void(AIFUnitCharacter*)> BindDeath,
+		TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
 
-	void ClearHighlightedHostileTarget(TFunctionRef<void(AIFSoldierCharacter*)> UnbindDeath);
-	AIFSoldierCharacter* GetHighlightedHostileTarget() const { return HighlightedHostileTarget.Get(); }
+	void ClearHighlightedHostileTarget(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath);
+	AIFUnitCharacter* GetHighlightedHostileTarget() const { return HighlightedHostileTarget.Get(); }
 
 	void SetHighlightedHostileStructure(
 		AIFStructure* HostileStructure,
@@ -123,9 +123,9 @@ struct IRONFIELD_API FIFTacticalSelectionState
 	const FVector2D& GetMarqueeCurrentScreenPos() const { return MarqueeCurrentScreenPos; }
 
 private:
-	TArray<TWeakObjectPtr<AIFSoldierCharacter>> SelectedSoldiers;
+	TArray<TWeakObjectPtr<AIFUnitCharacter>> SelectedSoldiers;
 	TArray<TWeakObjectPtr<AIFWorker>> SelectedWorkers;
-	TWeakObjectPtr<AIFSoldierCharacter> HighlightedHostileTarget;
+	TWeakObjectPtr<AIFUnitCharacter> HighlightedHostileTarget;
 	TWeakObjectPtr<AIFStructure> HighlightedHostileStructure;
 
 	FVector2D MarqueeStartScreenPos = FVector2D::ZeroVector;

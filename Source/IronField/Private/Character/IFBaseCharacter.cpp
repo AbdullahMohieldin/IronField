@@ -2,7 +2,7 @@
 
 #include "AI/IFFormationSubsystem.h"
 #include "Animation/AnimInstance.h"
-#include "Character/IFSoldierCharacter.h"
+#include "Character/IFUnitCharacter.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFCombatTypes.h"
 #include "Components/CapsuleComponent.h"
@@ -35,8 +35,8 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Ignore);
+		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
+		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
 		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
@@ -116,8 +116,8 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Ignore);
+		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
+		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
 		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
@@ -144,24 +144,24 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
-	if (OwnChannel == IFCollision::PawnDawn)
+	if (OwnChannel == IFCollision::PawnTeamA)
 	{
 		// Same-team capsules ignore each other (UIFSquadSubsystem handles soft spacing); enemies block solidly.
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Ignore);
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Block);
+		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
+		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Block);
 		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	}
-	else if (OwnChannel == IFCollision::PawnDusk)
+	else if (OwnChannel == IFCollision::PawnTeamB)
 	{
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Ignore);
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Block);
+		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
+		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Block);
 		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	}
 	else
 	{
 		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDawn, ECR_Block);
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnDusk, ECR_Block);
+		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Block);
+		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Block);
 	}
 }
 
@@ -237,7 +237,7 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 		&& DamageEvent.DamageTypeClass->IsChildOf(UIFHeavyMeleeDamageType::StaticClass());
 
 	float EffectiveDamage = DamageAmount;
-	if (const AIFSoldierCharacter* const SelfSoldier = Cast<AIFSoldierCharacter>(this))
+	if (const AIFUnitCharacter* const SelfSoldier = Cast<AIFUnitCharacter>(this))
 	{
 		if (const UWorld* const World = GetWorld())
 		{

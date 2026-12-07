@@ -391,7 +391,7 @@ bool AIFPlayerController::RecruitSoldier()
 		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
 		{
 			AIFStructure* const SelectedStructure = IsValid(BuildingSystem) ? BuildingSystem->GetSelectedStructure() : nullptr;
-			return Recruit->RequestRecruit(IFTeamIds::Dawn, EIFRecruitUnitType::Soldier, SelectedStructure);
+			return Recruit->RequestRecruit(IFTeamIds::TeamA, EIFRecruitUnitType::CombatUnit, SelectedStructure);
 		}
 	}
 	return false;
@@ -404,7 +404,7 @@ bool AIFPlayerController::RecruitWorker()
 		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
 		{
 			AIFStructure* const SelectedStructure = IsValid(BuildingSystem) ? BuildingSystem->GetSelectedStructure() : nullptr;
-			return Recruit->RequestRecruit(IFTeamIds::Dawn, EIFRecruitUnitType::Worker, SelectedStructure);
+			return Recruit->RequestRecruit(IFTeamIds::TeamA, EIFRecruitUnitType::Worker, SelectedStructure);
 		}
 	}
 	return false;

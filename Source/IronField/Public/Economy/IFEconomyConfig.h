@@ -13,7 +13,7 @@ UENUM(BlueprintType)
 enum class EIFRecruitUnitType : uint8
 {
 	Worker,
-	Soldier,
+	CombatUnit,
 	Custom
 };
 
@@ -37,10 +37,10 @@ struct IRONFIELD_API FIFUnitProductionDefinition
 	FText DisplayName;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
-	TSoftClassPtr<AIFBaseCharacter> DawnUnitClass;
+	TSoftClassPtr<AIFBaseCharacter> TeamAUnitClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
-	TSoftClassPtr<AIFBaseCharacter> DuskUnitClass;
+	TSoftClassPtr<AIFBaseCharacter> TeamBUnitClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	FIFResourceBundle Cost;
@@ -127,7 +127,7 @@ public:
 	int32 WorkerRecruitGoldCost = 50;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0"))
-	int32 SoldierRecruitGoldCost = 75;
+	int32 CombatUnitRecruitGoldCost = 75;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0.5"))
 	float RecruitDurationSeconds = 5.f;
@@ -136,7 +136,7 @@ public:
 	TArray<FIFUnitProductionDefinition> UnitProductionDefinitions;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep", meta = (ClampMin = "0"))
-	int32 SoldierFoodUpkeepPerCycle = 1;
+	int32 CombatUnitFoodUpkeepPerCycle = 1;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep", meta = (ClampMin = "0"))
 	int32 WorkerFoodUpkeepPerCycle = 0;

@@ -212,9 +212,9 @@ void UIFVitalBarsWidget::BindTerritoryState()
 			if (IsValid(TerritoryStripBorder))
 			{
 				GS->OnTerritoryCountsChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
-				int32 Dawn = 0, Neutral = 0, Dusk = 0;
-				GS->GetTerritoryCounts(Dawn, Neutral, Dusk);
-				HandleTerritoryCountsChanged(Dawn, Neutral, Dusk);
+				int32 TeamA = 0, Neutral = 0, TeamB = 0;
+				GS->GetTerritoryCounts(TeamA, Neutral, TeamB);
+				HandleTerritoryCountsChanged(TeamA, Neutral, TeamB);
 			}
 			if (IsValid(RespawnBannerBorder))
 			{
@@ -252,23 +252,23 @@ void UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged(int32 RemainingSeco
 	RespawnBannerBorder->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
-void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 DawnCount, int32 NeutralCount, int32 DuskCount)
+void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 TeamACount, int32 NeutralCount, int32 TeamBCount)
 {
-	if (IsValid(DawnTerritoryCountText))
+	if (IsValid(TeamATerritoryCountText))
 	{
-		DawnTerritoryCountText->SetText(FText::AsNumber(DawnCount));
+		TeamATerritoryCountText->SetText(FText::AsNumber(TeamACount));
 	}
 	if (IsValid(NeutralTerritoryCountText))
 	{
 		NeutralTerritoryCountText->SetText(FText::AsNumber(NeutralCount));
 	}
-	if (IsValid(DuskTerritoryCountText))
+	if (IsValid(TeamBTerritoryCountText))
 	{
-		DuskTerritoryCountText->SetText(FText::AsNumber(DuskCount));
+		TeamBTerritoryCountText->SetText(FText::AsNumber(TeamBCount));
 	}
 	if (IsValid(TerritoryStripBorder))
 	{
-		const bool bHasTerritories = (DawnCount + NeutralCount + DuskCount) > 0;
+		const bool bHasTerritories = (TeamACount + NeutralCount + TeamBCount) > 0;
 		TerritoryStripBorder->SetVisibility(bHasTerritories ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }

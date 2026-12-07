@@ -608,8 +608,8 @@ void AIFStructure::SetStructureCollisionBlocking(bool bBlockPawnsAndNav)
 		}
 		const ECollisionResponse PawnResponse = bShouldBlock ? ECR_Block : ECR_Ignore;
 		Box->SetCollisionResponseToChannel(ECC_Pawn, PawnResponse);
-		Box->SetCollisionResponseToChannel(IFCollision::PawnDawn, PawnResponse);
-		Box->SetCollisionResponseToChannel(IFCollision::PawnDusk, PawnResponse);
+		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamA, PawnResponse);
+		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamB, PawnResponse);
 		Box->SetCanEverAffectNavigation(bShouldBlock);
 		FNavigationSystem::UpdateComponentData(*Box);
 	};
@@ -758,13 +758,13 @@ void AIFStructure::RefreshOverheadWidget()
 
 		FLinearColor BarColor = NeutralHealthBarColor;
 		const uint8 RawTeamId = TeamID.GetId();
-		if (RawTeamId == IFTeamIds::Dawn)
+		if (RawTeamId == IFTeamIds::TeamA)
 		{
-			BarColor = DawnHealthBarColor;
+			BarColor = TeamAHealthBarColor;
 		}
-		else if (RawTeamId == IFTeamIds::Dusk)
+		else if (RawTeamId == IFTeamIds::TeamB)
 		{
-			BarColor = DuskHealthBarColor;
+			BarColor = TeamBHealthBarColor;
 		}
 		OverheadWidget->SetHealthBarColor(BarColor);
 	}

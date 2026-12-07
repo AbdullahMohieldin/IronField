@@ -145,19 +145,19 @@ protected:
 	float CaptureTickIntervalSeconds = 0.05f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> DawnBorderMaterial;
+	TSoftObjectPtr<UMaterialInterface> TeamABorderMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> DuskBorderMaterial;
+	TSoftObjectPtr<UMaterialInterface> TeamBBorderMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> NeutralBorderMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> DawnFlagMaterial;
+	TSoftObjectPtr<UMaterialInterface> TeamAFlagMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> DuskFlagMaterial;
+	TSoftObjectPtr<UMaterialInterface> TeamBFlagMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> NeutralFlagMaterial;
@@ -167,10 +167,10 @@ protected:
 	TSoftObjectPtr<UMaterialInterface> FlagCaptureRingMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
-	FLinearColor DawnRingColor = FLinearColor(0.08f, 0.32f, 0.92f, 1.0f);
+	FLinearColor TeamARingColor = FLinearColor(0.08f, 0.32f, 0.92f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
-	FLinearColor DuskRingColor = FLinearColor(0.68f, 0.05f, 0.06f, 1.0f);
+	FLinearColor TeamBRingColor = FLinearColor(0.68f, 0.05f, 0.06f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
 	FLinearColor NeutralRingColor = FLinearColor(0.75f, 0.78f, 0.82f, 1.0f);
