@@ -61,7 +61,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 
 /**
  * Shared authoritative recruitment subsystem for both TeamA and TeamB.
- * Supports independent per-producer queues (Keep for Civilian units, Barracks for Military units),
+ * Supports independent per-producer queues (Barracks for Military units),
  * data-driven unit production definitions extensible to future unit types,
  * safe NavMesh spawning outside producer footprints, and full refund on destruction or spawn failure.
  * Zero Actor Tick; runs a single 0.25s timer only while at least one producer queue is active.
@@ -85,14 +85,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Recruitment|Events")
 	FOnUnitRecruited OnUnitRecruited;
 
-	// Primary data-driven API (supports Worker, CombatUnit, and any future unit definitions).
+	// Primary data-driven API (supports CombatUnit and any future unit definitions).
 	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
 	bool RequestRecruitById(uint8 TeamId, FName UnitId, AIFStructure* OptionalProducer = nullptr);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
 	bool CanRecruitById(uint8 TeamId, FName UnitId, AIFStructure* OptionalProducer = nullptr) const;
 
-	// Convenience overloads for existing Worker/CombatUnit callers.
+	// Convenience overloads for existing CombatUnit callers.
 	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
 	bool RequestRecruit(uint8 TeamId, EIFRecruitUnitType UnitType, AIFStructure* OptionalProducer = nullptr);
 
@@ -109,7 +109,7 @@ public:
 	FIFResourceBundle GetRecruitCostById(FName UnitId) const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
-	int32 GetRecruitCostGold(EIFRecruitUnitType UnitType) const;
+	FIFResourceBundle GetRecruitCost(EIFRecruitUnitType UnitType) const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
 	float GetRecruitDurationSeconds() const;

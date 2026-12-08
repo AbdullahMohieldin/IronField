@@ -12,7 +12,7 @@ class UMaterialInterface;
 class UTexture2D;
 
 /**
- * Single source of truth for IronField's medieval-tactical UI visual tokens.
+ * Single source of truth for IronField's tactical RTS UI visual tokens.
  * Referenced by all HUD, Dock, Overhead, Pause, and GameOver widgets so zero raw
  * FLinearColor literals or font paths are scattered across C++ or Widget Blueprints.
  */

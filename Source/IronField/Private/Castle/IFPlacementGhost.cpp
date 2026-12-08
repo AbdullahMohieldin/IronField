@@ -18,26 +18,17 @@ AIFPlacementGhost::AIFPlacementGhost()
 	GhostRoot = CreateDefaultSubobject<USceneComponent>(TEXT("GhostRoot"));
 	SetRootComponent(GhostRoot);
 
-	auto ConfigurePreviewMeshComponent = [](UStaticMeshComponent* MeshComp)
-	{
-		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		MeshComp->SetCollisionResponseToAllChannels(ECR_Ignore);
-		MeshComp->SetGenerateOverlapEvents(false);
-		MeshComp->SetCanEverAffectNavigation(false);
-		MeshComp->SetCastShadow(false);
-		// Translucent ghost materials bypass Nanite rasterization, so force fallback meshes on Nanite castle assets.
-		MeshComp->bDisallowNanite = true;
-		MeshComp->bReceivesDecals = false;
-		MeshComp->SetVisibility(false);
-	};
-
 	PrimaryPreviewMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PrimaryPreviewMesh"));
 	PrimaryPreviewMesh->SetupAttachment(GhostRoot);
-	ConfigurePreviewMeshComponent(PrimaryPreviewMesh);
-
-	MirroredPreviewMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MirroredPreviewMesh"));
-	MirroredPreviewMesh->SetupAttachment(GhostRoot);
-	ConfigurePreviewMeshComponent(MirroredPreviewMesh);
+	PrimaryPreviewMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PrimaryPreviewMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	PrimaryPreviewMesh->SetGenerateOverlapEvents(false);
+	PrimaryPreviewMesh->SetCanEverAffectNavigation(false);
+	PrimaryPreviewMesh->SetCastShadow(false);
+	// Translucent ghost materials bypass Nanite rasterization, so force fallback meshes on Nanite castle assets.
+	PrimaryPreviewMesh->bDisallowNanite = true;
+	PrimaryPreviewMesh->bReceivesDecals = false;
+	PrimaryPreviewMesh->SetVisibility(false);
 
 	SetActorHiddenInGame(true);
 }
@@ -57,7 +48,6 @@ void AIFPlacementGhost::BeginPreview(
 	InvalidMaterial = InInvalidMaterial;
 	bHasAppliedMaterial = false;
 	bHasAppliedTransform = false;
-	bUseMirroredMesh = false;
 
 	CurrentFootprintExtent = IsValid(InStructureData)
 		? InStructureData->FootprintExtent
@@ -90,7 +80,7 @@ void AIFPlacementGhost::BeginPreview(
 		if (IsValid(CustomPreviewMesh))
 		{
 			PrimaryPreviewMesh->SetStaticMesh(CustomPreviewMesh);
-			PrimaryPreviewMesh->SetRelativeTransform(InStructureData->PreviewMeshRelativeTransform);
+			PrimaryPreviewMesh->SetRelativeTransform(FTransform::Identity);
 		}
 		else
 		{
@@ -112,33 +102,6 @@ void AIFPlacementGhost::BeginPreview(
 		PrimaryPreviewMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 		PrimaryPreviewMesh->SetCanEverAffectNavigation(false);
 		PrimaryPreviewMesh->SetVisibility(true);
-
-		if (IsValid(MirroredPreviewMesh))
-		{
-			if (IsValid(InStructureData) && InStructureData->bMirrorPreviewMeshX && IsValid(CustomPreviewMesh))
-			{
-				FTransform MirroredTransform = InStructureData->PreviewMeshRelativeTransform;
-				FVector MirroredLoc = MirroredTransform.GetLocation();
-				MirroredLoc.X = -MirroredLoc.X;
-				FVector MirroredScale = MirroredTransform.GetScale3D();
-				MirroredScale.X = -MirroredScale.X;
-				MirroredTransform.SetLocation(MirroredLoc);
-				MirroredTransform.SetScale3D(MirroredScale);
-
-				MirroredPreviewMesh->SetStaticMesh(CustomPreviewMesh);
-				MirroredPreviewMesh->SetRelativeTransform(MirroredTransform);
-				MirroredPreviewMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				MirroredPreviewMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-				MirroredPreviewMesh->SetCanEverAffectNavigation(false);
-				MirroredPreviewMesh->SetVisibility(true);
-				bUseMirroredMesh = true;
-			}
-			else
-			{
-				MirroredPreviewMesh->SetStaticMesh(nullptr);
-				MirroredPreviewMesh->SetVisibility(false);
-			}
-		}
 	}
 
 	bPreviewActive = true;
@@ -149,7 +112,6 @@ void AIFPlacementGhost::BeginPreview(
 void AIFPlacementGhost::EndPreview()
 {
 	bPreviewActive = false;
-	bUseMirroredMesh = false;
 	bHasAppliedTransform = false;
 	bHasAppliedMaterial = false;
 	SetActorTickEnabled(false);
@@ -159,11 +121,6 @@ void AIFPlacementGhost::EndPreview()
 	{
 		PrimaryPreviewMesh->SetVisibility(false);
 	}
-	if (IsValid(MirroredPreviewMesh))
-	{
-		MirroredPreviewMesh->SetStaticMesh(nullptr);
-		MirroredPreviewMesh->SetVisibility(false);
-	}
 }
 
 void AIFPlacementGhost::SetPreviewMeshVisible(bool bVisible)
@@ -171,10 +128,6 @@ void AIFPlacementGhost::SetPreviewMeshVisible(bool bVisible)
 	if (IsValid(PrimaryPreviewMesh))
 	{
 		PrimaryPreviewMesh->SetVisibility(bVisible);
-	}
-	if (IsValid(MirroredPreviewMesh))
-	{
-		MirroredPreviewMesh->SetVisibility(bVisible && bUseMirroredMesh);
 	}
 }
 
@@ -204,14 +157,6 @@ void AIFPlacementGhost::UpdatePreviewTransformAndValidity(const FVector& WorldLo
 			for (int32 MatIdx = 0; MatIdx < NumMats; ++MatIdx)
 			{
 				PrimaryPreviewMesh->SetMaterial(MatIdx, Mat);
-			}
-		}
-		if (IsValid(Mat) && IsValid(MirroredPreviewMesh) && bUseMirroredMesh)
-		{
-			const int32 NumMats = FMath::Max(1, MirroredPreviewMesh->GetNumMaterials());
-			for (int32 MatIdx = 0; MatIdx < NumMats; ++MatIdx)
-			{
-				MirroredPreviewMesh->SetMaterial(MatIdx, Mat);
 			}
 		}
 	}

@@ -50,9 +50,6 @@ public:
 	UFUNCTION(Exec, BlueprintCallable, Category = "IronField|Recruitment")
 	bool RecruitCombatUnit();
 
-	UFUNCTION(Exec, BlueprintCallable, Category = "IronField|Recruitment")
-	bool RecruitWorker();
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;

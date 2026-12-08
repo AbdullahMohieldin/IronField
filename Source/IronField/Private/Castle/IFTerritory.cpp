@@ -5,9 +5,11 @@
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/IFGameMode.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
+#include "Economy/IFEconomySubsystem.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
@@ -369,6 +371,14 @@ void AIFTerritory::SetTerritoryOwner(FGenericTeamId NewTeamID, bool bPreserveStr
 		*GetName(), PreviousTeam.GetId(), NewTeamID.GetId(), bPreserveStructures ? 1 : 0);
 
 	OnTerritoryOwnershipChanged.Broadcast(this, PreviousTeam.GetId(), NewTeamID.GetId());
+
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			Economy->RefreshAllTeamNetRates();
+		}
+	}
 }
 
 void AIFTerritory::SetGenericTeamId(const FGenericTeamId& InTeamID)
@@ -427,6 +437,10 @@ void AIFTerritory::HandleRegisteredStructureDestroyed(AIFStructure* DestroyedStr
 		return;
 	}
 
+	const FGenericTeamId LostKeepTeam = (TeamID.GetId() != IFTeamIds::Neutral)
+		? TeamID
+		: DestroyedStructure->GetGenericTeamId();
+
 	// Method B — Violent Keep Destruction: snapshot OwnedStructures and guard re-entrancy because
 	// CollapseStructure() fires EndPlay -> UnregisterStructure() while iterating.
 	bIsCollapsingTerritory = true;
@@ -457,6 +471,14 @@ void AIFTerritory::HandleRegisteredStructureDestroyed(AIFStructure* DestroyedStr
 	SetCaptureState(EIFTerritoryCaptureState::Idle);
 	OnCaptureProgressChanged.Broadcast(this, CaptureState, CapturingTeamID.GetId(), CaptureProgress);
 	SetTerritoryOwner(KillerTeam, /*bPreserveStructures*/ false);
+
+	if (UWorld* const World = GetWorld())
+	{
+		if (AIFGameMode* const GM = World->GetAuthGameMode<AIFGameMode>())
+		{
+			GM->NotifyKeepDestroyed(LostKeepTeam);
+		}
+	}
 }
 
 void AIFTerritory::StartCaptureTimer()

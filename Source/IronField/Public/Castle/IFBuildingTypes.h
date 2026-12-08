@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Economy/IFEconomyTypes.h"
 #include "IFBuildingTypes.generated.h"
 
 class AIFStructure;
@@ -9,18 +10,14 @@ class UIFStructureDataAsset;
 UENUM(BlueprintType)
 enum class EIFPlacementRule : uint8
 {
-	FreeOrEndSnap,
-	WallWalkwayOnly,
-	CornerWalkwayOnly,
-	GateOpeningOnly
+	FreePlace,
+	FreeOrEndSnap
 };
 
 UENUM(BlueprintType)
 enum class EIFSnappedRotationMode : uint8
 {
 	None,
-	PerpendicularWallEnd,
-	StairParallel3Way,
 	ConnectorFlip
 };
 
@@ -30,8 +27,7 @@ enum class EIFPlacementSnapState : uint8
 	Free,
 	SnappedToWall,
 	SnappedToCorner,
-	SnappedToWalkway,
-	SnappedToGate
+	SnappedToBonusPad
 };
 
 UENUM(BlueprintType)
@@ -45,11 +41,6 @@ enum class EIFPlacementInvalidReason : uint8
 	SlopeTooSteep,
 	BlockedByObstacle,
 	BlockedByUnit,
-	RequiresWallAttachment,
-	RequiresCornerAttachment,
-	RequiresGateArchway,
-	GateAlreadyHasDoor,
-	HostHasMountedChildren,
 	InsufficientResources,
 	InvalidLocation
 };
@@ -57,24 +48,14 @@ enum class EIFPlacementInvalidReason : uint8
 UENUM(BlueprintType)
 enum class EIFConnectorChannel : uint8
 {
-	StoneWall,
-	WoodWalkway
+	PerimeterWall
 };
 
 UENUM(BlueprintType)
 enum class EIFCollisionRole : uint8
 {
 	SolidUnwalkable,
-	WalkableDeck,
-	WalkableRamp
-};
-
-UENUM(BlueprintType)
-enum class EIFMountSurfaceKind : uint8
-{
-	StraightWall,
-	CornerArc,
-	WalkwayOuterEdge
+	GateDoorway
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
@@ -125,49 +106,13 @@ struct IRONFIELD_API FIFModularConnector
 	GENERATED_BODY()
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	EIFConnectorChannel Channel = EIFConnectorChannel::StoneWall;
+	EIFConnectorChannel Channel = EIFConnectorChannel::PerimeterWall;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
 	FVector2D LocalPosition = FVector2D::ZeroVector;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
 	FVector2D LocalOutwardNormal = FVector2D(1.f, 0.f);
-};
-
-USTRUCT(BlueprintType)
-struct IRONFIELD_API FIFLateralMountSurface
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	EIFMountSurfaceKind Kind = EIFMountSurfaceKind::StraightWall;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	FVector2D LocalCenter = FVector2D::ZeroVector;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	float LocalTangentYaw = 0.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "10.0"))
-	float HalfLength = 120.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "1.0"))
-	float HalfThickness = 13.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0", EditCondition = "Kind == EIFMountSurfaceKind::CornerArc"))
-	float ArcMidRadius = 240.5f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0", EditCondition = "Kind == EIFMountSurfaceKind::CornerArc"))
-	float InnerWalkwayBackRadius = 218.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0", EditCondition = "Kind == EIFMountSurfaceKind::CornerArc"))
-	float OuterWalkwayBackRadius = 253.5f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	bool bAllowPositiveSide = true;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	bool bAllowNegativeSide = true;
 };
 
 struct IRONFIELD_API FIFWorldCollisionBox
@@ -182,7 +127,7 @@ struct IRONFIELD_API FIFWorldCollisionBox
 
 struct IRONFIELD_API FIFWorldConnector
 {
-	EIFConnectorChannel Channel = EIFConnectorChannel::StoneWall;
+	EIFConnectorChannel Channel = EIFConnectorChannel::PerimeterWall;
 	FVector2D WorldPosition = FVector2D::ZeroVector;
 	FVector2D WorldOutwardNormal = FVector2D(1.f, 0.f);
 };
@@ -193,8 +138,8 @@ struct IRONFIELD_API FIFSnapResult
 	FVector Location = FVector::ZeroVector;
 	float YawDegrees = 0.f;
 	TWeakObjectPtr<const AIFStructure> HostStructure;
-	bool bIsCornerInnerWalkway = false;
-	bool bBackedByStoneWall = false;
-	int8 SideSign = 0;
 	EIFPlacementSnapState SnapState = EIFPlacementSnapState::Free;
+	bool bSnappedToBonusPad = false;
+	float BonusPadMultiplier = 1.f;
+	EIFResourceType BonusPadResourceType = EIFResourceType::Supplies;
 };

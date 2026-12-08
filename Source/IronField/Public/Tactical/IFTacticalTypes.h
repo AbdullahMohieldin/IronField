@@ -12,8 +12,7 @@ enum class EIFTacticalOrderType : uint8
 	FollowCommander,
 	BuildStructure,
 	RelocateStructure,
-	DemolishStructure,
-	GatherResource
+	DemolishStructure
 };
 
 UENUM(BlueprintType)

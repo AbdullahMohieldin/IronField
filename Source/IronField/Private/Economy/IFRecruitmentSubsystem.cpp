@@ -10,7 +10,6 @@
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
 #include "Economy/IFEconomySubsystem.h"
-#include "Economy/IFWorker.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
@@ -93,9 +92,9 @@ FIFResourceBundle UIFRecruitmentSubsystem::GetRecruitCostById(FName UnitId) cons
 	return ResolveUnitDefinition(UnitId, Def) ? Def.Cost : FIFResourceBundle();
 }
 
-int32 UIFRecruitmentSubsystem::GetRecruitCostGold(EIFRecruitUnitType UnitType) const
+FIFResourceBundle UIFRecruitmentSubsystem::GetRecruitCost(EIFRecruitUnitType UnitType) const
 {
-	return GetRecruitCostById(UIFEconomyConfig::UnitTypeToId(UnitType)).Gold;
+	return GetRecruitCostById(UIFEconomyConfig::UnitTypeToId(UnitType));
 }
 
 float UIFRecruitmentSubsystem::GetRecruitDurationSeconds() const
@@ -266,13 +265,12 @@ bool UIFRecruitmentSubsystem::RequestRecruitById(uint8 TeamId, FName UnitId, AIF
 
 	EnsureProductionTimerRunning();
 
-	UE_LOG(LogIronField, Log, TEXT("[IF-Recruit] Team %u queued %s at %s (Cost=%dG/%dW/%dS, ProducerQueue=%d)."),
+	UE_LOG(LogIronField, Log, TEXT("[IF-Recruit] Team %u queued %s at %s (Cost=%dS/%dP, ProducerQueue=%d)."),
 		TeamId,
 		*Def.UnitId.ToString(),
 		*GetNameSafe(Producer),
-		Def.Cost.Gold,
-		Def.Cost.Wood,
-		Def.Cost.Stone,
+		Def.Cost.Supplies,
+		Def.Cost.Power,
 		QueueState.Entries.Num());
 
 	OnRecruitmentQueueChanged.Broadcast(TeamId);
@@ -427,20 +425,17 @@ void UIFRecruitmentSubsystem::CancelAndRefundProducerQueue(AIFStructure* Produce
 		FIFResourceBundle TotalRefund;
 		for (const FIFRecruitQueueEntry& Entry : RemovedState.Entries)
 		{
-			TotalRefund.Wood += Entry.PaidCost.Wood;
-			TotalRefund.Stone += Entry.PaidCost.Stone;
-			TotalRefund.Gold += Entry.PaidCost.Gold;
-			TotalRefund.Food += Entry.PaidCost.Food;
+			TotalRefund.Supplies += Entry.PaidCost.Supplies;
+			TotalRefund.Power += Entry.PaidCost.Power;
 		}
 
 		if (!TotalRefund.IsZero())
 		{
 			RefundBundle(RemovedState.TeamId, TotalRefund);
-			UE_LOG(LogIronField, Log, TEXT("[IF-Recruit] Producer %s destroyed — refunded %dG/%dW/%dS to Team %u (%d entries cancelled)."),
+			UE_LOG(LogIronField, Log, TEXT("[IF-Recruit] Producer %s destroyed — refunded %dS/%dP to Team %u (%d entries cancelled)."),
 				*GetNameSafe(Producer),
-				TotalRefund.Gold,
-				TotalRefund.Wood,
-				TotalRefund.Stone,
+				TotalRefund.Supplies,
+				TotalRefund.Power,
 				RemovedState.TeamId,
 				RemovedState.Entries.Num());
 		}
@@ -531,10 +526,8 @@ void UIFRecruitmentSubsystem::TickProduction()
 			FIFResourceBundle TotalRefund;
 			for (const FIFRecruitQueueEntry& Entry : QueueState->Entries)
 			{
-				TotalRefund.Wood += Entry.PaidCost.Wood;
-				TotalRefund.Stone += Entry.PaidCost.Stone;
-				TotalRefund.Gold += Entry.PaidCost.Gold;
-				TotalRefund.Food += Entry.PaidCost.Food;
+				TotalRefund.Supplies += Entry.PaidCost.Supplies;
+				TotalRefund.Power += Entry.PaidCost.Power;
 			}
 			ProducerQueues.Remove(ProducerKey);
 			BoundProducers.Remove(ProducerKey);
@@ -687,9 +680,7 @@ AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
 	}
 	if (!IsValid(UnitClass))
 	{
-		UnitClass = (Def.UnitType == EIFRecruitUnitType::Worker)
-			? static_cast<UClass*>(AIFWorker::StaticClass())
-			: static_cast<UClass*>(AIFUnitCharacter::StaticClass());
+		UnitClass = AIFUnitCharacter::StaticClass();
 	}
 
 	AIFBaseCharacter* const SpawnedUnit = World->SpawnActorDeferred<AIFBaseCharacter>(

@@ -13,8 +13,9 @@ enum class EIFPlacementInvalidReason : uint8;
 enum class EIFStructureType : uint8;
 
 /**
- * World-owned per-team economy ledger, Keep base income cycle timer, and event-driven balance delegates.
- * Zero tick; all periodic income runs on one economy cycle timer stopped on EndMatch and Deinitialize.
+ * World-owned per-team 2-resource territory economy ledger (Supplies and Power),
+ * passive income cycle timer (Keeps + owned Territories + EconomyStructures - combat upkeep),
+ * and event-driven balance/net-rate delegates. Zero tick.
  */
 UCLASS()
 class IRONFIELD_API UIFEconomySubsystem : public UWorldSubsystem
@@ -73,13 +74,13 @@ public:
 	int32 GetNetPerCycle(uint8 TeamId, EIFResourceType ResourceType) const;
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Economy")
+	void RefreshAllTeamNetRates();
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Economy")
 	void SetTeamStarving(uint8 TeamId, bool bStarving);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Economy")
 	bool IsTeamStarving(uint8 TeamId) const;
-
-	// Records worker deposits so net-per-cycle reflects both Keep base income and active gathering.
-	void RecordGatherDeposit(uint8 TeamId, EIFResourceType ResourceType, int32 Amount);
 
 	FIFResourceBundle ResolveStructureCost(EIFStructureType StructureType, const UIFStructureDataAsset* StructureData = nullptr) const;
 	FIFResourceBundle ComputeDemolishRefund(EIFStructureType StructureType, const UIFStructureDataAsset* StructureData = nullptr) const;
@@ -99,17 +100,20 @@ private:
 	void StartEconomyCycleTimer();
 	void ExecuteEconomyCycle();
 	void UpdateNetPerCycleForTeam(uint8 TeamId, const FIFResourceBundle& NewNet);
+	FIFResourceBundle ComputeTeamNetPerCycle(uint8 TeamId) const;
 	int32 CountStandingKeepsForTeam(uint8 TeamId) const;
+	int32 CountOwnedTerritoriesForTeam(uint8 TeamId) const;
+	int32 CountAliveCombatUnitsForTeam(uint8 TeamId) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UIFEconomyConfig> ActiveConfig;
 
 	TMap<uint8, FIFResourceBundle> TeamBalances;
 	TMap<uint8, FIFResourceBundle> TeamNetPerCycle;
-	TMap<uint8, FIFResourceBundle> CurrentCycleGatherDeposits;
 	TSet<uint8> StarvingTeams;
 
 	FTimerHandle EconomyCycleTimerHandle;
+	FTimerHandle DeferredNetRefreshTimerHandle;
 	int32 CompletedCycleCount = 0;
 	bool bConfigInitialized = false;
 	bool bLoggedMissingConfig = false;

@@ -396,16 +396,3 @@ bool AIFPlayerController::RecruitCombatUnit()
 	}
 	return false;
 }
-
-bool AIFPlayerController::RecruitWorker()
-{
-	if (const UWorld* const World = GetWorld())
-	{
-		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
-		{
-			AIFStructure* const SelectedStructure = IsValid(BuildingSystem) ? BuildingSystem->GetSelectedStructure() : nullptr;
-			return Recruit->RequestRecruit(IFTeamIds::TeamA, EIFRecruitUnitType::Worker, SelectedStructure);
-		}
-	}
-	return false;
-}

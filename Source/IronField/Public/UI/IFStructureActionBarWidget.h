@@ -34,7 +34,6 @@ public:
 	FOnIFStructureActionSimple OnMoveRequested;
 	FOnIFStructureActionSimple OnDemolishRequested;
 	FOnIFStructureActionSimple OnToggleGateRequested;
-	FOnIFStructureActionSimple OnRecruitWorkerRequested;
 	FOnIFStructureActionSimple OnRecruitCombatUnitRequested;
 
 	void RefreshRecruitmentStatus();
@@ -68,12 +67,6 @@ protected:
 	TObjectPtr<UTextBlock> ToggleGateLabel;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UButton> RecruitWorkerButton;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> RecruitWorkerLabel;
-
-	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> RecruitCombatUnitButton;
 
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -94,9 +87,6 @@ private:
 
 	UFUNCTION()
 	void HandleToggleGateClicked();
-
-	UFUNCTION()
-	void HandleRecruitWorkerClicked();
 
 	UFUNCTION()
 	void HandleRecruitCombatUnitClicked();

@@ -1,111 +1,103 @@
 #include "Economy/IFEconomyStructure.h"
 
-#include "Components/BoxComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Economy/IFEconomyBonusZone.h"
-#include "Economy/IFGatherNodeComponent.h"
-#include "Economy/IFWorkerSubsystem.h"
-#include "Engine/StaticMesh.h"
+#include "Economy/IFEconomyConfig.h"
+#include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
 AIFEconomyStructure::AIFEconomyStructure()
 {
 	PrimaryActorTick.bCanEverTick = false;
-
-	GatherNodeComponent = CreateDefaultSubobject<UIFGatherNodeComponent>(TEXT("GatherNode"));
-
-	PlaceholderMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderMesh"));
-	PlaceholderMeshComponent->SetupAttachment(VisualRoot);
-	PlaceholderMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PlaceholderMeshComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
-	PlaceholderMeshComponent->SetCanEverAffectNavigation(false);
-	PlaceholderMeshComponent->bReceivesDecals = false;
-}
-
-void AIFEconomyStructure::OnConstruction(const FTransform& Transform)
-{
-	Super::OnConstruction(Transform);
-
-	if (IsValid(PlaceholderMeshComponent) && IsValid(PlaceholderMesh))
-	{
-		PlaceholderMeshComponent->SetStaticMesh(PlaceholderMesh);
-	}
 }
 
 void AIFEconomyStructure::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (IsValid(PlaceholderMeshComponent) && IsValid(PlaceholderMesh) && PlaceholderMeshComponent->GetStaticMesh() != PlaceholderMesh)
-	{
-		PlaceholderMeshComponent->SetStaticMesh(PlaceholderMesh);
-	}
-
 	RefreshBonusZoneMultiplier();
+	NotifyEconomyNetRatesChanged();
 }
 
 void AIFEconomyStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsValid(GatherNodeComponent))
-	{
-		if (UWorld* const World = GetWorld())
-		{
-			if (UIFWorkerSubsystem* const WorkerSubsystem = World->GetSubsystem<UIFWorkerSubsystem>())
-			{
-				WorkerSubsystem->HandleNodeRemoved(GatherNodeComponent);
-			}
-		}
-		GatherNodeComponent->ReleaseAllWorkers();
-	}
-
 	Super::EndPlay(EndPlayReason);
+	NotifyEconomyNetRatesChanged();
+}
+
+void AIFEconomyStructure::OnTeamChanged(FGenericTeamId, FGenericTeamId)
+{
+	NotifyEconomyNetRatesChanged();
+}
+
+void AIFEconomyStructure::OnStructureActivated()
+{
+	Super::OnStructureActivated();
+	NotifyEconomyNetRatesChanged();
+}
+
+void AIFEconomyStructure::OnStructureDeactivated()
+{
+	Super::OnStructureDeactivated();
+	NotifyEconomyNetRatesChanged();
 }
 
 void AIFEconomyStructure::OnStructureRelocated()
 {
 	Super::OnStructureRelocated();
 	RefreshBonusZoneMultiplier();
+	NotifyEconomyNetRatesChanged();
 }
 
 void AIFEconomyStructure::OnStructureDestroyedFeedback()
 {
 	Super::OnStructureDestroyedFeedback();
+	NotifyEconomyNetRatesChanged();
+}
 
-	if (IsValid(GatherNodeComponent))
+int32 AIFEconomyStructure::GetBaseYieldPerCycle() const
+{
+	const UWorld* const World = GetWorld();
+	const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
+	const UIFEconomyConfig* const Config = IsValid(Economy) ? Economy->GetEconomyConfig() : GetDefault<UIFEconomyConfig>();
+	if (IsValid(Config))
 	{
-		if (UWorld* const World = GetWorld())
+		switch (GetStructureType())
 		{
-			if (UIFWorkerSubsystem* const WorkerSubsystem = World->GetSubsystem<UIFWorkerSubsystem>())
-			{
-				WorkerSubsystem->HandleNodeRemoved(GatherNodeComponent);
-			}
+		case EIFStructureType::Farm:     return FMath::Max(1, Config->SupplyBayBaseSuppliesPerCycle);
+		case EIFStructureType::GoldMine: return FMath::Max(1, Config->PowerExtractorBasePowerPerCycle);
+		default:                         break;
 		}
-		GatherNodeComponent->ReleaseAllWorkers();
 	}
+	return FMath::Max(0, BaseYieldPerCycle);
+}
+
+int32 AIFEconomyStructure::GetEffectiveYieldPerCycle() const
+{
+	if (!IsStructureAlive() || !IsStructureActive())
+	{
+		return 0;
+	}
+
+	const float ClampedMult = FMath::Max(1.f, BonusZoneMultiplier);
+	return FMath::Max(0, FMath::RoundToInt(static_cast<float>(GetBaseYieldPerCycle()) * ClampedMult));
 }
 
 void AIFEconomyStructure::RefreshBonusZoneMultiplier()
 {
-	if (!IsValid(GatherNodeComponent))
-	{
-		return;
-	}
-
 	const UWorld* const World = GetWorld();
 	if (!IsValid(World))
 	{
 		return;
 	}
 
-	const EIFResourceType NodeResourceType = GatherNodeComponent->GetResourceType();
 	const FVector StructureLocation = GetActorLocation();
 	float BestMultiplier = 1.f;
 
 	for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
 	{
 		const AIFEconomyBonusZone* const Zone = *It;
-		if (!IsValid(Zone) || Zone->GetResourceType() != NodeResourceType)
+		if (!IsValid(Zone) || Zone->GetResourceType() != GeneratedResource)
 		{
 			continue;
 		}
@@ -115,21 +107,28 @@ void AIFEconomyStructure::RefreshBonusZoneMultiplier()
 		}
 	}
 
-	GatherNodeComponent->SetBonusMultiplier(BestMultiplier);
+	BonusZoneMultiplier = BestMultiplier;
+}
+
+void AIFEconomyStructure::NotifyEconomyNetRatesChanged() const
+{
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			Economy->RefreshAllTeamNetRates();
+		}
+	}
 }
 
 AIFFarmStructure::AIFFarmStructure()
 {
-	if (IsValid(GatherNodeComponent))
-	{
-		GatherNodeComponent->ConfigureDefaults(EIFResourceType::Food, 8, 3, 4.f);
-	}
+	GeneratedResource = EIFResourceType::Supplies;
+	BaseYieldPerCycle = 15;
 }
 
 AIFGoldMineStructure::AIFGoldMineStructure()
 {
-	if (IsValid(GatherNodeComponent))
-	{
-		GatherNodeComponent->ConfigureDefaults(EIFResourceType::Gold, 10, 3, 4.f);
-	}
+	GeneratedResource = EIFResourceType::Power;
+	BaseYieldPerCycle = 12;
 }

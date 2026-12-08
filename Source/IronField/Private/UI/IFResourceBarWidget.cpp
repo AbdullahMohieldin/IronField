@@ -48,10 +48,8 @@ void UIFResourceBarWidget::RefreshAllResources()
 
 	constexpr EIFResourceType Types[] =
 	{
-		EIFResourceType::Wood,
-		EIFResourceType::Stone,
-		EIFResourceType::Gold,
-		EIFResourceType::Food
+		EIFResourceType::Supplies,
+		EIFResourceType::Power
 	};
 
 	for (const EIFResourceType Type : Types)
@@ -109,10 +107,8 @@ void UIFResourceBarWidget::ApplyBalanceText(EIFResourceType ResourceType, int32 
 	UTextBlock* TargetText = nullptr;
 	switch (ResourceType)
 	{
-	case EIFResourceType::Wood:  TargetText = WoodValueText; break;
-	case EIFResourceType::Stone: TargetText = StoneValueText; break;
-	case EIFResourceType::Gold:  TargetText = GoldValueText; break;
-	case EIFResourceType::Food:  TargetText = FoodValueText; break;
+	case EIFResourceType::Supplies: TargetText = SuppliesValueText; break;
+	case EIFResourceType::Power:    TargetText = PowerValueText; break;
 	default: break;
 	}
 
@@ -127,10 +123,8 @@ void UIFResourceBarWidget::ApplyNetText(EIFResourceType ResourceType, int32 NetV
 	UTextBlock* TargetText = nullptr;
 	switch (ResourceType)
 	{
-	case EIFResourceType::Wood:  TargetText = WoodNetText; break;
-	case EIFResourceType::Stone: TargetText = StoneNetText; break;
-	case EIFResourceType::Gold:  TargetText = GoldNetText; break;
-	case EIFResourceType::Food:  TargetText = FoodNetText; break;
+	case EIFResourceType::Supplies: TargetText = SuppliesNetText; break;
+	case EIFResourceType::Power:    TargetText = PowerNetText; break;
 	default: break;
 	}
 

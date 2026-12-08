@@ -21,9 +21,51 @@ class UStaticMeshComponent;
 class UWidgetComponent;
 struct FStreamableHandle;
 
+USTRUCT(BlueprintType)
+struct IRONFIELD_API FIFStructureMaterialPalette
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
+	FLinearColor ArmorBaseColor = FLinearColor(0.36f, 0.40f, 0.46f, 1.0f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
+	FLinearColor ArmorGroundTint = FLinearColor(0.11f, 0.12f, 0.14f, 1.0f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
+	float ArmorMetallic = 0.44f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
+	float ArmorRoughnessMin = 0.36f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
+	float ArmorRoughnessMax = 0.58f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Plinth")
+	FLinearColor PlinthBaseColor = FLinearColor(0.10f, 0.11f, 0.125f, 1.0f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Plinth")
+	FLinearColor PlinthGroundTint = FLinearColor(0.055f, 0.06f, 0.065f, 1.0f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Trim")
+	FLinearColor TrimBaseColor = FLinearColor(0.36f, 0.24f, 0.095f, 1.0f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Trim")
+	FLinearColor TrimGroundTint = FLinearColor(0.15f, 0.10f, 0.05f, 1.0f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Trim")
+	float TrimMetallic = 0.88f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Glow")
+	FLinearColor GlowColor = FLinearColor(0.04f, 0.55f, 1.0f, 1.0f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Glow")
+	float GlowEmissiveIntensity = 2.6f;
+};
+
 /**
- * Base class for castle structures (Keep, GuardTower, WallSegment, WallCorner, Gate, GateDoor, Walkways, WallStairs).
- * Zero idle tick, event-driven health/destruction, Blueprint-authored footprint collision with role-based NavMesh carving,
+ * Base class for tactical RTS structures (Keep, Barracks, Farm, GoldMine, WallSegment, WallCorner, Gate, GuardTower).
+ * Zero idle tick, event-driven health/destruction, data-driven footprint collision with NavMesh carving,
  * and exact box-surface reach queries.
  */
 UCLASS()
@@ -142,6 +184,7 @@ public:
 #endif
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -153,6 +196,7 @@ protected:
 	virtual EIFStructureType GetDefaultStructureType() const { return EIFStructureType::WallSegment; }
 	virtual bool IsFootprintColliderBox(const UBoxComponent* Box) const;
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const { return false; }
+	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const { return false; }
 	virtual bool ShouldBlockNavigation() const { return IsStructureAlive(); }
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const;
 
@@ -197,6 +241,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
 	FLinearColor NeutralHealthBarColor = FLinearColor(0.254f, 0.235f, 0.198f, 1.0f);
 
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Visuals")
+	FIFStructureMaterialPalette TeamAPalette;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Visuals")
+	FIFStructureMaterialPalette TeamBPalette;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Visuals")
+	FIFStructureMaterialPalette NeutralPalette;
+
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Tactical")
 	TSoftObjectPtr<UStaticMesh> SelectionRingMesh;
 
@@ -225,7 +278,16 @@ private:
 	void HandleStructureDestroyedInternal(AActor* KillerActor);
 	void RequestStructureAssets();
 	void HandleStructureAssetsLoaded();
+	void EnsureDataDrivenVisualMesh();
+	void ApplyTeamMaterialPalette();
+	const FIFStructureMaterialPalette& ResolveTeamMaterialPalette() const;
 	void EnforceCameraIgnoreOnVisuals();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UStaticMeshComponent> DataDrivenVisualMesh;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> TeamMaterialMIDs;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SelectionOutlineMID;

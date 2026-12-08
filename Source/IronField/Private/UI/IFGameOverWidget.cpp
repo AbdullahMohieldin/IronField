@@ -68,15 +68,33 @@ void UIFGameOverWidget::RefreshDisplay()
 		FText Subtitle;
 		if (bVictory)
 		{
-			Subtitle = (CurrentReason == EIFMatchEndReason::EnemyCommanderSlain)
-				? VictoryCommanderSlainSubtitle
-				: VictorySubtitle;
+			if (CurrentReason == EIFMatchEndReason::KeepDestroyed)
+			{
+				Subtitle = VictoryKeepDestroyedSubtitle;
+			}
+			else if (CurrentReason == EIFMatchEndReason::EnemyCommanderSlain)
+			{
+				Subtitle = VictoryCommanderSlainSubtitle;
+			}
+			else
+			{
+				Subtitle = VictorySubtitle;
+			}
 		}
 		else
 		{
-			Subtitle = (CurrentReason == EIFMatchEndReason::PlayerSlainWithoutKeep)
-				? DefeatHeroSlainSubtitle
-				: DefeatSubtitle;
+			if (CurrentReason == EIFMatchEndReason::KeepDestroyed)
+			{
+				Subtitle = DefeatKeepDestroyedSubtitle;
+			}
+			else if (CurrentReason == EIFMatchEndReason::PlayerSlainWithoutKeep)
+			{
+				Subtitle = DefeatHeroSlainSubtitle;
+			}
+			else
+			{
+				Subtitle = DefeatSubtitle;
+			}
 		}
 		ResultSubtitleText->SetText(Subtitle);
 	}

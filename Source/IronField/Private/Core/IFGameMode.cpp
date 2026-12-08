@@ -84,6 +84,25 @@ void AIFGameMode::EndMatch(EIFGameResult Result, EIFMatchEndReason Reason)
 	GS->ApplyMatchResult(Result, Reason);
 }
 
+void AIFGameMode::NotifyKeepDestroyed(FGenericTeamId LostKeepTeamId)
+{
+	const AIFGameState* const GS = GetGameState<AIFGameState>();
+	if (!IsValid(GS) || GS->GetMatchResult() != EIFGameResult::None)
+	{
+		return;
+	}
+
+	const uint8 LostTeamRaw = LostKeepTeamId.GetId();
+	if (LostTeamRaw == IFTeamIds::TeamB)
+	{
+		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::KeepDestroyed);
+	}
+	else if (LostTeamRaw == IFTeamIds::TeamA)
+	{
+		EndMatch(EIFGameResult::Defeat, EIFMatchEndReason::KeepDestroyed);
+	}
+}
+
 void AIFGameMode::EvaluateTerritoryMatchOutcome()
 {
 	const AIFGameState* const GS = GetGameState<AIFGameState>();

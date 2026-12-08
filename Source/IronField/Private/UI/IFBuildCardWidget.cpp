@@ -5,6 +5,9 @@
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
+#include "Components/Widget.h"
+#include "Economy/IFEconomySubsystem.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "UI/IFUIStyleDataAsset.h"
 
@@ -55,6 +58,52 @@ void UIFBuildCardWidget::SetupCard(UIFStructureDataAsset* InStructureData, const
 		if (UTexture2D* const IconTex = InStyle->GetStructureIcon(InStructureData->StructureType))
 		{
 			IconImage->SetBrushFromTexture(IconTex, false);
+		}
+	}
+
+	FIFResourceBundle ResolvedCost;
+	if (IsValid(InStructureData))
+	{
+		if (const UWorld* const World = GetWorld(); IsValid(World))
+		{
+			if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+			{
+				ResolvedCost = Economy->ResolveStructureCost(InStructureData->StructureType, InStructureData);
+			}
+			else
+			{
+				ResolvedCost.Supplies = FMath::Max(0, InStructureData->SuppliesCost);
+				ResolvedCost.Power = FMath::Max(0, InStructureData->PowerCost);
+			}
+		}
+		else
+		{
+			ResolvedCost.Supplies = FMath::Max(0, InStructureData->SuppliesCost);
+			ResolvedCost.Power = FMath::Max(0, InStructureData->PowerCost);
+		}
+	}
+
+	if (IsValid(SuppliesCostText))
+	{
+		const bool bHasSupplies = ResolvedCost.Supplies > 0;
+		SuppliesCostText->SetVisibility(bHasSupplies ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bHasSupplies)
+		{
+			SuppliesCostText->SetText(FText::FromString(FString::Printf(TEXT("%dS"), ResolvedCost.Supplies)));
+		}
+	}
+
+	const bool bHasPower = ResolvedCost.Power > 0;
+	if (IsValid(PowerCostBadge))
+	{
+		PowerCostBadge->SetVisibility(bHasPower ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (IsValid(PowerCostText))
+	{
+		PowerCostText->SetVisibility(bHasPower ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bHasPower)
+		{
+			PowerCostText->SetText(FText::FromString(FString::Printf(TEXT("%dP"), ResolvedCost.Power)));
 		}
 	}
 
@@ -146,16 +195,12 @@ FText UIFBuildCardWidget::GetConciseCardLabel(const UIFStructureDataAsset* Data)
 	switch (Data->StructureType)
 	{
 	case EIFStructureType::WallSegment:    return NSLOCTEXT("IronFieldBuild", "CardWall", "Wall");
-	case EIFStructureType::WallCorner:     return NSLOCTEXT("IronFieldBuild", "CardCorner", "Corner");
+	case EIFStructureType::WallCorner:     return NSLOCTEXT("IronFieldBuild", "CardCorner", "Bastion");
 	case EIFStructureType::Gate:           return NSLOCTEXT("IronFieldBuild", "CardGate", "Gate");
-	case EIFStructureType::GateDoor:       return NSLOCTEXT("IronFieldBuild", "CardDoor", "Door");
-	case EIFStructureType::WallStairs:     return NSLOCTEXT("IronFieldBuild", "CardStairs", "Stairs");
-	case EIFStructureType::WoodWalkway:    return NSLOCTEXT("IronFieldBuild", "CardWalkway", "Walkway");
-	case EIFStructureType::CornerWalkway:  return NSLOCTEXT("IronFieldBuild", "CardTurnway", "Turnway");
 	case EIFStructureType::GuardTower:     return NSLOCTEXT("IronFieldBuild", "CardTower", "Tower");
 	case EIFStructureType::Keep:           return NSLOCTEXT("IronFieldBuild", "CardKeep", "Keep");
-	case EIFStructureType::Farm:           return NSLOCTEXT("IronFieldBuild", "CardFarm", "Farm");
-	case EIFStructureType::GoldMine:       return NSLOCTEXT("IronFieldBuild", "CardGoldMine", "Gold Mine");
+	case EIFStructureType::Farm:           return NSLOCTEXT("IronFieldBuild", "CardSupplyBay", "Supply Bay");
+	case EIFStructureType::GoldMine:       return NSLOCTEXT("IronFieldBuild", "CardExtractor", "Extractor");
 	case EIFStructureType::Barracks:       return NSLOCTEXT("IronFieldBuild", "CardBarracks", "Barracks");
 	default:                               return Data->DisplayName;
 	}

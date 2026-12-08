@@ -8,19 +8,28 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/IFGameTypes.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "NavAreas/NavArea_Null.h"
 #include "TimerManager.h"
+
+namespace
+{
+	const FName TagGateDoorway(TEXT("GateDoorway"));
+	constexpr TCHAR DefaultDoorLeafMeshPath[] = TEXT("/Game/IronField/Structures/Citadel/Meshes/SM_Citadel_GateDoorLeaf.SM_Citadel_GateDoorLeaf");
+}
 
 AIFGateDoor::AIFGateDoor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 
+	DoorLeafMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(DefaultDoorLeafMeshPath));
+
 	InteractionBox = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBox"));
 	InteractionBox->SetupAttachment(BoundsCollision);
-	InteractionBox->InitBoxExtent(FVector(100.f, 75.f, 115.f));
-	InteractionBox->SetRelativeLocation(FVector(0.f, 0.f, 115.f));
+	InteractionBox->InitBoxExtent(FVector(120.f, 110.f, 130.f));
+	InteractionBox->SetRelativeLocation(FVector(0.f, 0.f, 130.f));
 	InteractionBox->SetCollisionObjectType(ECC_WorldDynamic);
 	InteractionBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	InteractionBox->SetCollisionResponseToAllChannels(ECR_Ignore);
@@ -34,32 +43,44 @@ AIFGateDoor::AIFGateDoor()
 
 	LeftDoorPivot = CreateDefaultSubobject<USceneComponent>(TEXT("LeftDoorPivot"));
 	LeftDoorPivot->SetupAttachment(VisualRoot);
-	LeftDoorPivot->SetRelativeLocation(FVector(-87.5f, 0.f, 0.f));
+	LeftDoorPivot->SetRelativeLocation(FVector(-90.f, 0.f, 0.f));
 
 	LeftDoorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeftDoorMesh"));
 	LeftDoorMesh->SetupAttachment(LeftDoorPivot);
-	LeftDoorMesh->SetRelativeLocation(FVector(87.5f, 0.f, 0.f));
+	LeftDoorMesh->SetRelativeLocation(FVector::ZeroVector);
+	LeftDoorMesh->SetRelativeRotation(FRotator::ZeroRotator);
+	LeftDoorMesh->SetRelativeScale3D(FVector(1.f, 0.88f, 0.99f));
 	LeftDoorMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	LeftDoorMesh->SetGenerateOverlapEvents(false);
 	LeftDoorMesh->SetCanEverAffectNavigation(false);
 
 	RightDoorPivot = CreateDefaultSubobject<USceneComponent>(TEXT("RightDoorPivot"));
 	RightDoorPivot->SetupAttachment(VisualRoot);
-	RightDoorPivot->SetRelativeLocation(FVector(87.5f, 0.f, 0.f));
+	RightDoorPivot->SetRelativeLocation(FVector(90.f, 0.f, 0.f));
 
 	RightDoorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RightDoorMesh"));
 	RightDoorMesh->SetupAttachment(RightDoorPivot);
-	RightDoorMesh->SetRelativeLocation(FVector(-87.5f, 0.f, 0.f));
+	RightDoorMesh->SetRelativeLocation(FVector::ZeroVector);
+	RightDoorMesh->SetRelativeRotation(FRotator(0.f, 180.f, 0.f));
+	RightDoorMesh->SetRelativeScale3D(FVector(1.f, 0.88f, 0.99f));
 	RightDoorMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	RightDoorMesh->SetGenerateOverlapEvents(false);
 	RightDoorMesh->SetCanEverAffectNavigation(false);
 }
 
+void AIFGateDoor::OnConstruction(const FTransform& Transform)
+{
+	EnsureDoorLeafMeshes();
+	Super::OnConstruction(Transform);
+	ApplyDoorLeafPose(bIsGateOpen ? 1.f : 0.f);
+}
+
 void AIFGateDoor::BeginPlay()
 {
+	EnsureDoorLeafMeshes();
 	Super::BeginPlay();
 
-	ApplyDoorLeafYaw(bIsGateOpen ? 1.f : 0.f);
+	ApplyDoorLeafPose(bIsGateOpen ? 1.f : 0.f);
 	ApplyGatePassability(bIsGateOpen);
 }
 
@@ -80,6 +101,56 @@ bool AIFGateDoor::IsFootprintColliderBox(const UBoxComponent* Box) const
 bool AIFGateDoor::IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const
 {
 	return Prim == InteractionBox;
+}
+
+bool AIFGateDoor::IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const
+{
+	return MeshComp == LeftDoorMesh || MeshComp == RightDoorMesh;
+}
+
+void AIFGateDoor::GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const
+{
+	Super::GatherStructureAssetPaths(OutAssetPaths);
+	if (!DoorLeafMesh.IsNull())
+	{
+		OutAssetPaths.AddUnique(DoorLeafMesh.ToSoftObjectPath());
+	}
+}
+
+void AIFGateDoor::EnsureDoorLeafMeshes()
+{
+	UStaticMesh* LeafAsset = DoorLeafMesh.Get();
+	if (!IsValid(LeafAsset) && !DoorLeafMesh.IsNull())
+	{
+		LeafAsset = DoorLeafMesh.LoadSynchronous();
+	}
+	if (!IsValid(LeafAsset))
+	{
+		return;
+	}
+
+	if (IsValid(LeftDoorMesh) && LeftDoorMesh->GetStaticMesh() != LeafAsset)
+	{
+		LeftDoorMesh->SetStaticMesh(LeafAsset);
+	}
+	if (IsValid(RightDoorMesh) && RightDoorMesh->GetStaticMesh() != LeafAsset)
+	{
+		RightDoorMesh->SetStaticMesh(LeafAsset);
+	}
+}
+
+bool AIFGateDoor::IsDoorwayBlockerBox(const UBoxComponent* Box) const
+{
+	if (!IsValid(Box))
+	{
+		return false;
+	}
+	if (Box->ComponentHasTag(TagGateDoorway))
+	{
+		return true;
+	}
+	// Fallback for legacy Blueprint-authored boxes without Role tags: center box near X=0 is the doorway.
+	return FootprintCollisionBoxes.Num() <= 1 || FMath::Abs(Box->GetRelativeLocation().X) < 30.f;
 }
 
 void AIFGateDoor::ToggleGateOpen()
@@ -162,7 +233,7 @@ bool AIFGateDoor::HasBlockingPawnsInDoorway() const
 	{
 		for (const UBoxComponent* const Box : FootprintCollisionBoxes)
 		{
-			if (CheckBox(Box))
+			if (IsDoorwayBlockerBox(Box) && CheckBox(Box))
 			{
 				return true;
 			}
@@ -175,7 +246,8 @@ bool AIFGateDoor::HasBlockingPawnsInDoorway() const
 
 void AIFGateDoor::ApplyGatePassability(bool bOpen)
 {
-	const bool bShouldBlock = !bOpen && IsStructureAlive();
+	const bool bAlive = IsStructureAlive();
+	const bool bShouldBlockDoorway = !bOpen && bAlive;
 
 	auto ConfigureDoorLeafVisual = [](UStaticMeshComponent* LeafMesh)
 	{
@@ -224,12 +296,14 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 		ConfigureGateBlockerBox(BoundsCollision, false);
 		for (UBoxComponent* const Box : FootprintCollisionBoxes)
 		{
-			ConfigureGateBlockerBox(Box, bShouldBlock);
+			// Only toggle the center doorway blocker box; side-pillar boxes stay permanently solid while alive.
+			const bool bBlockBox = IsDoorwayBlockerBox(Box) ? bShouldBlockDoorway : bAlive;
+			ConfigureGateBlockerBox(Box, bBlockBox);
 		}
 	}
 	else
 	{
-		ConfigureGateBlockerBox(BoundsCollision, bShouldBlock);
+		ConfigureGateBlockerBox(BoundsCollision, bShouldBlockDoorway);
 	}
 
 	FNavigationSystem::UpdateActorAndComponentData(*this);
@@ -269,30 +343,32 @@ void AIFGateDoor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	const float Rate = 1.f / FMath::Max(0.05f, SwingDurationSeconds);
+	const float Rate = 1.f / FMath::Max(0.05f, SlideDurationSeconds);
 	CurrentOpenAlpha = FMath::FInterpConstantTo(CurrentOpenAlpha, TargetOpenAlpha, DeltaSeconds, Rate);
 
 	const float EasedAlpha = FMath::InterpEaseInOut(0.f, 1.f, CurrentOpenAlpha, 2.f);
-	ApplyDoorLeafYaw(EasedAlpha);
+	ApplyDoorLeafPose(EasedAlpha);
 
 	if (FMath::IsNearlyEqual(CurrentOpenAlpha, TargetOpenAlpha, 0.001f))
 	{
 		CurrentOpenAlpha = TargetOpenAlpha;
-		ApplyDoorLeafYaw(TargetOpenAlpha);
+		ApplyDoorLeafPose(TargetOpenAlpha);
 		SetActorTickEnabled(false);
 	}
 }
 
-void AIFGateDoor::ApplyDoorLeafYaw(float Alpha)
+void AIFGateDoor::ApplyDoorLeafPose(float Alpha)
 {
-	const float YawAngle = OpenAngleDegrees * Alpha;
+	const float OffsetX = ClosedDoorOffsetXCm + OpenSlideDistanceCm * Alpha;
 	if (IsValid(LeftDoorPivot))
 	{
-		LeftDoorPivot->SetRelativeRotation(FRotator(0.f, YawAngle, 0.f));
+		LeftDoorPivot->SetRelativeLocation(FVector(-OffsetX, 0.f, 0.f));
+		LeftDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
 	}
 	if (IsValid(RightDoorPivot))
 	{
-		RightDoorPivot->SetRelativeRotation(FRotator(0.f, -YawAngle, 0.f));
+		RightDoorPivot->SetRelativeLocation(FVector(OffsetX, 0.f, 0.f));
+		RightDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
 	}
 }
 

@@ -9,6 +9,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Core/IFGameTypes.h"
+#include "Economy/IFEconomySubsystem.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -77,7 +78,7 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 		Movement->bComponentShouldUpdatePhysicsVolume = false;
 		Movement->DefaultLandMovementMode = MOVE_NavWalking;
 		Movement->SetWalkableFloorAngle(48.f);
-		// Disable horizontal physics sweep during NavWalking so 43.3 deg WallStairs ramps never snag/wedge the capsule;
+		// Disable horizontal physics sweep during NavWalking so crowded/snapped seams never snag the capsule;
 		// dynamic RecastNavMesh already constrains movement to valid walkable surfaces and walls.
 		Movement->bSweepWhileNavWalking = false;
 		Movement->NavMeshProjectionInterval = 0.05f;
@@ -168,6 +169,14 @@ void AIFUnitCharacter::BeginPlay()
 		SelectionRingComponent->SetStaticMesh(SelectionRingMesh);
 	}
 	RefreshTacticalRingVisual();
+
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			Economy->RefreshAllTeamNetRates();
+		}
+	}
 }
 
 void AIFUnitCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -203,6 +212,10 @@ void AIFUnitCharacter::OnDeathStarted()
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
+		if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			Economy->RefreshAllTeamNetRates();
+		}
 	}
 	bOverheadWidgetLogicallyVisible = false;
 	bOverheadWidgetCurrentlyShown = false;

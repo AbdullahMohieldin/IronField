@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Core/IFGameTypes.h"
 #include "GameFramework/GameModeBase.h"
+#include "GenericTeamAgentInterface.h"
 #include "IFGameMode.generated.h"
 
 class AIFBaseCharacter;
@@ -16,7 +17,8 @@ class IRONFIELD_API AIFGameMode : public AGameModeBase
 public:
 	AIFGameMode();
 
-	void EndMatch(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::AllTerritoriesConquered);
+	void EndMatch(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::KeepDestroyed);
+	void NotifyKeepDestroyed(FGenericTeamId LostKeepTeamId);
 	void EvaluateTerritoryMatchOutcome();
 	void RequestHeroRespawn(AIFBaseCharacter* DeadHero);
 

@@ -8,11 +8,12 @@
 class UBoxComponent;
 class UPrimitiveComponent;
 class USceneComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 
 /**
- * Double-leaf destructible castle gate door mounted inside a Gate archway.
- * Zero idle tick: ticks only during the 0.35s open/close swing interpolation.
+ * Unified destructible RTS Gatehouse with built-in animated sliding double-leaf blast doors.
+ * Zero idle tick: ticks only during the 0.35s open/close horizontal slide interpolation.
  */
 UCLASS()
 class IRONFIELD_API AIFGateDoor : public AIFStructure, public IIFInteractable
@@ -42,12 +43,16 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnStructureDestroyedFeedback() override;
+	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::Gate; }
 	virtual bool IsFootprintColliderBox(const UBoxComponent* Box) const override;
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const override;
-	virtual bool ShouldBlockNavigation() const override { return IsStructureAlive() && !bIsGateOpen; }
+	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const override;
+	virtual bool ShouldBlockNavigation() const override { return IsStructureAlive(); }
+	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
 	TObjectPtr<UBoxComponent> InteractionBox;
@@ -64,14 +69,22 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
 	TObjectPtr<UStaticMeshComponent> RightDoorMesh;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Config", meta = (ClampMin = "10.0", ClampMax = "135.0"))
-	float OpenAngleDegrees = 90.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Visuals")
+	TSoftObjectPtr<UStaticMesh> DoorLeafMesh;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Config", meta = (ClampMin = "0.0"))
+	float ClosedDoorOffsetXCm = 90.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Config", meta = (ClampMin = "10.0"))
+	float OpenSlideDistanceCm = 80.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Config", meta = (ClampMin = "0.05"))
-	float SwingDurationSeconds = 0.35f;
+	float SlideDurationSeconds = 0.35f;
 
 private:
-	void ApplyDoorLeafYaw(float Alpha);
+	void EnsureDoorLeafMeshes();
+	bool IsDoorwayBlockerBox(const UBoxComponent* Box) const;
+	void ApplyDoorLeafPose(float Alpha);
 	void ApplyGatePassability(bool bOpen);
 	bool HasBlockingPawnsInDoorway() const;
 	void RetryCloseWhenClear();

@@ -9,7 +9,7 @@ class UIFEconomySubsystem;
 class UTextBlock;
 
 /**
- * Event-driven top-bar HUD widget displaying Wood, Stone, Gold, and Food balances and net-per-cycle.
+ * Event-driven top-bar HUD widget displaying Supplies and Power balances and net-per-cycle.
  * Zero tick; binds directly to UIFEconomySubsystem balance and net-change delegates.
  */
 UCLASS()
@@ -29,28 +29,16 @@ protected:
 	virtual void NativeDestruct() override;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> WoodValueText;
+	TObjectPtr<UTextBlock> SuppliesValueText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> WoodNetText;
+	TObjectPtr<UTextBlock> SuppliesNetText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> StoneValueText;
+	TObjectPtr<UTextBlock> PowerValueText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> StoneNetText;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> GoldValueText;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> GoldNetText;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> FoodValueText;
-
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> FoodNetText;
+	TObjectPtr<UTextBlock> PowerNetText;
 
 private:
 	UFUNCTION()

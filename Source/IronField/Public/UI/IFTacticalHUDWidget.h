@@ -141,7 +141,6 @@ private:
 	void HandleMoveStructureRequested();
 	void HandleDemolishStructureRequested();
 	void HandleToggleGateRequested();
-	void HandleRecruitWorkerRequested();
 	void HandleRecruitCombatUnitRequested();
 
 	UFUNCTION()

@@ -6,22 +6,8 @@
 UENUM(BlueprintType)
 enum class EIFResourceType : uint8
 {
-	Wood,
-	Stone,
-	Gold,
-	Food
-};
-
-UENUM(BlueprintType)
-enum class EIFWorkerState : uint8
-{
-	Idle,
-	MoveToNode,
-	Gathering,
-	MoveToKeep,
-	Depositing,
-	ManualMove,
-	HoldIdle
+	Supplies,
+	Power
 };
 
 USTRUCT(BlueprintType)
@@ -30,26 +16,18 @@ struct IRONFIELD_API FIFResourceBundle
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy", meta = (ClampMin = "0"))
-	int32 Wood = 0;
+	int32 Supplies = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy", meta = (ClampMin = "0"))
-	int32 Stone = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy", meta = (ClampMin = "0"))
-	int32 Gold = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy", meta = (ClampMin = "0"))
-	int32 Food = 0;
+	int32 Power = 0;
 
 	int32 GetAmount(EIFResourceType ResourceType) const
 	{
 		switch (ResourceType)
 		{
-		case EIFResourceType::Wood:  return Wood;
-		case EIFResourceType::Stone: return Stone;
-		case EIFResourceType::Gold:  return Gold;
-		case EIFResourceType::Food:  return Food;
-		default:                     return 0;
+		case EIFResourceType::Supplies: return Supplies;
+		case EIFResourceType::Power:    return Power;
+		default:                        return 0;
 		}
 	}
 
@@ -57,10 +35,8 @@ struct IRONFIELD_API FIFResourceBundle
 	{
 		switch (ResourceType)
 		{
-		case EIFResourceType::Wood:  Wood = Value; break;
-		case EIFResourceType::Stone: Stone = Value; break;
-		case EIFResourceType::Gold:  Gold = Value; break;
-		case EIFResourceType::Food:  Food = Value; break;
+		case EIFResourceType::Supplies: Supplies = Value; break;
+		case EIFResourceType::Power:    Power = Value; break;
 		default: break;
 		}
 	}
@@ -72,12 +48,12 @@ struct IRONFIELD_API FIFResourceBundle
 
 	bool IsZero() const
 	{
-		return Wood == 0 && Stone == 0 && Gold == 0 && Food == 0;
+		return Supplies == 0 && Power == 0;
 	}
 
 	bool operator==(const FIFResourceBundle& Other) const
 	{
-		return Wood == Other.Wood && Stone == Other.Stone && Gold == Other.Gold && Food == Other.Food;
+		return Supplies == Other.Supplies && Power == Other.Power;
 	}
 
 	bool operator!=(const FIFResourceBundle& Other) const

@@ -47,7 +47,6 @@ void UIFTacticalHUDWidget::NativeConstruct()
 		StructureActionBarWidget->OnMoveRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleMoveStructureRequested);
 		StructureActionBarWidget->OnDemolishRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleDemolishStructureRequested);
 		StructureActionBarWidget->OnToggleGateRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleToggleGateRequested);
-		StructureActionBarWidget->OnRecruitWorkerRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRecruitWorkerRequested);
 		StructureActionBarWidget->OnRecruitCombatUnitRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRecruitCombatUnitRequested);
 	}
 
@@ -287,22 +286,37 @@ void UIFTacticalHUDWidget::HandleBuildPlacementValidityChanged(bool bIsValidPlac
 	{
 		switch (Building->GetCurrentSnapState())
 		{
-		case EIFPlacementSnapState::SnappedToCorner:  StatusText = NSLOCTEXT("IronFieldTactical", "BuildSnapCorner", "SNAPPED TO CORNER"); break;
-		case EIFPlacementSnapState::SnappedToWall:    StatusText = NSLOCTEXT("IronFieldTactical", "BuildSnapWall", "SNAPPED TO WALL"); break;
-		case EIFPlacementSnapState::SnappedToWalkway: StatusText = NSLOCTEXT("IronFieldTactical", "BuildSnapWalkway", "SNAPPED TO WALKWAY"); break;
-		case EIFPlacementSnapState::SnappedToGate:    StatusText = NSLOCTEXT("IronFieldTactical", "BuildSnapGate", "SNAPPED TO GATE ARCHWAY"); break;
-		default:                                      StatusText = NSLOCTEXT("IronFieldTactical", "BuildReady", "READY TO PLACE"); break;
+		case EIFPlacementSnapState::SnappedToCorner:
+			StatusText = NSLOCTEXT("IronFieldTactical", "BuildSnapCorner", "SNAPPED TO BASTION");
+			break;
+		case EIFPlacementSnapState::SnappedToWall:
+			StatusText = NSLOCTEXT("IronFieldTactical", "BuildSnapWall", "SNAPPED TO WALL");
+			break;
+		case EIFPlacementSnapState::SnappedToBonusPad:
+		{
+			const float Mult = Building->GetSnappedBonusPadMultiplier();
+			const float RoundedInt = FMath::RoundToFloat(Mult);
+			const FString MultStr = FMath::IsNearlyEqual(Mult, RoundedInt, 0.05f)
+				? FString::Printf(TEXT("%dx"), FMath::RoundToInt(RoundedInt))
+				: FString::Printf(TEXT("%.1fx"), Mult);
+			const FText ResourceLabel = (Building->GetSnappedBonusPadResourceType() == EIFResourceType::Power)
+				? NSLOCTEXT("IronFieldTactical", "BonusPadPower", "POWER")
+				: NSLOCTEXT("IronFieldTactical", "BonusPadSupplies", "SUPPLIES");
+			StatusText = FText::Format(
+				NSLOCTEXT("IronFieldTactical", "BuildSnapBonusPad", "{0} {1} BONUS"),
+				FText::FromString(MultStr),
+				ResourceLabel);
+			break;
+		}
+		default:
+			StatusText = NSLOCTEXT("IronFieldTactical", "BuildReady", "READY TO PLACE");
+			break;
 		}
 	}
 	else
 	{
 		switch (Building->GetLastInvalidReason())
 		{
-		case EIFPlacementInvalidReason::RequiresWallAttachment:   StatusText = NSLOCTEXT("IronFieldTactical", "BuildReqWall", "ATTACH TO AN EXISTING WALL"); break;
-		case EIFPlacementInvalidReason::RequiresCornerAttachment: StatusText = NSLOCTEXT("IronFieldTactical", "BuildReqCorner", "ATTACH TO A WALL CORNER"); break;
-		case EIFPlacementInvalidReason::RequiresGateArchway:      StatusText = NSLOCTEXT("IronFieldTactical", "BuildReqGate", "ATTACH INSIDE A GATE ARCHWAY"); break;
-		case EIFPlacementInvalidReason::GateAlreadyHasDoor:       StatusText = NSLOCTEXT("IronFieldTactical", "BuildGateHasDoor", "GATE ALREADY HAS A DOOR"); break;
-		case EIFPlacementInvalidReason::HostHasMountedChildren:   StatusText = NSLOCTEXT("IronFieldTactical", "BuildHostHasChildren", "REMOVE MOUNTED PIECES FIRST"); break;
 		case EIFPlacementInvalidReason::OutsideOwnedTerritory:    StatusText = NSLOCTEXT("IronFieldTactical", "BuildOutsideTerr", "OUTSIDE TERRITORY"); break;
 		case EIFPlacementInvalidReason::HeroNotInTerritory:       StatusText = NSLOCTEXT("IronFieldTactical", "BuildHeroOut", "MOVE COMMANDER INTO TERRITORY"); break;
 		case EIFPlacementInvalidReason::KeepAlreadyExists:        StatusText = NSLOCTEXT("IronFieldTactical", "BuildKeepExists", "TERRITORY ALREADY HAS A KEEP"); break;
@@ -418,20 +432,6 @@ void UIFTacticalHUDWidget::HandleToggleGateRequested()
 	}
 }
 
-void UIFTacticalHUDWidget::HandleRecruitWorkerRequested()
-{
-	if (const UWorld* const World = GetWorld())
-	{
-		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
-		{
-			AIFStructure* const SelectedKeep = BoundBuildingComponent.IsValid()
-				? BoundBuildingComponent->GetSelectedStructure()
-				: nullptr;
-			Recruit->RequestRecruit(IFTeamIds::TeamA, EIFRecruitUnitType::Worker, SelectedKeep);
-		}
-	}
-}
-
 void UIFTacticalHUDWidget::HandleRecruitCombatUnitRequested()
 {
 	if (const UWorld* const World = GetWorld())
@@ -528,13 +528,7 @@ void UIFTacticalHUDWidget::UpdateControlsHintText()
 	}
 	else if (bPlacing)
 	{
-		const UIFStructureDataAsset* const ActiveDA = Building->GetActiveBuildData();
-		const bool bCanRotate = !IsValid(ActiveDA)
-			|| (ActiveDA->PlacementRule != EIFPlacementRule::CornerWalkwayOnly
-				&& ActiveDA->PlacementRule != EIFPlacementRule::GateOpeningOnly);
-		ControlsHintText->SetText(bCanRotate
-			? NSLOCTEXT("IronFieldTactical", "HintPlaceRotate", "[LMB] Place  ·  [R] Rotate  ·  [RMB / Esc] Cancel")
-			: NSLOCTEXT("IronFieldTactical", "HintPlaceSimple", "[LMB] Place  ·  [RMB / Esc] Cancel"));
+		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintPlaceRotate", "[LMB] Place  ·  [R] Rotate  ·  [RMB / Esc] Cancel"));
 	}
 	else if (ActiveDockIndex == DockIndex_StructureAction)
 	{
@@ -567,7 +561,6 @@ void UIFTacticalHUDWidget::ShowOrderToast(EIFTacticalOrderType OrderType)
 	case EIFTacticalOrderType::BuildStructure:    Label = NSLOCTEXT("IronFieldTactical", "OrderBuild", "Structure Constructed"); break;
 	case EIFTacticalOrderType::RelocateStructure: Label = NSLOCTEXT("IronFieldTactical", "OrderRelocate", "Structure Relocated"); break;
 	case EIFTacticalOrderType::DemolishStructure: Label = NSLOCTEXT("IronFieldTactical", "OrderDemolish", "Structure Demolished"); break;
-	case EIFTacticalOrderType::GatherResource:    Label = NSLOCTEXT("IronFieldTactical", "OrderGather", "Gathering Resource"); break;
 	default:                                      HideOrderToast(); return;
 	}
 

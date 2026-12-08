@@ -8,6 +8,7 @@ class UBorder;
 class UButton;
 class UImage;
 class UTextBlock;
+class UWidget;
 class UIFStructureDataAsset;
 class UIFUIStyleDataAsset;
 
@@ -48,6 +49,15 @@ protected:
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> NameText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SuppliesCostText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> PowerCostText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> PowerCostBadge;
 
 private:
 	UFUNCTION()

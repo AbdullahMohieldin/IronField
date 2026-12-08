@@ -79,6 +79,15 @@ public:
 	EIFPlacementSnapState GetCurrentSnapState() const { return CurrentSnapState; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Build")
+	bool IsSnappedToBonusPad() const { return IsInBuildPlacementMode() && CachedSnapResult.bSnappedToBonusPad; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Build")
+	float GetSnappedBonusPadMultiplier() const { return CachedSnapResult.BonusPadMultiplier; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Build")
+	EIFResourceType GetSnappedBonusPadResourceType() const { return CachedSnapResult.BonusPadResourceType; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Build")
 	EIFPlacementInvalidReason GetLastInvalidReason() const { return LastInvalidReason; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Build")
@@ -128,10 +137,10 @@ protected:
 	TSoftObjectPtr<UMaterialInterface> PlacementGhostInvalidMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build", meta = (ClampMin = "50.0"))
-	float SnapRadiusCm = 200.f;
+	float SnapRadiusCm = 110.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build", meta = (ClampMin = "50.0"))
-	float MountSnapRadiusCm = 320.f;
+	float BonusPadSnapRadiusCm = 110.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build", meta = (ClampMin = "1000.0"))
 	float GroundTraceDistance = 15000.f;
@@ -156,16 +165,7 @@ private:
 	void HandleBuildAssetsLoaded();
 	void ResolveGhostMaterials();
 	void UnbindRelocatingStructureDelegate();
-	bool HasLivingMountedDependents(const AIFStructure* HostStructure) const;
-	bool TraceFriendlyStructureUnderCursor(
-		const FVector& RayOrigin,
-		const FVector& RayDir,
-		FGenericTeamId BuilderTeamId,
-		const AActor* CameraRig,
-		float MaxDistance,
-		const AIFStructure*& OutStructure,
-		FVector& OutImpactPoint,
-		FVector& OutImpactNormal);
+	void UpdateBonusPadHighlights(const UIFStructureDataAsset* ActiveData) const;
 	bool BeginBuildPlacementInternal(UIFStructureDataAsset* StructureData, AIFStructure* InRelocatingStructure);
 	AIFPlacementGhost* EnsurePlacementGhostSpawned();
 	FGenericTeamId ResolveBuilderTeamId() const;
@@ -195,7 +195,6 @@ private:
 	TWeakObjectPtr<AActor> LastGroundActor;
 
 	TArray<FHitResult> GroundTraceScratchHits;
-	TArray<FHitResult> StructureTraceScratchHits;
 	FIFSnapSolverScratch SolverScratch;
 
 	FIFSnapResult CachedSnapResult;
@@ -215,7 +214,6 @@ private:
 
 	int32 FreeYawIndex = 0;
 	int32 ConnectorFlipIndex = 0;
-	int8 LastSnapSideSign = 0;
 
 	bool bBuildableStructuresInitialized = false;
 	bool bIsInBuildPlacementMode = false;

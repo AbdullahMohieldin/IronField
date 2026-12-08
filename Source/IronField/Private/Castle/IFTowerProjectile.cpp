@@ -8,6 +8,20 @@
 #include "GameFramework/DamageType.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+
+namespace
+{
+	constexpr TCHAR DefaultBoltCoreMaterialPath[] = TEXT("/Game/IronField/VFX/M_IF_TowerBolt.M_IF_TowerBolt");
+	constexpr TCHAR DefaultTrailVFXPath[] = TEXT("/Game/IronField/VFX/NS_TowerBolt_Trail.NS_TowerBolt_Trail");
+	constexpr TCHAR DefaultTrailVFXTeamBPath[] = TEXT("/Game/IronField/VFX/NS_TowerBolt_Trail_TeamB.NS_TowerBolt_Trail_TeamB");
+	constexpr TCHAR DefaultImpactVFXPath[] = TEXT("/Game/IronField/VFX/NS_TowerBolt_Impact.NS_TowerBolt_Impact");
+	constexpr TCHAR DefaultImpactVFXTeamBPath[] = TEXT("/Game/IronField/VFX/NS_TowerBolt_Impact_TeamB.NS_TowerBolt_Impact_TeamB");
+}
 
 AIFTowerProjectile::AIFTowerProjectile()
 {
@@ -30,11 +44,23 @@ AIFTowerProjectile::AIFTowerProjectile()
 
 	ProjectileMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ProjectileMesh"));
 	ProjectileMesh->SetupAttachment(CollisionSphere);
+	ProjectileMesh->SetRelativeScale3D(FVector(1.6f, 0.20f, 0.20f));
 	ProjectileMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ProjectileMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	ProjectileMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	ProjectileMesh->SetCanEverAffectNavigation(false);
 	ProjectileMesh->SetCastShadow(false);
+
+	TrailEffectComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("TrailEffect"));
+	TrailEffectComponent->SetupAttachment(CollisionSphere);
+	TrailEffectComponent->SetAutoActivate(false);
+	TrailEffectComponent->SetCanEverAffectNavigation(false);
+
+	BoltCoreMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(DefaultBoltCoreMaterialPath));
+	TrailVFXSystem = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(DefaultTrailVFXPath));
+	TrailVFXSystemTeamB = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(DefaultTrailVFXTeamBPath));
+	ImpactVFXSystem = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(DefaultImpactVFXPath));
+	ImpactVFXSystemTeamB = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(DefaultImpactVFXTeamBPath));
 
 	ProjectileMovement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
 	ProjectileMovement->InitialSpeed = ProjectileSpeed;
@@ -69,6 +95,8 @@ void AIFTowerProjectile::InitializeProjectile(
 		ProjectileMovement->MaxSpeed = ProjectileSpeed;
 		ProjectileMovement->Velocity = Dir * ProjectileSpeed;
 	}
+
+	ApplyProjectileVisuals();
 }
 
 void AIFTowerProjectile::BeginPlay()
@@ -76,11 +104,115 @@ void AIFTowerProjectile::BeginPlay()
 	Super::BeginPlay();
 
 	SetLifeSpan(MaxLifeSpanSeconds);
+	ApplyProjectileVisuals();
 
 	if (IsValid(CollisionSphere))
 	{
 		CollisionSphere->OnComponentBeginOverlap.AddUniqueDynamic(this, &AIFTowerProjectile::HandleSphereOverlap);
 		CollisionSphere->OnComponentHit.AddUniqueDynamic(this, &AIFTowerProjectile::HandleSphereHit);
+	}
+}
+
+FLinearColor AIFTowerProjectile::ResolveTeamBoltColor() const
+{
+	const uint8 RawTeamId = TeamID.GetId();
+	if (RawTeamId == IFTeamIds::TeamA)
+	{
+		return TeamABoltColor;
+	}
+	if (RawTeamId == IFTeamIds::TeamB)
+	{
+		return TeamBBoltColor;
+	}
+	return NeutralBoltColor;
+}
+
+UNiagaraSystem* AIFTowerProjectile::ResolveTeamVFXSystem(
+	const TSoftObjectPtr<UNiagaraSystem>& DefaultSystem,
+	const TSoftObjectPtr<UNiagaraSystem>& TeamBSystem) const
+{
+	const TSoftObjectPtr<UNiagaraSystem>& ChosenRef = (TeamID.GetId() == IFTeamIds::TeamB && !TeamBSystem.IsNull())
+		? TeamBSystem
+		: DefaultSystem;
+
+	UNiagaraSystem* Asset = ChosenRef.Get();
+	if (!IsValid(Asset) && !ChosenRef.IsNull())
+	{
+		Asset = ChosenRef.LoadSynchronous();
+	}
+	return Asset;
+}
+
+void AIFTowerProjectile::ApplyProjectileVisuals()
+{
+	const FLinearColor BoltColor = ResolveTeamBoltColor();
+
+	if (IsValid(ProjectileMesh))
+	{
+		UMaterialInterface* BaseMat = BoltCoreMaterial.Get();
+		if (!IsValid(BaseMat) && !BoltCoreMaterial.IsNull())
+		{
+			BaseMat = BoltCoreMaterial.LoadSynchronous();
+		}
+
+		if (IsValid(BaseMat))
+		{
+			if (!IsValid(BoltMID) || BoltMID->Parent != BaseMat)
+			{
+				BoltMID = UMaterialInstanceDynamic::Create(BaseMat, this);
+				if (IsValid(BoltMID))
+				{
+					ProjectileMesh->SetMaterial(0, BoltMID);
+				}
+			}
+		}
+		else if (!IsValid(BoltMID))
+		{
+			BoltMID = ProjectileMesh->CreateAndSetMaterialInstanceDynamic(0);
+		}
+
+		if (IsValid(BoltMID))
+		{
+			BoltMID->SetVectorParameterValue(TEXT("BoltColor"), BoltColor);
+			BoltMID->SetScalarParameterValue(TEXT("EmissiveIntensity"), BoltEmissiveIntensity);
+		}
+	}
+
+	if (IsValid(TrailEffectComponent))
+	{
+		if (UNiagaraSystem* const TrailAsset = ResolveTeamVFXSystem(TrailVFXSystem, TrailVFXSystemTeamB))
+		{
+			if (TrailEffectComponent->GetAsset() != TrailAsset)
+			{
+				TrailEffectComponent->SetAsset(TrailAsset);
+			}
+			TrailEffectComponent->SetColorParameter(TEXT("TeamColor"), BoltColor);
+			if (!TrailEffectComponent->IsActive())
+			{
+				TrailEffectComponent->Activate(true);
+			}
+		}
+	}
+}
+
+void AIFTowerProjectile::SpawnImpactVFX(const FVector& Location, const FVector& Normal) const
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return;
+	}
+
+	UNiagaraSystem* const ImpactAsset = ResolveTeamVFXSystem(ImpactVFXSystem, ImpactVFXSystemTeamB);
+	if (!IsValid(ImpactAsset))
+	{
+		return;
+	}
+
+	const FRotator SpawnRot = Normal.IsNearlyZero() ? GetActorRotation() : Normal.Rotation();
+	if (UNiagaraComponent* const SpawnedImpact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ImpactAsset, Location, SpawnRot))
+	{
+		SpawnedImpact->SetColorParameter(TEXT("TeamColor"), ResolveTeamBoltColor());
 	}
 }
 
@@ -120,6 +252,7 @@ void AIFTowerProjectile::HandleSphereOverlap(
 	// Pass the projectile itself as DamageCauser so Shield Block and directional hit-reacts resolve from the incoming bolt's direction.
 	AController* const InstigatorController = OwningTower.IsValid() ? OwningTower->GetInstigatorController() : nullptr;
 	UGameplayStatics::ApplyDamage(OtherActor, Damage, InstigatorController, this, UDamageType::StaticClass());
+	SpawnImpactVFX(GetActorLocation(), -GetActorForwardVector());
 	Destroy();
 }
 
@@ -128,7 +261,7 @@ void AIFTowerProjectile::HandleSphereHit(
 	AActor* OtherActor,
 	UPrimitiveComponent*,
 	FVector,
-	const FHitResult&)
+	const FHitResult& Hit)
 {
 	if (bHasImpacted || OtherActor == OwningTower.Get())
 	{
@@ -145,5 +278,8 @@ void AIFTowerProjectile::HandleSphereHit(
 	}
 
 	bHasImpacted = true;
+	const FVector ImpactLoc = Hit.bBlockingHit ? FVector(Hit.ImpactPoint) : GetActorLocation();
+	const FVector ImpactNorm = Hit.bBlockingHit ? FVector(Hit.ImpactNormal) : -GetActorForwardVector();
+	SpawnImpactVFX(ImpactLoc, ImpactNorm);
 	Destroy();
 }

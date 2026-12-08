@@ -31,14 +31,11 @@ struct IRONFIELD_API FIFSnapQuery
 	FVector CursorGroundLocation = FVector::ZeroVector;
 	int32 FreeYawIndex = 0;
 	int32 ConnectorFlipIndex = 0;
-	float SnapRadiusCm = 200.f;
-	float MountSnapRadiusCm = 320.f;
+	float SnapRadiusCm = 110.f;
+	float BonusPadSnapRadiusCm = 110.f;
+	FGenericTeamId BuilderTeamId = FGenericTeamId::NoTeam;
 	const AIFStructure* PreviousSnapHost = nullptr;
-	int8 PreviousSideSign = 0;
-	const AIFStructure* HoveredStructure = nullptr;
-	FVector HoveredImpactPoint = FVector::ZeroVector;
-	FVector HoveredImpactNormal = FVector::UpVector;
-	FVector ViewRayOrigin = FVector::ZeroVector;
+	const AIFStructure* IgnoredStructure = nullptr;
 };
 
 struct IRONFIELD_API FIFPlacementValidationContext

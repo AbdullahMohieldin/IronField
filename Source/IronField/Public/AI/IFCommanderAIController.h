@@ -16,10 +16,8 @@ class AIFStructure;
 class AIFTerritory;
 class UBehaviorTree;
 class UIFFormationSubsystem;
-class UIFGatherNodeComponent;
 class UIFHealthComponent;
 class UIFStructureDataAsset;
-class AIFWorker;
 
 struct FIFCommanderDispatchedOrder
 {
@@ -117,18 +115,6 @@ private:
 		EIFTerritoryCaptureState NewState,
 		uint8 CapturingTeamId,
 		float Progress);
-
-	UFUNCTION()
-	void HandleGatherNodeDepleted(UIFGatherNodeComponent* DepletedNode, EIFResourceType ResourceType, FVector Location);
-
-	UFUNCTION()
-	void HandleWorkerBecameIdle(AIFWorker* Worker, uint8 TeamId);
-
-	UFUNCTION()
-	void HandleWorkerDiedEvent(AIFWorker* Worker, uint8 TeamId);
-
-	UFUNCTION()
-	void HandleWorkerAssignmentFailed(AIFWorker* Worker, uint8 TeamId, UIFGatherNodeComponent* Node);
 
 	UFUNCTION()
 	void HandleUnitRecruited(uint8 TeamId, EIFRecruitUnitType UnitType, AIFBaseCharacter* SpawnedUnit);

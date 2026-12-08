@@ -64,10 +64,10 @@ namespace
 	constexpr float DirectReformMaxDistCm = 450.f;
 	constexpr float DefaultCapsuleHalfHeightFallbackCm = 88.f;
 
-	constexpr float HoldLeashRadiusCm = 150.f;
-	constexpr float FlankDefenseRadiusCm = 160.f;
-	constexpr float FrontRankContactRadiusCm = 200.f;
-	constexpr float EngagedFrontRankLeashCm = 260.f;
+	constexpr float HoldLeashRadiusCm = 200.f;
+	constexpr float FlankDefenseRadiusCm = 210.f;
+	constexpr float FrontRankContactRadiusCm = 260.f;
+	constexpr float EngagedFrontRankLeashCm = 340.f;
 	constexpr float AttackRepathGoalShiftCm = 250.f;
 	constexpr float TargetStickinessSeconds = 1.5f;
 	constexpr float ExistingTargetHysteresisBonusCm = 45.f;
@@ -2271,9 +2271,9 @@ void UIFFormationSubsystem::UpdateGroupMemberCombatAndMove(FIFOrderGroup& Group,
 
 		// Formation-first melee target acquisition:
 		// - Active Move march: never scatter en route; only engage once settled at destination within Hold leash.
-		// - Hold: strict 150 cm leash around SlotPos so holding formations never break rank.
-		// - AttackGroup / AttackTarget: march in formation until front-rank contact (~200 cm);
-		//   front rank engages up to 200 cm (260 cm leash); back ranks hold formation and defend flanks/rear (<= 160 cm)
+		// - Hold: strict 200 cm leash around SlotPos so holding formations never break rank.
+		// - AttackGroup / AttackTarget: march in formation until front-rank contact (~260 cm);
+		//   front rank engages up to 260 cm (340 cm leash); back ranks hold formation and defend flanks/rear (<= 210 cm)
 		//   or step forward automatically via PromoteBackRankIntoDeadSlots when front-rank units fall.
 		const int32 MemberRank = Group.LocalSlots.IsValidIndex(Member.SlotIndex)
 			? Group.LocalSlots[Member.SlotIndex].RankIndex

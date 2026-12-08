@@ -12,13 +12,12 @@ class UIFStructureDataAsset;
 UENUM(BlueprintType)
 enum class EIFRecruitUnitType : uint8
 {
-	Worker,
 	CombatUnit,
 	Custom
 };
 
 /**
- * Data-driven unit production entry shared by Keep (Civilian) and Barracks (Military).
+ * Data-driven unit production entry owned by Barracks (Military).
  * Adding future military unit types requires only registering another definition here
  * with RequiredCapability = Military — no RecruitmentSubsystem rewrite needed.
  */
@@ -59,7 +58,7 @@ struct IRONFIELD_API FIFUnitProductionDefinition
 };
 
 /**
- * Single source of truth for all IronField economy, gathering, building cost, and upkeep tunables.
+ * Single source of truth for IronField 2-resource territory economy, building cost, and upkeep tunables.
  * Referenced by AIFGameMode (BP_GameMode) and passed into UIFEconomySubsystem::InitializeConfig on BeginPlay.
  */
 UCLASS(BlueprintType)
@@ -72,48 +71,32 @@ public:
 
 	// Equal starting balances for TeamA and TeamB.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting", meta = (ClampMin = "0"))
-	int32 StartingGold = 200;
+	int32 StartingSupplies = 250;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting", meta = (ClampMin = "0"))
-	int32 StartingWood = 100;
+	int32 StartingPower = 50;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting", meta = (ClampMin = "0"))
-	int32 StartingStone = 100;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting", meta = (ClampMin = "0"))
-	int32 StartingFood = 50;
-
-	// Economy cycle timer and Keep base income per owned territory with a standing Keep.
+	// Economy cycle timer and passive territory/Keep/structure income rates.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "1.0"))
-	float EconomyCycleIntervalSeconds = 10.f;
+	float EconomyCycleIntervalSeconds = 5.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "0"))
-	int32 KeepBaseGoldPerCycle = 10;
+	int32 KeepBaseSuppliesPerCycle = 15;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "0"))
-	int32 KeepBaseFoodPerCycle = 6;
+	int32 KeepBasePowerPerCycle = 5;
 
-	// Gathering defaults shared by map nodes and economy structures.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Gathering", meta = (ClampMin = "0.5"))
-	float DefaultGatherDurationSeconds = 4.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "0"))
+	int32 TerritorySuppliesPerCycle = 10;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Gathering", meta = (ClampMin = "1"))
-	int32 DefaultMaxWorkersPerNode = 3;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "1"))
+	int32 SupplyBayBaseSuppliesPerCycle = 15;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Gathering", meta = (ClampMin = "1"))
-	int32 TreeYieldPerTrip = 10;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "1"))
+	int32 PowerExtractorBasePowerPerCycle = 12;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Gathering", meta = (ClampMin = "1"))
-	int32 StoneYieldPerTrip = 10;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Gathering", meta = (ClampMin = "1"))
-	int32 FarmYieldPerTrip = 8;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Gathering", meta = (ClampMin = "1"))
-	int32 GoldMineYieldPerTrip = 10;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Gathering", meta = (ClampMin = "1.0"))
-	float DefaultBonusZoneMultiplier = 1.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "1.0"))
+	float DefaultBonusZoneMultiplier = 1.75f;
 
 	// Building costs and demolish refund ratio.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Buildings", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -122,12 +105,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Buildings")
 	TMap<EIFStructureType, FIFResourceBundle> StructureCosts;
 
-	// Recruitment costs, upkeep rates, and starvation penalty shared across all economy systems.
+	// Recruitment costs and combat unit Supplies upkeep per cycle.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0"))
-	int32 WorkerRecruitGoldCost = 50;
+	int32 CombatUnitRecruitSuppliesCost = 60;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0"))
-	int32 CombatUnitRecruitGoldCost = 75;
+	int32 CombatUnitRecruitPowerCost = 0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0.5"))
 	float RecruitDurationSeconds = 5.f;
@@ -136,10 +119,7 @@ public:
 	TArray<FIFUnitProductionDefinition> UnitProductionDefinitions;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep", meta = (ClampMin = "0"))
-	int32 CombatUnitFoodUpkeepPerCycle = 1;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep", meta = (ClampMin = "0"))
-	int32 WorkerFoodUpkeepPerCycle = 0;
+	int32 CombatUnitSuppliesUpkeepPerCycle = 2;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep", meta = (ClampMin = "0.1", ClampMax = "1.0"))
 	float StarvationMaxHealthMultiplier = 0.7f;

@@ -38,22 +38,13 @@
 
 namespace
 {
-	const FName TagWalkableDeck(TEXT("WalkableDeck"));
-	const FName TagWalkableRamp(TEXT("WalkableRamp"));
+	const FName TagGateDoorway(TEXT("GateDoorway"));
 
 	EIFCollisionRole ResolveBoxRole(const UBoxComponent* Box)
 	{
-		if (!IsValid(Box))
+		if (IsValid(Box) && Box->ComponentHasTag(TagGateDoorway))
 		{
-			return EIFCollisionRole::SolidUnwalkable;
-		}
-		if (Box->ComponentHasTag(TagWalkableRamp))
-		{
-			return EIFCollisionRole::WalkableRamp;
-		}
-		if (Box->ComponentHasTag(TagWalkableDeck))
-		{
-			return EIFCollisionRole::WalkableDeck;
+			return EIFCollisionRole::GateDoorway;
 		}
 		return EIFCollisionRole::SolidUnwalkable;
 	}
@@ -78,6 +69,16 @@ AIFStructure::AIFStructure()
 
 	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualRoot"));
 	VisualRoot->SetupAttachment(BoundsCollision);
+
+	DataDrivenVisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DataDrivenVisualMesh"));
+	DataDrivenVisualMesh->SetupAttachment(VisualRoot);
+	DataDrivenVisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	DataDrivenVisualMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	DataDrivenVisualMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	DataDrivenVisualMesh->SetCanEverAffectNavigation(false);
+	DataDrivenVisualMesh->SetGenerateOverlapEvents(false);
+	DataDrivenVisualMesh->bReceivesDecals = false;
+	DataDrivenVisualMesh->SetVisibility(false);
 
 	HealthComponent = CreateDefaultSubobject<UIFHealthComponent>(TEXT("Health"));
 
@@ -109,6 +110,48 @@ AIFStructure::AIFStructure()
 	SelectionRingComponent->SetCastShadow(false);
 	SelectionRingComponent->bReceivesDecals = false;
 	SelectionRingComponent->SetVisibility(false);
+
+	// TeamA: Weathered bright steel-white armor, aged gilded bronze trim, cyan emissive glow.
+	TeamAPalette.ArmorBaseColor = FLinearColor(0.36f, 0.40f, 0.46f, 1.0f);
+	TeamAPalette.ArmorGroundTint = FLinearColor(0.11f, 0.12f, 0.14f, 1.0f);
+	TeamAPalette.ArmorMetallic = 0.44f;
+	TeamAPalette.ArmorRoughnessMin = 0.36f;
+	TeamAPalette.ArmorRoughnessMax = 0.58f;
+	TeamAPalette.PlinthBaseColor = FLinearColor(0.10f, 0.11f, 0.125f, 1.0f);
+	TeamAPalette.PlinthGroundTint = FLinearColor(0.055f, 0.06f, 0.065f, 1.0f);
+	TeamAPalette.TrimBaseColor = FLinearColor(0.36f, 0.24f, 0.095f, 1.0f);
+	TeamAPalette.TrimGroundTint = FLinearColor(0.15f, 0.10f, 0.05f, 1.0f);
+	TeamAPalette.TrimMetallic = 0.88f;
+	TeamAPalette.GlowColor = FLinearColor(0.04f, 0.55f, 1.0f, 1.0f);
+	TeamAPalette.GlowEmissiveIntensity = 2.6f;
+
+	// TeamB: Dark obsidian/charcoal gunmetal armor, blackened iron/dark copper trim, crimson emissive glow.
+	TeamBPalette.ArmorBaseColor = FLinearColor(0.045f, 0.048f, 0.055f, 1.0f);
+	TeamBPalette.ArmorGroundTint = FLinearColor(0.024f, 0.020f, 0.024f, 1.0f);
+	TeamBPalette.ArmorMetallic = 0.58f;
+	TeamBPalette.ArmorRoughnessMin = 0.34f;
+	TeamBPalette.ArmorRoughnessMax = 0.56f;
+	TeamBPalette.PlinthBaseColor = FLinearColor(0.032f, 0.030f, 0.035f, 1.0f);
+	TeamBPalette.PlinthGroundTint = FLinearColor(0.018f, 0.016f, 0.020f, 1.0f);
+	TeamBPalette.TrimBaseColor = FLinearColor(0.14f, 0.06f, 0.045f, 1.0f);
+	TeamBPalette.TrimGroundTint = FLinearColor(0.05f, 0.025f, 0.02f, 1.0f);
+	TeamBPalette.TrimMetallic = 0.84f;
+	TeamBPalette.GlowColor = FLinearColor(1.0f, 0.07f, 0.04f, 1.0f);
+	TeamBPalette.GlowEmissiveIntensity = 3.2f;
+
+	// Neutral: Weathered neutral slate gray armor, dark iron trim, muted amber glow.
+	NeutralPalette.ArmorBaseColor = FLinearColor(0.18f, 0.195f, 0.21f, 1.0f);
+	NeutralPalette.ArmorGroundTint = FLinearColor(0.075f, 0.08f, 0.08f, 1.0f);
+	NeutralPalette.ArmorMetallic = 0.38f;
+	NeutralPalette.ArmorRoughnessMin = 0.40f;
+	NeutralPalette.ArmorRoughnessMax = 0.64f;
+	NeutralPalette.PlinthBaseColor = FLinearColor(0.09f, 0.09f, 0.095f, 1.0f);
+	NeutralPalette.PlinthGroundTint = FLinearColor(0.05f, 0.05f, 0.05f, 1.0f);
+	NeutralPalette.TrimBaseColor = FLinearColor(0.18f, 0.17f, 0.16f, 1.0f);
+	NeutralPalette.TrimGroundTint = FLinearColor(0.08f, 0.075f, 0.07f, 1.0f);
+	NeutralPalette.TrimMetallic = 0.80f;
+	NeutralPalette.GlowColor = FLinearColor(0.85f, 0.60f, 0.20f, 1.0f);
+	NeutralPalette.GlowEmissiveIntensity = 1.6f;
 }
 
 void AIFStructure::InitializeStructure(
@@ -133,10 +176,20 @@ void AIFStructure::InitializeStructure(
 	}
 }
 
+void AIFStructure::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	EnsureDataDrivenVisualMesh();
+	ApplyTeamMaterialPalette();
+}
+
 void AIFStructure::BeginPlay()
 {
 	Super::BeginPlay();
 
+	EnsureDataDrivenVisualMesh();
+	ApplyTeamMaterialPalette();
 	ApplyFootprintConfiguration();
 	EnforceCameraIgnoreOnVisuals();
 	RebuildWorldBoundsCache();
@@ -236,7 +289,6 @@ EIFProductionCapability AIFStructure::GetProductionCapability() const
 
 	switch (GetStructureType())
 	{
-	case EIFStructureType::Keep:     return EIFProductionCapability::Civilian;
 	case EIFStructureType::Barracks: return EIFProductionCapability::Military;
 	default:                         return EIFProductionCapability::None;
 	}
@@ -576,6 +628,7 @@ void AIFStructure::SetGenericTeamId(const FGenericTeamId& InTeamID)
 	bHostileRingHighlighted = false;
 	RefreshSelectionRingVisual();
 	RefreshOverheadWidget();
+	ApplyTeamMaterialPalette();
 	OnTeamChanged(PreviousTeam, TeamID);
 }
 
@@ -655,7 +708,38 @@ void AIFStructure::ApplyFootprintConfiguration()
 		}
 	}
 
-	auto ConfigureBoxComponent = [bAlive, bBlockNav](UBoxComponent* Box, EIFCollisionRole BoxRole)
+	// Single source of truth: synthesize runtime footprint boxes directly from StructureData->CollisionBoxes
+	// when the Blueprint does not author legacy manual FootprintBox_* components.
+	if (FootprintCollisionBoxes.IsEmpty()
+		&& IsValid(StructureData)
+		&& !StructureData->CollisionBoxes.IsEmpty()
+		&& IsValid(BoundsCollision))
+	{
+		for (int32 BoxIdx = 0; BoxIdx < StructureData->CollisionBoxes.Num(); ++BoxIdx)
+		{
+			const FIFCollisionBox& BoxDef = StructureData->CollisionBoxes[BoxIdx];
+			const FName CompName(*FString::Printf(TEXT("DataFootprintBox_%d"), BoxIdx));
+			UBoxComponent* const SynthesizedBox = NewObject<UBoxComponent>(this, CompName);
+			if (!IsValid(SynthesizedBox))
+			{
+				continue;
+			}
+
+			SynthesizedBox->InitBoxExtent(BoxDef.HalfExtent);
+			SynthesizedBox->SetRelativeLocation(BoxDef.LocalCenter);
+			SynthesizedBox->SetRelativeRotation(BoxDef.LocalRotation);
+			if (BoxDef.Role == EIFCollisionRole::GateDoorway)
+			{
+				SynthesizedBox->ComponentTags.AddUnique(TagGateDoorway);
+			}
+
+			SynthesizedBox->SetupAttachment(BoundsCollision);
+			SynthesizedBox->RegisterComponent();
+			FootprintCollisionBoxes.Add(SynthesizedBox);
+		}
+	}
+
+	auto ConfigureBoxComponent = [bAlive, bBlockNav](UBoxComponent* Box, EIFCollisionRole)
 	{
 		if (!IsValid(Box))
 		{
@@ -667,37 +751,17 @@ void AIFStructure::ApplyFootprintConfiguration()
 		Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		Box->SetGenerateOverlapEvents(false);
 
-		if (BoxRole == EIFCollisionRole::WalkableDeck || BoxRole == EIFCollisionRole::WalkableRamp)
+		Box->CanCharacterStepUpOn = ECB_No;
+		const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Unwalkable, 0.f);
+		Box->SetWalkableSlopeOverride(SlopeOverride);
+		if (UBodySetup* const BodySetup = Box->GetBodySetup())
 		{
-			Box->bDynamicObstacle = false;
-			Box->CanCharacterStepUpOn = ECB_Yes;
-			if (BoxRole == EIFCollisionRole::WalkableRamp)
-			{
-				// UE 5.8 Recast reads UBodySetup::WalkableSlopeOverride directly during voxelization,
-				// so both component and BodySetup must be raised above the 43.3 deg ramp pitch.
-				const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Increase, 50.f);
-				Box->SetWalkableSlopeOverride(SlopeOverride);
-				if (UBodySetup* const BodySetup = Box->GetBodySetup())
-				{
-					BodySetup->WalkableSlopeOverride = SlopeOverride;
-				}
-			}
-			Box->SetCanEverAffectNavigation(bAlive);
+			BodySetup->WalkableSlopeOverride = SlopeOverride;
 		}
-		else
-		{
-			Box->CanCharacterStepUpOn = ECB_No;
-			const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Unwalkable, 0.f);
-			Box->SetWalkableSlopeOverride(SlopeOverride);
-			if (UBodySetup* const BodySetup = Box->GetBodySetup())
-			{
-				BodySetup->WalkableSlopeOverride = SlopeOverride;
-			}
-			// Dynamic obstacle exports a filled NavArea_Null prism, preventing hollow NavMesh islands inside Keeps/Towers.
-			Box->bDynamicObstacle = true;
-			Box->SetAreaClassOverride(bBlockNav ? UNavArea_Null::StaticClass() : UNavArea_Default::StaticClass());
-			Box->SetCanEverAffectNavigation(bAlive);
-		}
+		// Dynamic obstacle exports a filled NavArea_Null prism, preventing hollow NavMesh islands inside structures.
+		Box->bDynamicObstacle = true;
+		Box->SetAreaClassOverride(bBlockNav ? UNavArea_Null::StaticClass() : UNavArea_Default::StaticClass());
+		Box->SetCanEverAffectNavigation(bAlive);
 
 		FNavigationSystem::UpdateComponentData(*Box);
 	};
@@ -973,6 +1037,168 @@ void AIFStructure::HandleStructureAssetsLoaded()
 	RefreshSelectionRingVisual();
 }
 
+void AIFStructure::EnsureDataDrivenVisualMesh()
+{
+	if (!IsValid(VisualRoot) || !IsValid(DataDrivenVisualMesh))
+	{
+		return;
+	}
+
+	if (!IsValid(StructureData) || StructureData->PreviewMesh.IsNull())
+	{
+		DataDrivenVisualMesh->SetStaticMesh(nullptr);
+		DataDrivenVisualMesh->SetVisibility(false);
+		return;
+	}
+
+	// Respect Blueprint-authored visual hierarchies while allowing auxiliary sub-meshes (e.g., GateDoor leaves).
+	TArray<USceneComponent*> VisualChildren;
+	VisualRoot->GetChildrenComponents(true, VisualChildren);
+	for (const USceneComponent* const Child : VisualChildren)
+	{
+		if (Child == DataDrivenVisualMesh)
+		{
+			continue;
+		}
+		if (const UStaticMeshComponent* const MeshComp = Cast<UStaticMeshComponent>(Child);
+			IsValid(MeshComp) && !IsAuxiliaryVisualComponent(MeshComp) && IsValid(MeshComp->GetStaticMesh()))
+		{
+			DataDrivenVisualMesh->SetStaticMesh(nullptr);
+			DataDrivenVisualMesh->SetVisibility(false);
+			return;
+		}
+	}
+
+	UStaticMesh* MeshAsset = StructureData->PreviewMesh.Get();
+	if (!IsValid(MeshAsset))
+	{
+		MeshAsset = StructureData->PreviewMesh.LoadSynchronous();
+	}
+	if (!IsValid(MeshAsset))
+	{
+		DataDrivenVisualMesh->SetStaticMesh(nullptr);
+		DataDrivenVisualMesh->SetVisibility(false);
+		return;
+	}
+
+	if (DataDrivenVisualMesh->GetStaticMesh() != MeshAsset)
+	{
+		DataDrivenVisualMesh->SetStaticMesh(MeshAsset);
+	}
+	DataDrivenVisualMesh->SetRelativeTransform(FTransform::Identity);
+	DataDrivenVisualMesh->SetVisibility(true);
+}
+
+const FIFStructureMaterialPalette& AIFStructure::ResolveTeamMaterialPalette() const
+{
+	const uint8 RawTeamId = TeamID.GetId();
+	if (RawTeamId == IFTeamIds::TeamA)
+	{
+		return TeamAPalette;
+	}
+	if (RawTeamId == IFTeamIds::TeamB)
+	{
+		return TeamBPalette;
+	}
+	return NeutralPalette;
+}
+
+void AIFStructure::ApplyTeamMaterialPalette()
+{
+	if (!IsValid(VisualRoot))
+	{
+		return;
+	}
+
+	const FIFStructureMaterialPalette& Palette = ResolveTeamMaterialPalette();
+
+	static const FName ArmorSlotA(TEXT("MAT_Citadel_Armor"));
+	static const FName ArmorSlotB(TEXT("MAT_SciFi_Armor_Primary"));
+	static const FName PlinthSlotA(TEXT("MAT_Citadel_Plinth"));
+	static const FName PlinthSlotB(TEXT("MAT_SciFi_Base_Composite"));
+	static const FName TrimSlotA(TEXT("MAT_Citadel_BronzeTrim"));
+	static const FName TrimSlotB(TEXT("MAT_SciFi_Trim_Steel"));
+	static const FName GlowSlotA(TEXT("TeamGlow"));
+	static const FName GlowSlotB(TEXT("MAT_SciFi_Emissive_Team"));
+
+	static const FName ParamBaseColor(TEXT("BaseColor"));
+	static const FName ParamGroundTint(TEXT("GroundTint"));
+	static const FName ParamMetallic(TEXT("Metallic"));
+	static const FName ParamRoughnessMin(TEXT("RoughnessMin"));
+	static const FName ParamRoughnessMax(TEXT("RoughnessMax"));
+	static const FName ParamTeamGlowColor(TEXT("TeamGlowColor"));
+	static const FName ParamEmissiveIntensity(TEXT("EmissiveIntensity"));
+
+	TeamMaterialMIDs.Reset();
+
+	auto GetOrCreateSlotMID = [](UStaticMeshComponent* MeshComp, int32 SlotIdx) -> UMaterialInstanceDynamic*
+	{
+		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(MeshComp->GetMaterial(SlotIdx));
+		if (!IsValid(MID))
+		{
+			MID = MeshComp->CreateAndSetMaterialInstanceDynamic(SlotIdx);
+		}
+		return MID;
+	};
+
+	TArray<USceneComponent*> VisualChildren;
+	VisualRoot->GetChildrenComponents(true, VisualChildren);
+	for (USceneComponent* const Child : VisualChildren)
+	{
+		UStaticMeshComponent* const MeshComp = Cast<UStaticMeshComponent>(Child);
+		if (!IsValid(MeshComp) || MeshComp == SelectionRingComponent || !IsValid(MeshComp->GetStaticMesh()))
+		{
+			continue;
+		}
+
+		const TArray<FName> SlotNames = MeshComp->GetMaterialSlotNames();
+		for (int32 SlotIdx = 0; SlotIdx < SlotNames.Num(); ++SlotIdx)
+		{
+			const FName SlotName = SlotNames[SlotIdx];
+			if (SlotName == ArmorSlotA || SlotName == ArmorSlotB)
+			{
+				if (UMaterialInstanceDynamic* const MID = GetOrCreateSlotMID(MeshComp, SlotIdx))
+				{
+					MID->SetVectorParameterValue(ParamBaseColor, Palette.ArmorBaseColor);
+					MID->SetVectorParameterValue(ParamGroundTint, Palette.ArmorGroundTint);
+					MID->SetScalarParameterValue(ParamMetallic, Palette.ArmorMetallic);
+					MID->SetScalarParameterValue(ParamRoughnessMin, Palette.ArmorRoughnessMin);
+					MID->SetScalarParameterValue(ParamRoughnessMax, Palette.ArmorRoughnessMax);
+					TeamMaterialMIDs.Add(MID);
+				}
+			}
+			else if (SlotName == PlinthSlotA || SlotName == PlinthSlotB)
+			{
+				if (UMaterialInstanceDynamic* const MID = GetOrCreateSlotMID(MeshComp, SlotIdx))
+				{
+					MID->SetVectorParameterValue(ParamBaseColor, Palette.PlinthBaseColor);
+					MID->SetVectorParameterValue(ParamGroundTint, Palette.PlinthGroundTint);
+					TeamMaterialMIDs.Add(MID);
+				}
+			}
+			else if (SlotName == TrimSlotA || SlotName == TrimSlotB)
+			{
+				if (UMaterialInstanceDynamic* const MID = GetOrCreateSlotMID(MeshComp, SlotIdx))
+				{
+					MID->SetVectorParameterValue(ParamBaseColor, Palette.TrimBaseColor);
+					MID->SetVectorParameterValue(ParamGroundTint, Palette.TrimGroundTint);
+					MID->SetScalarParameterValue(ParamMetallic, Palette.TrimMetallic);
+					TeamMaterialMIDs.Add(MID);
+				}
+			}
+			else if (SlotName == GlowSlotA || SlotName == GlowSlotB)
+			{
+				if (UMaterialInstanceDynamic* const MID = GetOrCreateSlotMID(MeshComp, SlotIdx))
+				{
+					MID->SetVectorParameterValue(ParamTeamGlowColor, Palette.GlowColor);
+					MID->SetScalarParameterValue(ParamEmissiveIntensity, Palette.GlowEmissiveIntensity);
+					TeamMaterialMIDs.Add(MID);
+				}
+			}
+		}
+	}
+}
+
 void AIFStructure::EnforceCameraIgnoreOnVisuals()
 {
 	TArray<UPrimitiveComponent*> Primitives;
@@ -1041,7 +1267,8 @@ EDataValidationResult AIFStructure::IsDataValid(FDataValidationContext& Context)
 	}
 
 	const TArray<FIFCollisionBox>& ExpectedBoxes = StructureData->CollisionBoxes;
-	if (!ExpectedBoxes.IsEmpty() && AuthoredBoxes.Num() != ExpectedBoxes.Num())
+	// Blueprints with zero manual FootprintBox_* components synthesize collision directly from StructureData->CollisionBoxes.
+	if (!ExpectedBoxes.IsEmpty() && !AuthoredBoxes.IsEmpty() && AuthoredBoxes.Num() != ExpectedBoxes.Num())
 	{
 		Context.AddWarning(FText::Format(
 			NSLOCTEXT("IronFieldStructure", "BoxCountDrift", "{0}: Blueprint has {1} authored footprint UBoxComponent(s), but {2} specifies {3} CollisionBoxes."),
@@ -1051,7 +1278,7 @@ EDataValidationResult AIFStructure::IsDataValid(FDataValidationContext& Context)
 			FText::AsNumber(ExpectedBoxes.Num())));
 		Result = EDataValidationResult::Invalid;
 	}
-	else if (!ExpectedBoxes.IsEmpty())
+	else if (!ExpectedBoxes.IsEmpty() && !AuthoredBoxes.IsEmpty())
 	{
 		for (int32 i = 0; i < ExpectedBoxes.Num(); ++i)
 		{

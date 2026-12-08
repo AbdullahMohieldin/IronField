@@ -38,10 +38,10 @@ public:
 	float MaxHealth = 400.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Economy", meta = (ClampMin = "0"))
-	int32 WoodCost = 0;
+	int32 SuppliesCost = 0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Economy", meta = (ClampMin = "0"))
-	int32 StoneCost = 0;
+	int32 PowerCost = 0;
 
 	// Fallback half-extents (cm) for selection ring sizing and native-only spawns without Blueprint boxes.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Footprint")
@@ -60,21 +60,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
 	EIFSnappedRotationMode SnappedRotationMode = EIFSnappedRotationMode::None;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	bool bIsStairMount = false;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	bool bCanHostWallEndpointJunction = false;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	bool bSupportsGateDoor = false;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "1.0"))
-	float AttachmentDepthHalfExtent = 62.5f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0"))
-	float StairParallelLandingShift = 52.f;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Footprint")
 	TArray<FIFCollisionBox> CollisionBoxes;
 
@@ -82,14 +67,5 @@ public:
 	TArray<FIFModularConnector> Connectors;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	TArray<FIFLateralMountSurface> MountSurfaces;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
 	TSoftObjectPtr<UStaticMesh> PreviewMesh;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	FTransform PreviewMeshRelativeTransform = FTransform::Identity;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	bool bMirrorPreviewMeshX = false;
 };

@@ -48,6 +48,7 @@ UENUM(BlueprintType)
 enum class EIFMatchEndReason : uint8
 {
 	None,
+	KeepDestroyed,
 	AllTerritoriesConquered,
 	EnemyCommanderSlain,
 	PlayerSlainWithoutKeep

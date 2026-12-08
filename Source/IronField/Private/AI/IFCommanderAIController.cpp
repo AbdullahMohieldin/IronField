@@ -20,10 +20,7 @@
 #include "Economy/IFEconomyBonusZone.h"
 #include "Economy/IFEconomyStructure.h"
 #include "Economy/IFEconomySubsystem.h"
-#include "Economy/IFGatherNodeComponent.h"
 #include "Economy/IFRecruitmentSubsystem.h"
-#include "Economy/IFWorker.h"
-#include "Economy/IFWorkerSubsystem.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -35,37 +32,41 @@
 namespace
 {
 	constexpr TCHAR DefaultCommanderBehaviorTreePath[] = TEXT("/Game/IronField/AI/Commander/BT_Commander.BT_Commander");
-	constexpr TCHAR GoldMineDataAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_GoldMine.DA_Structure_GoldMine");
+	constexpr TCHAR SupplyBayDataAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Farm.DA_Structure_Farm");
+	constexpr TCHAR PowerExtractorDataAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_GoldMine.DA_Structure_GoldMine");
 	constexpr TCHAR BarracksDataAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Barracks.DA_Structure_Barracks");
-
-	bool IsLocationOrRouteUnsafe(
-		const FVector& KeepLoc,
-		const FVector& NodeLoc,
-		const TArray<AIFBaseCharacter*>& Hostiles,
-		float DangerRadiusCm)
-	{
-		const float DangerRadiusSq = FMath::Square(DangerRadiusCm);
-		const FVector MidPoint = FMath::Lerp(KeepLoc, NodeLoc, 0.5f);
-		for (const AIFBaseCharacter* const Hostile : Hostiles)
-		{
-			if (!IsValid(Hostile) || Hostile->IsDead())
-			{
-				continue;
-			}
-			const FVector HostileLoc = Hostile->GetActorLocation();
-			if (FVector::DistSquared2D(HostileLoc, NodeLoc) <= DangerRadiusSq
-				|| FVector::DistSquared2D(HostileLoc, MidPoint) <= DangerRadiusSq)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
 
 	bool IsTerritoryBeingCapturedByHostile(const AIFTerritory& Territory)
 	{
 		const EIFTerritoryCaptureState State = Territory.GetCaptureState();
 		return State == EIFTerritoryCaptureState::Capturing || State == EIFTerritoryCaptureState::Contested;
+	}
+
+	bool IsBonusZoneOccupied(const UWorld* World, const AIFEconomyBonusZone* Zone)
+	{
+		if (!IsValid(World) || !IsValid(Zone))
+		{
+			return true;
+		}
+		const FVector ZoneLoc = Zone->GetActorLocation();
+		for (TActorIterator<AIFEconomyStructure> It(World); It; ++It)
+		{
+			const AIFEconomyStructure* const EcoStruct = *It;
+			if (IsValid(EcoStruct)
+				&& EcoStruct->IsStructureAlive()
+				&& EcoStruct->GetGeneratedResource() == Zone->GetResourceType()
+				&& Zone->ContainsPoint2D(EcoStruct->GetActorLocation()))
+			{
+				return true;
+			}
+			if (IsValid(EcoStruct)
+				&& EcoStruct->IsStructureAlive()
+				&& FVector::DistSquared2D(EcoStruct->GetActorLocation(), ZoneLoc) <= FMath::Square(180.f))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 }
 
@@ -289,15 +290,6 @@ void AIFCommanderAIController::BindStrategicEvents()
 		}
 	}
 
-	if (UIFWorkerSubsystem* const WorkerSubsystem = World->GetSubsystem<UIFWorkerSubsystem>())
-	{
-		WorkerSubsystem->OnGatherNodeDepleted.AddUniqueDynamic(this, &AIFCommanderAIController::HandleGatherNodeDepleted);
-		WorkerSubsystem->OnWorkerBecameIdle.AddUniqueDynamic(this, &AIFCommanderAIController::HandleWorkerBecameIdle);
-		WorkerSubsystem->OnWorkerDiedEvent.AddUniqueDynamic(this, &AIFCommanderAIController::HandleWorkerDiedEvent);
-		WorkerSubsystem->OnWorkerAssignmentFailed.AddUniqueDynamic(this, &AIFCommanderAIController::HandleWorkerAssignmentFailed);
-		bBoundEconomySubsystems = true;
-	}
-
 	if (UIFRecruitmentSubsystem* const RecruitSubsystem = World->GetSubsystem<UIFRecruitmentSubsystem>())
 	{
 		RecruitSubsystem->OnUnitRecruited.AddUniqueDynamic(this, &AIFCommanderAIController::HandleUnitRecruited);
@@ -311,13 +303,6 @@ void AIFCommanderAIController::UnbindStrategicEvents()
 	{
 		if (const UWorld* const World = GetWorld())
 		{
-			if (UIFWorkerSubsystem* const WorkerSubsystem = World->GetSubsystem<UIFWorkerSubsystem>())
-			{
-				WorkerSubsystem->OnGatherNodeDepleted.RemoveDynamic(this, &AIFCommanderAIController::HandleGatherNodeDepleted);
-				WorkerSubsystem->OnWorkerBecameIdle.RemoveDynamic(this, &AIFCommanderAIController::HandleWorkerBecameIdle);
-				WorkerSubsystem->OnWorkerDiedEvent.RemoveDynamic(this, &AIFCommanderAIController::HandleWorkerDiedEvent);
-				WorkerSubsystem->OnWorkerAssignmentFailed.RemoveDynamic(this, &AIFCommanderAIController::HandleWorkerAssignmentFailed);
-			}
 			if (UIFRecruitmentSubsystem* const RecruitSubsystem = World->GetSubsystem<UIFRecruitmentSubsystem>())
 			{
 				RecruitSubsystem->OnUnitRecruited.RemoveDynamic(this, &AIFCommanderAIController::HandleUnitRecruited);
@@ -390,40 +375,6 @@ void AIFCommanderAIController::HandleTerritoryCaptureProgressChanged(
 	}
 }
 
-void AIFCommanderAIController::HandleGatherNodeDepleted(
-	UIFGatherNodeComponent*,
-	EIFResourceType ResourceType,
-	FVector)
-{
-	UE_LOG(LogIronField, Log, TEXT("[IF-Commander-Econ] Resource node depleted (%s) — scheduling economic re-evaluation."),
-		FIFCommanderEconomyEvaluator::ResourceTypeToString(ResourceType));
-	RequestEconomyReevaluation();
-}
-
-void AIFCommanderAIController::HandleWorkerBecameIdle(AIFWorker*, uint8 TeamId)
-{
-	if (TeamId == IFTeamIds::TeamB)
-	{
-		RequestEconomyReevaluation();
-	}
-}
-
-void AIFCommanderAIController::HandleWorkerDiedEvent(AIFWorker*, uint8 TeamId)
-{
-	if (TeamId == IFTeamIds::TeamB)
-	{
-		RequestEconomyReevaluation();
-	}
-}
-
-void AIFCommanderAIController::HandleWorkerAssignmentFailed(AIFWorker*, uint8 TeamId, UIFGatherNodeComponent*)
-{
-	if (TeamId == IFTeamIds::TeamB)
-	{
-		RequestEconomyReevaluation();
-	}
-}
-
 void AIFCommanderAIController::HandleUnitRecruited(
 	uint8 TeamId,
 	EIFRecruitUnitType UnitType,
@@ -457,10 +408,6 @@ void AIFCommanderAIController::HandleUnitRecruited(
 				}
 			}
 		}
-	}
-	else if (UnitType == EIFRecruitUnitType::Worker)
-	{
-		RequestEconomyReevaluation();
 	}
 }
 
@@ -587,7 +534,7 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 		}
 	}
 
-	// Gather alive TeamB units and TeamA combatants (explicitly excluding civilian workers).
+	// Gather alive TeamB units and TeamA combatants.
 	for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
 	{
 		AIFBaseCharacter* const Char = *It;
@@ -606,10 +553,7 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 		}
 		else if (TeamId == IFTeamIds::TeamA)
 		{
-			if (!Char->IsA<AIFWorker>())
-			{
-				OutSnapshot.AliveEnemyCombatants.Add(Char);
-			}
+			OutSnapshot.AliveEnemyCombatants.Add(Char);
 		}
 	}
 
@@ -656,10 +600,13 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 		float BestKeepInvaderDistSq = TNumericLimits<float>::Max();
 		float BestTerrInvaderDistSq = TNumericLimits<float>::Max();
 
-		TArray<UIFGatherNodeComponent*> RegisteredNodesForExpansion;
-		if (const UIFWorkerSubsystem* const WorkerSubsystem = World->GetSubsystem<UIFWorkerSubsystem>())
+		TArray<const AIFEconomyBonusZone*> AllBonusZones;
+		for (TActorIterator<AIFEconomyBonusZone> ZoneIt(World); ZoneIt; ++ZoneIt)
 		{
-			WorkerSubsystem->GetRegisteredGatherNodes(RegisteredNodesForExpansion);
+			if (IsValid(*ZoneIt))
+			{
+				AllBonusZones.Add(*ZoneIt);
+			}
 		}
 
 		for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
@@ -769,22 +716,15 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 			else if (OwnerId == IFTeamIds::Neutral)
 			{
 				const float DistCm = FMath::Sqrt(DistSq);
-				int32 LocalResourceValue = 0;
-				const FVector TerrLoc = Territory->GetActorLocation();
-				for (const UIFGatherNodeComponent* const Node : RegisteredNodesForExpansion)
+				int32 BonusZoneCount = 0;
+				for (const AIFEconomyBonusZone* const Zone : AllBonusZones)
 				{
-					const AActor* const NodeOwner = IsValid(Node) ? Node->GetOwner() : nullptr;
-					if (!IsValid(NodeOwner) || !Node->IsDepletable())
+					if (Territory->ContainsPoint2D(Zone->GetActorLocation()))
 					{
-						continue;
-					}
-					const FVector NodeLoc = NodeOwner->GetActorLocation();
-					if (Territory->ContainsPoint2D(NodeLoc) || FVector::DistSquared2D(TerrLoc, NodeLoc) <= FMath::Square(1400.f))
-					{
-						LocalResourceValue += Node->GetRemainingResourceAmount();
+						++BonusZoneCount;
 					}
 				}
-				const float ResourceBonus = FMath::Clamp(static_cast<float>(LocalResourceValue) / 500.f, 0.f, 0.45f);
+				const float ResourceBonus = FMath::Clamp(0.15f + static_cast<float>(BonusZoneCount) * 0.15f, 0.f, 0.45f);
 				const float NeutralScore = ResourceBonus - (DistCm / 12000.f);
 				if (NeutralScore > BestNeutralScore)
 				{
@@ -1272,20 +1212,18 @@ void AIFCommanderAIController::BuildEconomySnapshot(
 	}
 
 	const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>();
-	const UIFWorkerSubsystem* const WorkerSubsystem = World->GetSubsystem<UIFWorkerSubsystem>();
 	const UIFRecruitmentSubsystem* const RecruitSubsystem = World->GetSubsystem<UIFRecruitmentSubsystem>();
 	const AIFGameState* const GS = World->GetGameState<AIFGameState>();
-	UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	const ANavigationData* const NavData = IsValid(NavSys) ? NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
 
 	if (IsValid(Economy))
 	{
 		OutSnapshot.Balances = Economy->GetTeamBalances(IFTeamIds::TeamB);
-		OutSnapshot.GoldMineCost = Economy->ResolveStructureCost(EIFStructureType::GoldMine);
+		OutSnapshot.NetPerCycle.Supplies = Economy->GetNetPerCycle(IFTeamIds::TeamB, EIFResourceType::Supplies);
+		OutSnapshot.NetPerCycle.Power = Economy->GetNetPerCycle(IFTeamIds::TeamB, EIFResourceType::Power);
+		OutSnapshot.PowerExtractorCost = Economy->ResolveStructureCost(EIFStructureType::GoldMine);
+		OutSnapshot.SupplyBayCost = Economy->ResolveStructureCost(EIFStructureType::Farm);
 		OutSnapshot.BarracksCost = Economy->ResolveStructureCost(EIFStructureType::Barracks);
-		OutSnapshot.GoldMineWoodCost = OutSnapshot.GoldMineCost.Wood;
 	}
-	OutSnapshot.bFoodHasActiveDependency = false;
 
 	OutSnapshot.AliveFriendlyUnits = MilitarySnapshot.AliveFriendlyUnits.Num();
 	OutSnapshot.AliveEnemyCombatants = MilitarySnapshot.AliveEnemyCombatants.Num();
@@ -1293,24 +1231,22 @@ void AIFCommanderAIController::BuildEconomySnapshot(
 	OutSnapshot.PrimaryKeepTerritory = MilitarySnapshot.PrimaryFriendlyKeepTerritory;
 	OutSnapshot.PrimaryKeep = MilitarySnapshot.PrimaryFriendlyKeep;
 	OutSnapshot.bHasStandingKeep = OutSnapshot.PrimaryKeep.IsValid() && OutSnapshot.PrimaryKeep->IsStructureAlive();
+	OutSnapshot.bNeutralTerritoryAvailable = MilitarySnapshot.BestNeutralTerritory.IsValid();
 
 	if (OutSnapshot.bHasStandingKeep)
 	{
 		OutSnapshot.KeepLocation = OutSnapshot.PrimaryKeep->GetActorLocation();
-		FVector ForwardDir = (FVector::ZeroVector - OutSnapshot.KeepLocation).GetSafeNormal2D();
-		if (ForwardDir.IsNearlyZero())
-		{
-			ForwardDir = FVector(-1.f, 0.f, 0.f);
-		}
-		OutSnapshot.KeepRallyPoint = OutSnapshot.KeepLocation + ForwardDir * 440.f;
+	}
+
+	if (IsValid(GS))
+	{
+		OutSnapshot.FriendlyOwnedTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::TeamB));
 	}
 
 	if (IsValid(RecruitSubsystem))
 	{
-		OutSnapshot.QueuedWorkers = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::Worker);
 		OutSnapshot.QueuedCombatUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::CombatUnit);
-		OutSnapshot.WorkerRecruitGoldCost = RecruitSubsystem->GetRecruitCostGold(EIFRecruitUnitType::Worker);
-		OutSnapshot.CombatUnitRecruitGoldCost = RecruitSubsystem->GetRecruitCostGold(EIFRecruitUnitType::CombatUnit);
+		OutSnapshot.CombatUnitRecruitCost = RecruitSubsystem->GetRecruitCost(EIFRecruitUnitType::CombatUnit);
 	}
 
 	for (TActorIterator<AIFStructure> It(World); It; ++It)
@@ -1323,10 +1259,10 @@ void AIFCommanderAIController::BuildEconomySnapshot(
 		switch (Struct->GetStructureType())
 		{
 		case EIFStructureType::GoldMine:
-			++OutSnapshot.FriendlyGoldMineCount;
+			++OutSnapshot.FriendlyPowerExtractorCount;
 			break;
 		case EIFStructureType::Farm:
-			++OutSnapshot.FriendlyFarmCount;
+			++OutSnapshot.FriendlySupplyBayCount;
 			break;
 		case EIFStructureType::Barracks:
 			++OutSnapshot.FriendlyBarracksCount;
@@ -1340,125 +1276,28 @@ void AIFCommanderAIController::BuildEconomySnapshot(
 		}
 	}
 
-	const FIFCommanderEconomyConfig EconConfig;
-	if (IsValid(WorkerSubsystem))
+	if (IsValid(GS))
 	{
-		WorkerSubsystem->GetTeamWorkers(IFTeamIds::TeamB, OutSnapshot.AliveFriendlyWorkers);
-		for (AIFWorker* const Worker : OutSnapshot.AliveFriendlyWorkers)
+		for (TActorIterator<AIFEconomyBonusZone> ZoneIt(World); ZoneIt; ++ZoneIt)
 		{
-			const EIFWorkerState State = WorkerSubsystem->GetWorkerState(Worker);
-			UIFGatherNodeComponent* const AssignedNode = WorkerSubsystem->GetWorkerAssignedNode(Worker);
-
-			if (State == EIFWorkerState::Idle || State == EIFWorkerState::HoldIdle || !IsValid(AssignedNode))
-			{
-				if (State == EIFWorkerState::Idle || State == EIFWorkerState::HoldIdle)
-				{
-					OutSnapshot.IdleWorkers.Add(Worker);
-				}
-				continue;
-			}
-
-			const int32 TypeIdx = FIFCommanderEconomyEvaluator::ResourceTypeToIndex(AssignedNode->GetResourceType());
-			++OutSnapshot.AssignedCountByType[TypeIdx];
-
-			const AActor* const NodeOwner = AssignedNode->GetOwner();
-			if (IsValid(NodeOwner)
-				&& (!AssignedNode->IsAvailableForTeam(IFTeamIds::TeamB)
-					|| IsLocationOrRouteUnsafe(OutSnapshot.KeepLocation, NodeOwner->GetActorLocation(), MilitarySnapshot.AliveEnemyCombatants, EconConfig.WorkerDangerRadiusCm)))
-			{
-				OutSnapshot.UnsafeAssignedWorkers.Add(Worker);
-			}
-		}
-
-		TArray<UIFGatherNodeComponent*> AllNodes;
-		WorkerSubsystem->GetRegisteredGatherNodes(AllNodes);
-		for (UIFGatherNodeComponent* const Node : AllNodes)
-		{
-			if (!IsValid(Node) || !Node->IsAvailableForTeam(IFTeamIds::TeamB))
+			const AIFEconomyBonusZone* const Zone = *ZoneIt;
+			if (!IsValid(Zone))
 			{
 				continue;
 			}
-
-			const AActor* const NodeOwner = Node->GetOwner();
-			if (!IsValid(NodeOwner))
+			const AIFTerritory* const Terr = GS->FindTerritoryAtLocation(Zone->GetActorLocation());
+			if (!IsValid(Terr) || Terr->GetGenericTeamId().GetId() != IFTeamIds::TeamB || IsBonusZoneOccupied(World, Zone))
 			{
 				continue;
 			}
-
-			FIFCommanderNodeOpportunity Opp;
-			Opp.Node = Node;
-			Opp.ResourceType = Node->GetResourceType();
-			Opp.Location = NodeOwner->GetActorLocation();
-			Opp.bIsStructureNode = (Cast<AIFStructure>(NodeOwner) != nullptr);
-			Opp.RemainingAmount = Node->IsDepletable() ? Node->GetRemainingResourceAmount() : 9999;
-			Opp.EffectiveYield = Node->GetEffectiveYieldPerTrip();
-			Opp.AssignedWorkers = Node->GetAssignedWorkerCount();
-			Opp.FreeSlots = FMath::Max(0, Node->GetMaxWorkers() - Opp.AssignedWorkers);
-			Opp.TravelDistCm = OutSnapshot.bHasStandingKeep
-				? FVector::Dist2D(OutSnapshot.KeepLocation, Opp.Location)
-				: FVector::Dist2D(MilitarySnapshot.ArmyCentroid, Opp.Location);
-
-			if (IsValid(GS))
+			if (Zone->GetResourceType() == EIFResourceType::Power)
 			{
-				if (const AIFTerritory* const Terr = GS->FindTerritoryAtLocation(Opp.Location); IsValid(Terr))
-				{
-					const uint8 TerrOwner = Terr->GetGenericTeamId().GetId();
-					Opp.bInFriendlyTerritory = (TerrOwner == IFTeamIds::TeamB);
-					Opp.bInNeutralTerritory = (TerrOwner == IFTeamIds::Neutral);
-				}
+				OutSnapshot.bHasAvailablePowerPad = true;
 			}
-
-			Opp.bUnsafe = IsLocationOrRouteUnsafe(
-				OutSnapshot.KeepLocation,
-				Opp.Location,
-				MilitarySnapshot.AliveEnemyCombatants,
-				EconConfig.WorkerDangerRadiusCm + EconConfig.WorkerSafetyHysteresisCm);
-
-			Opp.bReachable = true;
-			if (IsValid(NavSys) && IsValid(NavData) && OutSnapshot.bHasStandingKeep)
+			else if (Zone->GetResourceType() == EIFResourceType::Supplies)
 			{
-				const FVector ApproachPt = Node->GetGatherApproachLocation(OutSnapshot.KeepRallyPoint);
-				FNavLocation Projected;
-				if (!NavSys->ProjectPointToNavigation(ApproachPt, Projected, FVector(150.f, 150.f, 220.f)))
-				{
-					Opp.bReachable = false;
-				}
-				else
-				{
-					FPathFindingQuery Query(this, *NavData, OutSnapshot.KeepRallyPoint, Projected.Location);
-					Query.SetAllowPartialPaths(false);
-					Opp.bReachable = NavSys->TestPathSync(Query, EPathFindingMode::Regular);
-				}
+				OutSnapshot.bHasAvailableSuppliesPad = true;
 			}
-
-			if (!Opp.bUnsafe && Opp.bReachable)
-			{
-				if (Opp.bInFriendlyTerritory)
-				{
-					if (Opp.ResourceType == EIFResourceType::Wood)
-					{
-						OutSnapshot.SafeFriendlyWoodRemaining += Opp.RemainingAmount;
-					}
-					else if (Opp.ResourceType == EIFResourceType::Stone)
-					{
-						OutSnapshot.SafeFriendlyStoneRemaining += Opp.RemainingAmount;
-					}
-				}
-				else if (Opp.RemainingAmount > 0)
-				{
-					OutSnapshot.bNeutralAreaHasSafeResources = true;
-					if (Opp.ResourceType == EIFResourceType::Wood)
-					{
-						OutSnapshot.SafeNeutralWoodRemaining += Opp.RemainingAmount;
-					}
-					else if (Opp.ResourceType == EIFResourceType::Stone)
-					{
-						OutSnapshot.SafeNeutralStoneRemaining += Opp.RemainingAmount;
-					}
-				}
-			}
-
-			OutSnapshot.NodeOpportunities.Add(Opp);
 		}
 	}
 }
@@ -1467,7 +1306,7 @@ bool AIFCommanderAIController::TryBuildEconomicStructure(
 	EIFStructureType StructureType,
 	const FIFCommanderEconomySnapshot& Snapshot)
 {
-	if ((StructureType != EIFStructureType::GoldMine && StructureType != EIFStructureType::Barracks)
+	if ((StructureType != EIFStructureType::GoldMine && StructureType != EIFStructureType::Farm && StructureType != EIFStructureType::Barracks)
 		|| !Snapshot.bHasStandingKeep)
 	{
 		return false;
@@ -1475,15 +1314,23 @@ bool AIFCommanderAIController::TryBuildEconomicStructure(
 
 	UWorld* const World = GetWorld();
 	UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
+	const AIFGameState* const GS = IsValid(World) ? World->GetGameState<AIFGameState>() : nullptr;
 	const AIFTerritory* const FriendlyTerr = Snapshot.PrimaryKeepTerritory.Get();
 	if (!IsValid(World) || !IsValid(Economy) || !IsValid(FriendlyTerr))
 	{
 		return false;
 	}
 
-	const TCHAR* const AssetPath = (StructureType == EIFStructureType::Barracks)
-		? BarracksDataAssetPath
-		: GoldMineDataAssetPath;
+	const TCHAR* AssetPath = BarracksDataAssetPath;
+	if (StructureType == EIFStructureType::GoldMine)
+	{
+		AssetPath = PowerExtractorDataAssetPath;
+	}
+	else if (StructureType == EIFStructureType::Farm)
+	{
+		AssetPath = SupplyBayDataAssetPath;
+	}
+
 	UIFStructureDataAsset* const StructureData = LoadObject<UIFStructureDataAsset>(nullptr, AssetPath);
 	if (!IsValid(StructureData))
 	{
@@ -1491,15 +1338,26 @@ bool AIFCommanderAIController::TryBuildEconomicStructure(
 	}
 
 	TArray<FVector> CandidateLocations;
-	if (StructureType == EIFStructureType::GoldMine)
+	if (StructureType == EIFStructureType::GoldMine || StructureType == EIFStructureType::Farm)
 	{
-		// Prefer an EconomyBonusZone matching Gold inside TeamB territory.
+		const EIFResourceType DesiredPadType = (StructureType == EIFStructureType::GoldMine)
+			? EIFResourceType::Power
+			: EIFResourceType::Supplies;
+
+		// Prefer unoccupied EconomyBonusZone pads matching the structure's resource inside any TeamB territory.
 		for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
 		{
 			const AIFEconomyBonusZone* const Zone = *It;
-			if (IsValid(Zone)
-				&& Zone->GetResourceType() == EIFResourceType::Gold
-				&& FriendlyTerr->ContainsPoint2D(Zone->GetActorLocation()))
+			if (!IsValid(Zone) || Zone->GetResourceType() != DesiredPadType || IsBonusZoneOccupied(World, Zone))
+			{
+				continue;
+			}
+
+			const AIFTerritory* const ZoneTerr = IsValid(GS) ? GS->FindTerritoryAtLocation(Zone->GetActorLocation()) : nullptr;
+			const bool bInTeamBTerritory = IsValid(ZoneTerr)
+				? (ZoneTerr->GetGenericTeamId().GetId() == IFTeamIds::TeamB)
+				: FriendlyTerr->ContainsPoint2D(Zone->GetActorLocation());
+			if (bInTeamBTerritory)
 			{
 				CandidateLocations.Add(FVector(Zone->GetActorLocation().X, Zone->GetActorLocation().Y, 0.f));
 			}
@@ -1535,8 +1393,17 @@ bool AIFCommanderAIController::TryBuildEconomicStructure(
 			IFTeamIds::TeamB, StructureData, CandidateLoc, 0.f, InvalidReason);
 			IsValid(Built))
 		{
+			const TCHAR* StructLabel = TEXT("Barracks");
+			if (StructureType == EIFStructureType::GoldMine)
+			{
+				StructLabel = TEXT("PowerExtractor");
+			}
+			else if (StructureType == EIFStructureType::Farm)
+			{
+				StructLabel = TEXT("SupplyBay");
+			}
 			UE_LOG(LogIronField, Log, TEXT("[IF-Commander-Econ] Built %s (%s) at %s."),
-				StructureType == EIFStructureType::Barracks ? TEXT("Barracks") : TEXT("GoldMine"),
+				StructLabel,
 				*GetNameSafe(Built), *CandidateLoc.ToCompactString());
 			return true;
 		}
@@ -1553,7 +1420,6 @@ void AIFCommanderAIController::EvaluateAndExecuteEconomy(const FIFCommanderBattl
 		return;
 	}
 
-	UIFWorkerSubsystem* const WorkerSubsystem = World->GetSubsystem<UIFWorkerSubsystem>();
 	UIFRecruitmentSubsystem* const RecruitSubsystem = World->GetSubsystem<UIFRecruitmentSubsystem>();
 
 	FIFCommanderEconomySnapshot EconSnapshot;
@@ -1563,63 +1429,23 @@ void AIFCommanderAIController::EvaluateAndExecuteEconomy(const FIFCommanderBattl
 	const FIFCommanderEconomyPlan EconPlan = FIFCommanderEconomyEvaluator::Evaluate(EconSnapshot, EconConfig);
 	CachedEconomicExpansionBonus = EconPlan.EconomicExpansionBonus;
 
-	// 1. Retreat any workers whose assigned node or route became unsafe.
-	if (IsValid(WorkerSubsystem) && !EconPlan.WorkersToRetreat.IsEmpty())
-	{
-		TArray<AIFWorker*> RetreatList;
-		for (const TWeakObjectPtr<AIFWorker>& WorkerWeak : EconPlan.WorkersToRetreat)
-		{
-			if (AIFWorker* const Worker = WorkerWeak.Get(); IsValid(Worker) && Worker->IsAlive())
-			{
-				WorkerSubsystem->CancelWorkerAssignment(Worker);
-				RetreatList.Add(Worker);
-			}
-		}
-		if (!RetreatList.IsEmpty() && EconSnapshot.bHasStandingKeep)
-		{
-			WorkerSubsystem->IssueWorkersMoveOrder(RetreatList, EconSnapshot.KeepRallyPoint);
-			UE_LOG(LogIronField, Log, TEXT("[IF-Commander-Econ] Cancelled unsafe assignments for %d TeamB workers; retreating to Keep."),
-				RetreatList.Num());
-		}
-	}
-
-	// 2. Execute explicit Commander worker assignments.
-	if (IsValid(WorkerSubsystem))
-	{
-		for (const FIFCommanderWorkerAssignmentOrder& Order : EconPlan.WorkerAssignments)
-		{
-			AIFWorker* const Worker = Order.Worker.Get();
-			UIFGatherNodeComponent* const Node = Order.TargetNode.Get();
-			if (IsValid(Worker) && IsValid(Node) && WorkerSubsystem->AssignWorkerToNode(Worker, Node))
-			{
-				UE_LOG(LogIronField, Log, TEXT("[IF-Commander-Econ] Assigned %s -> %s (%s)."),
-					*GetNameSafe(Worker),
-					*GetNameSafe(Node->GetOwner()),
-					FIFCommanderEconomyEvaluator::ResourceTypeToString(Node->GetResourceType()));
-			}
-		}
-	}
-
-	// 3. Build economic / military production structures if justified and affordable.
+	// 1. Build military / economy structures if justified and affordable.
 	if (EconPlan.bShouldBuildBarracks)
 	{
 		TryBuildEconomicStructure(EIFStructureType::Barracks, EconSnapshot);
 	}
-	if (EconPlan.bShouldBuildGoldMine)
+	if (EconPlan.bShouldBuildPowerExtractor)
 	{
 		TryBuildEconomicStructure(EIFStructureType::GoldMine, EconSnapshot);
 	}
-
-	// 4. Execute recruitment through the shared recruitment subsystem (Barracks -> CombatUnit, Keep -> Worker).
-	if (IsValid(RecruitSubsystem))
+	if (EconPlan.bShouldBuildSupplyBay)
 	{
-		if (EconPlan.bShouldRecruitCombatUnit && EconSnapshot.PrimaryBarracks.IsValid())
-		{
-			RecruitSubsystem->RequestRecruit(IFTeamIds::TeamB, EIFRecruitUnitType::CombatUnit, EconSnapshot.PrimaryBarracks.Get());
-		}
-		if (EconPlan.bShouldRecruitWorker && EconSnapshot.PrimaryKeep.IsValid())
-		{
-			RecruitSubsystem->RequestRecruit(IFTeamIds::TeamB, EIFRecruitUnitType::Worker, EconSnapshot.PrimaryKeep.Get());
-		}
+		TryBuildEconomicStructure(EIFStructureType::Farm, EconSnapshot);
+	}
+
+	// 2. Execute combat unit recruitment through Barracks.
+	if (IsValid(RecruitSubsystem) && EconPlan.bShouldRecruitCombatUnit && EconSnapshot.PrimaryBarracks.IsValid())
+	{
+		RecruitSubsystem->RequestRecruit(IFTeamIds::TeamB, EIFRecruitUnitType::CombatUnit, EconSnapshot.PrimaryBarracks.Get());
 	}
 }

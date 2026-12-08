@@ -46,9 +46,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Build|Ghost")
 	TObjectPtr<UStaticMeshComponent> PrimaryPreviewMesh;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Build|Ghost")
-	TObjectPtr<UStaticMeshComponent> MirroredPreviewMesh;
-
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> DefaultCubeMesh;
@@ -61,7 +58,6 @@ private:
 	FVector LastAppliedLocation = FVector::ZeroVector;
 	float LastAppliedYaw = 0.f;
 	bool bPreviewActive = false;
-	bool bUseMirroredMesh = false;
 	bool bHasAppliedTransform = false;
 	bool bLastValidityState = false;
 	bool bHasAppliedMaterial = false;

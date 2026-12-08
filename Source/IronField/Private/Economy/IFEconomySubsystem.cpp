@@ -2,22 +2,22 @@
 
 #include "Castle/IFStructurePlacementService.h"
 #include "Castle/IFTerritory.h"
+#include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFGameState.h"
 #include "Core/IFLog.h"
 #include "Economy/IFEconomyConfig.h"
-#include "Economy/IFWorkerSubsystem.h"
+#include "Economy/IFEconomyStructure.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "TimerManager.h"
 
 namespace
 {
 	constexpr EIFResourceType AllResourceTypes[] =
 	{
-		EIFResourceType::Wood,
-		EIFResourceType::Stone,
-		EIFResourceType::Gold,
-		EIFResourceType::Food
+		EIFResourceType::Supplies,
+		EIFResourceType::Power
 	};
 }
 
@@ -33,7 +33,6 @@ void UIFEconomySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	TeamBalances.Reset();
 	TeamNetPerCycle.Reset();
-	CurrentCycleGatherDeposits.Reset();
 	StarvingTeams.Reset();
 	CompletedCycleCount = 0;
 	bConfigInitialized = false;
@@ -46,7 +45,6 @@ void UIFEconomySubsystem::Deinitialize()
 	StopEconomyCycle();
 	TeamBalances.Reset();
 	TeamNetPerCycle.Reset();
-	CurrentCycleGatherDeposits.Reset();
 	StarvingTeams.Reset();
 	ActiveConfig = nullptr;
 
@@ -73,7 +71,6 @@ void UIFEconomySubsystem::InitializeConfig(const UIFEconomyConfig* InConfig)
 	CompletedCycleCount = 0;
 	TeamBalances.Reset();
 	TeamNetPerCycle.Reset();
-	CurrentCycleGatherDeposits.Reset();
 	StarvingTeams.Reset();
 
 	const FIFResourceBundle StartingBundle = ActiveConfig->GetStartingBundle();
@@ -82,7 +79,6 @@ void UIFEconomySubsystem::InitializeConfig(const UIFEconomyConfig* InConfig)
 	{
 		TeamBalances.Add(TeamId, StartingBundle);
 		TeamNetPerCycle.Add(TeamId, FIFResourceBundle());
-		CurrentCycleGatherDeposits.Add(TeamId, FIFResourceBundle());
 
 		for (const EIFResourceType Type : AllResourceTypes)
 		{
@@ -90,21 +86,21 @@ void UIFEconomySubsystem::InitializeConfig(const UIFEconomyConfig* InConfig)
 		}
 	}
 
-	StartEconomyCycleTimer();
-
+	RefreshAllTeamNetRates();
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFWorkerSubsystem* const WorkerSubsystem = World->GetSubsystem<UIFWorkerSubsystem>())
-		{
-			WorkerSubsystem->RefreshRegisteredNodesFromConfig();
-		}
+		DeferredNetRefreshTimerHandle = World->GetTimerManager().SetTimerForNextTick(
+			FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				RefreshAllTeamNetRates();
+			}));
 	}
 
-	UE_LOG(LogIronField, Log, TEXT("[IF-Economy] Initialized (Start Gold=%d Wood=%d Stone=%d Food=%d, Cycle=%.1fs)."),
-		StartingBundle.Gold,
-		StartingBundle.Wood,
-		StartingBundle.Stone,
-		StartingBundle.Food,
+	StartEconomyCycleTimer();
+
+	UE_LOG(LogIronField, Log, TEXT("[IF-Economy] Initialized (Start Supplies=%d Power=%d, Cycle=%.1fs)."),
+		StartingBundle.Supplies,
+		StartingBundle.Power,
 		ActiveConfig->EconomyCycleIntervalSeconds);
 }
 
@@ -113,6 +109,7 @@ void UIFEconomySubsystem::StopEconomyCycle()
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(EconomyCycleTimerHandle);
+		World->GetTimerManager().ClearTimer(DeferredNetRefreshTimerHandle);
 	}
 }
 
@@ -131,7 +128,6 @@ void UIFEconomySubsystem::EnsureTeamInitialized(uint8 TeamId)
 	const FIFResourceBundle StartingBundle = GetEconomyConfig()->GetStartingBundle();
 	TeamBalances.Add(TeamId, StartingBundle);
 	TeamNetPerCycle.Add(TeamId, FIFResourceBundle());
-	CurrentCycleGatherDeposits.Add(TeamId, FIFResourceBundle());
 }
 
 bool UIFEconomySubsystem::CanAfford(uint8 TeamId, EIFResourceType ResourceType, int32 Amount) const
@@ -146,10 +142,8 @@ bool UIFEconomySubsystem::CanAfford(uint8 TeamId, EIFResourceType ResourceType, 
 
 bool UIFEconomySubsystem::CanAffordBundle(uint8 TeamId, const FIFResourceBundle& Cost) const
 {
-	return CanAfford(TeamId, EIFResourceType::Wood, Cost.Wood)
-		&& CanAfford(TeamId, EIFResourceType::Stone, Cost.Stone)
-		&& CanAfford(TeamId, EIFResourceType::Gold, Cost.Gold)
-		&& CanAfford(TeamId, EIFResourceType::Food, Cost.Food);
+	return CanAfford(TeamId, EIFResourceType::Supplies, Cost.Supplies)
+		&& CanAfford(TeamId, EIFResourceType::Power, Cost.Power);
 }
 
 bool UIFEconomySubsystem::Spend(uint8 TeamId, EIFResourceType ResourceType, int32 Amount)
@@ -262,6 +256,21 @@ int32 UIFEconomySubsystem::GetNetPerCycle(uint8 TeamId, EIFResourceType Resource
 	return 0;
 }
 
+void UIFEconomySubsystem::RefreshAllTeamNetRates()
+{
+	if (!bConfigInitialized)
+	{
+		return;
+	}
+
+	const uint8 Teams[] = { IFTeamIds::TeamA, IFTeamIds::TeamB };
+	for (const uint8 TeamId : Teams)
+	{
+		EnsureTeamInitialized(TeamId);
+		UpdateNetPerCycleForTeam(TeamId, ComputeTeamNetPerCycle(TeamId));
+	}
+}
+
 void UIFEconomySubsystem::SetTeamStarving(uint8 TeamId, bool bStarving)
 {
 	const bool bWasStarving = StarvingTeams.Contains(TeamId);
@@ -287,17 +296,6 @@ bool UIFEconomySubsystem::IsTeamStarving(uint8 TeamId) const
 	return StarvingTeams.Contains(TeamId);
 }
 
-void UIFEconomySubsystem::RecordGatherDeposit(uint8 TeamId, EIFResourceType ResourceType, int32 Amount)
-{
-	if (Amount <= 0)
-	{
-		return;
-	}
-
-	EnsureTeamInitialized(TeamId);
-	CurrentCycleGatherDeposits.FindOrAdd(TeamId).AddAmount(ResourceType, Amount);
-}
-
 FIFResourceBundle UIFEconomySubsystem::ResolveStructureCost(EIFStructureType StructureType, const UIFStructureDataAsset* StructureData) const
 {
 	return GetEconomyConfig()->GetStructureCost(StructureType, StructureData);
@@ -310,10 +308,8 @@ FIFResourceBundle UIFEconomySubsystem::ComputeDemolishRefund(EIFStructureType St
 	const FIFResourceBundle Cost = Config->GetStructureCost(StructureType, StructureData);
 
 	FIFResourceBundle Refund;
-	Refund.Wood = FMath::FloorToInt(static_cast<float>(Cost.Wood) * Ratio);
-	Refund.Stone = FMath::FloorToInt(static_cast<float>(Cost.Stone) * Ratio);
-	Refund.Gold = FMath::FloorToInt(static_cast<float>(Cost.Gold) * Ratio);
-	Refund.Food = FMath::FloorToInt(static_cast<float>(Cost.Food) * Ratio);
+	Refund.Supplies = FMath::FloorToInt(static_cast<float>(Cost.Supplies) * Ratio);
+	Refund.Power = FMath::FloorToInt(static_cast<float>(Cost.Power) * Ratio);
 	return Refund;
 }
 
@@ -360,7 +356,6 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 		return;
 	}
 
-	const UIFEconomyConfig* const Config = GetEconomyConfig();
 	++CompletedCycleCount;
 
 	const uint8 Teams[] = { IFTeamIds::TeamA, IFTeamIds::TeamB };
@@ -368,25 +363,26 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 	{
 		EnsureTeamInitialized(TeamId);
 
-		const int32 StandingKeeps = CountStandingKeepsForTeam(TeamId);
-		const int32 KeepGold = StandingKeeps * FMath::Max(0, Config->KeepBaseGoldPerCycle);
-		const int32 KeepFood = StandingKeeps * FMath::Max(0, Config->KeepBaseFoodPerCycle);
+		const FIFResourceBundle CycleNet = ComputeTeamNetPerCycle(TeamId);
 
-		if (KeepGold > 0)
+		if (CycleNet.Supplies != 0)
 		{
-			Add(TeamId, EIFResourceType::Gold, KeepGold);
+			const int32 CurrentSupplies = GetBalance(TeamId, EIFResourceType::Supplies);
+			const bool bDeficitShortfall = (CurrentSupplies + CycleNet.Supplies) < 0;
+			Add(TeamId, EIFResourceType::Supplies, CycleNet.Supplies);
+			SetTeamStarving(TeamId, bDeficitShortfall);
 		}
-		if (KeepFood > 0)
+		else
 		{
-			Add(TeamId, EIFResourceType::Food, KeepFood);
+			SetTeamStarving(TeamId, false);
 		}
 
-		FIFResourceBundle NewNet = CurrentCycleGatherDeposits.FindOrAdd(TeamId);
-		NewNet.Gold += KeepGold;
-		NewNet.Food += KeepFood;
-		CurrentCycleGatherDeposits.FindOrAdd(TeamId) = FIFResourceBundle();
+		if (CycleNet.Power != 0)
+		{
+			Add(TeamId, EIFResourceType::Power, CycleNet.Power);
+		}
 
-		UpdateNetPerCycleForTeam(TeamId, NewNet);
+		UpdateNetPerCycleForTeam(TeamId, CycleNet);
 	}
 }
 
@@ -403,6 +399,41 @@ void UIFEconomySubsystem::UpdateNetPerCycleForTeam(uint8 TeamId, const FIFResour
 			OnResourceNetChanged.Broadcast(TeamId, Type, NewValue);
 		}
 	}
+}
+
+FIFResourceBundle UIFEconomySubsystem::ComputeTeamNetPerCycle(uint8 TeamId) const
+{
+	FIFResourceBundle Net;
+	const UIFEconomyConfig* const Config = GetEconomyConfig();
+	if (!IsValid(Config))
+	{
+		return Net;
+	}
+
+	const int32 StandingKeeps = CountStandingKeepsForTeam(TeamId);
+	const int32 OwnedTerritories = CountOwnedTerritoriesForTeam(TeamId);
+	Net.Supplies += StandingKeeps * FMath::Max(0, Config->KeepBaseSuppliesPerCycle);
+	Net.Supplies += OwnedTerritories * FMath::Max(0, Config->TerritorySuppliesPerCycle);
+	Net.Power += StandingKeeps * FMath::Max(0, Config->KeepBasePowerPerCycle);
+
+	if (const UWorld* const World = GetWorld(); IsValid(World))
+	{
+		for (TActorIterator<AIFEconomyStructure> It(World); It; ++It)
+		{
+			const AIFEconomyStructure* const EcoStruct = *It;
+			if (IsValid(EcoStruct)
+				&& EcoStruct->IsStructureAlive()
+				&& EcoStruct->IsStructureActive()
+				&& EcoStruct->GetGenericTeamId().GetId() == TeamId)
+			{
+				Net.AddAmount(EcoStruct->GetGeneratedResource(), EcoStruct->GetEffectiveYieldPerCycle());
+			}
+		}
+	}
+
+	const int32 AliveCombatUnits = CountAliveCombatUnitsForTeam(TeamId);
+	Net.Supplies -= AliveCombatUnits * FMath::Max(0, Config->CombatUnitSuppliesUpkeepPerCycle);
+	return Net;
 }
 
 int32 UIFEconomySubsystem::CountStandingKeepsForTeam(uint8 TeamId) const
@@ -427,4 +458,31 @@ int32 UIFEconomySubsystem::CountStandingKeepsForTeam(uint8 TeamId) const
 	}
 
 	return StandingKeeps;
+}
+
+int32 UIFEconomySubsystem::CountOwnedTerritoriesForTeam(uint8 TeamId) const
+{
+	const UWorld* const World = GetWorld();
+	const AIFGameState* const GS = IsValid(World) ? World->GetGameState<AIFGameState>() : nullptr;
+	return IsValid(GS) ? GS->CountTerritoriesOwnedByTeam(FGenericTeamId(TeamId)) : 0;
+}
+
+int32 UIFEconomySubsystem::CountAliveCombatUnitsForTeam(uint8 TeamId) const
+{
+	const UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return 0;
+	}
+
+	int32 Count = 0;
+	for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+	{
+		const AIFUnitCharacter* const Unit = *It;
+		if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == TeamId)
+		{
+			++Count;
+		}
+	}
+	return Count;
 }

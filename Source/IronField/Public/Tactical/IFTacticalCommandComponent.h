@@ -14,7 +14,6 @@ class AIFBaseCharacter;
 class AIFPlayerController;
 class AIFUnitCharacter;
 class AIFStructure;
-class AIFWorker;
 class AIFTacticalCameraRig;
 class AIFTacticalHUD;
 class AIFTerritory;
@@ -87,9 +86,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Tactical|Selection")
 	int32 GetSelectedUnitCount() const;
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Tactical|Selection")
-	int32 GetSelectedWorkerCount() const;
 
 	AActor* GetTacticalCameraRigActor() const;
 	UIFTacticalHUDWidget* GetTacticalHUDWidget() const { return TacticalHUDWidget; }
@@ -269,9 +265,6 @@ private:
 	void HandleSelectedUnitDied(AIFBaseCharacter* DeadCharacter);
 
 	UFUNCTION()
-	void HandleSelectedWorkerDied(AIFBaseCharacter* DeadCharacter);
-
-	UFUNCTION()
 	void HandleHighlightedHostileDied(AIFBaseCharacter* DeadCharacter);
 
 	UFUNCTION()
@@ -291,14 +284,11 @@ private:
 	void ClearHighlightedHostileStructure();
 	void BindUnitDeath(AIFUnitCharacter* Unit);
 	void UnbindUnitDeath(AIFUnitCharacter* Unit);
-	void BindWorkerDeath(AIFWorker* Worker);
-	void UnbindWorkerDeath(AIFWorker* Worker);
 	void BindHostileDeath(AIFUnitCharacter* Hostile);
 	void UnbindHostileDeath(AIFUnitCharacter* Hostile);
 	void BindStructureDestroyed(AIFStructure* Structure);
 	void UnbindStructureDestroyed(AIFStructure* Structure);
 	void PruneInvalidUnits();
-	void PruneInvalidWorkers();
 	void UpdateHUDMarqueeRect(bool bActive);
 	void UpdateHUDFormationPreview(bool bActive);
 	void BroadcastSelectionCount();

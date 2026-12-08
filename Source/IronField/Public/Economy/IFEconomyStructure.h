@@ -2,15 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Castle/IFStructure.h"
+#include "Economy/IFEconomyTypes.h"
 #include "IFEconomyStructure.generated.h"
 
-class UIFGatherNodeComponent;
-class UStaticMesh;
-class UStaticMeshComponent;
-
 /**
- * Base class for buildable economy structures (Farm, GoldMine) sharing UIFGatherNodeComponent,
- * swappable placeholder mesh, AIFEconomyBonusZone multiplier detection, and worker release on destruction.
+ * Base class for passive economy structures (Supply Bay / Power Extractor) with data-driven mesh + TeamGlow
+ * and AIFEconomyBonusZone multiplier detection on BeginPlay and relocation.
  */
 UCLASS()
 class IRONFIELD_API AIFEconomyStructure : public AIFStructure
@@ -21,27 +18,40 @@ public:
 	AIFEconomyStructure();
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Economy|Structure")
-	UIFGatherNodeComponent* GetGatherNodeComponent() const { return GatherNodeComponent; }
+	EIFResourceType GetGeneratedResource() const { return GeneratedResource; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Economy|Structure")
+	int32 GetBaseYieldPerCycle() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Economy|Structure")
+	float GetBonusZoneMultiplier() const { return BonusZoneMultiplier; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Economy|Structure")
+	int32 GetEffectiveYieldPerCycle() const;
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Economy|Structure")
 	void RefreshBonusZoneMultiplier();
 
 protected:
-	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnTeamChanged(FGenericTeamId PreviousTeam, FGenericTeamId NewTeam) override;
+	virtual void OnStructureActivated() override;
+	virtual void OnStructureDeactivated() override;
 	virtual void OnStructureRelocated() override;
 	virtual void OnStructureDestroyedFeedback() override;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Economy|Structure")
-	TObjectPtr<UIFGatherNodeComponent> GatherNodeComponent;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Economy|Structure")
-	TObjectPtr<UStaticMeshComponent> PlaceholderMeshComponent;
-
-	// Swappable placeholder mesh so art can be imported later without code changes.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Structure")
-	TObjectPtr<UStaticMesh> PlaceholderMesh;
+	EIFResourceType GeneratedResource = EIFResourceType::Supplies;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Structure", meta = (ClampMin = "0"))
+	int32 BaseYieldPerCycle = 15;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Economy|Structure")
+	float BonusZoneMultiplier = 1.f;
+
+private:
+	void NotifyEconomyNetRatesChanged() const;
 };
 
 UCLASS()
