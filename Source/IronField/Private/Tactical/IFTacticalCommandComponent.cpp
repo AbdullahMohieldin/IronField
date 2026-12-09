@@ -1,6 +1,6 @@
 #include "Tactical/IFTacticalCommandComponent.h"
 
-#include "AI/IFFormationSubsystem.h"
+#include "AI/IFSquadCommandSubsystem.h"
 #include "Castle/IFBuildingComponent.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
@@ -28,7 +28,6 @@
 #include "Materials/MaterialInterface.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
-#include "Tactical/IFFormationSolver.h"
 #include "Tactical/IFTacticalCameraRig.h"
 #include "Tactical/IFTacticalCursorQuery.h"
 #include "TimerManager.h"
@@ -132,6 +131,7 @@ void UIFTacticalCommandComponent::SetupControllerInput(UInputComponent* PlayerIn
 	{
 		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, this, &UIFTacticalCommandComponent::HandleRotateBuildInput);
 	}
+	PlayerInputComponent->BindKey(EKeys::H, IE_Pressed, this, &UIFTacticalCommandComponent::HandleHoldOrderInput);
 	PlayerInputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &UIFTacticalCommandComponent::HandleEscapeCancelInput);
 
 	BindTacticalInputActions();
@@ -457,6 +457,8 @@ void UIFTacticalCommandComponent::CancelFormationDragPreview()
 {
 	bIsCommandPressed = false;
 	bIsFormationDragging = false;
+	bIsAttackMoveCommand = false;
+	bLastPreviewIsAttackMove = false;
 	bPreviewDirty = true;
 	LastPreviewUnitCount = 0;
 	PreviewFormationSlots.Reset();
@@ -838,6 +840,46 @@ void UIFTacticalCommandComponent::HandleEscapeCancelInput()
 	}
 }
 
+void UIFTacticalCommandComponent::HandleHoldOrderInput()
+{
+	if (!bIsTacticalModeActive)
+	{
+		return;
+	}
+	if (const UIFBuildingComponent* const Building = GetBuildingComponent(); IsValid(Building) && Building->IsInBuildPlacementMode())
+	{
+		return;
+	}
+
+	PruneInvalidUnits();
+	if (SelectionState.IsSelectionEmpty())
+	{
+		return;
+	}
+
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
+	UWorld* const World = GetWorld();
+	if (!IsValid(PlayerPawn) || !IsValid(World))
+	{
+		return;
+	}
+
+	TArray<AIFUnitCharacter*> AliveSquad;
+	TArray<FVector> AliveLocations;
+	FVector SquadCentroid = FVector::ZeroVector;
+	SelectionState.GatherAliveSelectedSquad(AliveSquad, AliveLocations, SquadCentroid);
+
+	if (UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>())
+	{
+		if (SquadCmd->IssueHoldOrder(IFTeamUtils::GetActorTeamId(PlayerPawn), AliveSquad))
+		{
+			SpawnOrderMarkerVFX(EIFTacticalOrderType::HoldPosition, SquadCentroid + FVector(0.f, 0.f, 5.f));
+			OnOrderIssued.Broadcast(EIFTacticalOrderType::HoldPosition, SquadCentroid);
+		}
+	}
+}
+
 void UIFTacticalCommandComponent::HandleApplicationActivationChanged(bool bIsAppActive)
 {
 	if (!bIsAppActive)
@@ -1141,7 +1183,10 @@ void UIFTacticalCommandComponent::UpdateHUDFormationPreview(bool bActive)
 {
 	if (AIFTacticalHUD* const HUD = GetTacticalHUD())
 	{
-		HUD->SetFormationPreview(bActive, PreviewFormationSlots);
+		HUD->SetFormationPreview(
+			bActive,
+			PreviewFormationSlots,
+			bIsAttackMoveCommand);
 	}
 }
 
@@ -1214,17 +1259,15 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		FVector UnusedCentroid = FVector::ZeroVector;
 		SelectionState.GatherAliveSelectedSquad(AliveSquad, AliveLocations, UnusedCentroid);
 
-		UIFFormationSubsystem* const FormationSubsystem = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFFormationSubsystem>() : nullptr;
-		const int32 GroupId = IsValid(FormationSubsystem)
-			? FormationSubsystem->CreateOrderGroupForSelection(IFTeamUtils::GetActorTeamId(PlayerPawn), AliveSquad, ActiveFormationType)
-			: INDEX_NONE;
+		UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr;
+		const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
 
 		if (TargetActor == PlayerPawn)
 		{
 			ClearHighlightedHostileTarget();
-			if (IsValid(FormationSubsystem) && GroupId != INDEX_NONE)
+			if (IsValid(SquadCmd))
 			{
-				FormationSubsystem->IssueGroupFollowOrder(GroupId, PlayerPawn, FollowOrderRadius);
+				SquadCmd->IssueFollowOrder(TeamId, AliveSquad, PlayerPawn, ActiveFormationType, FormationLateralSpacing);
 			}
 
 			const FVector MarkerLoc = PlayerPawn->GetActorLocation();
@@ -1233,9 +1276,9 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 			return;
 		}
 
-		if (IsValid(FormationSubsystem) && GroupId != INDEX_NONE)
+		if (IsValid(SquadCmd))
 		{
-			FormationSubsystem->IssueGroupAttackOrder(GroupId, TargetActor, ActiveFormationType);
+			SquadCmd->IssueAttackTargetOrder(TeamId, AliveSquad, TargetActor);
 		}
 
 		SetHighlightedHostileTarget(Cast<AIFUnitCharacter>(TargetActor));
@@ -1257,13 +1300,9 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		FVector UnusedCentroid = FVector::ZeroVector;
 		SelectionState.GatherAliveSelectedSquad(AliveSquad, AliveLocations, UnusedCentroid);
 
-		if (UIFFormationSubsystem* const FormationSubsystem = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFFormationSubsystem>() : nullptr)
+		if (UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr)
 		{
-			const int32 GroupId = FormationSubsystem->CreateOrderGroupForSelection(IFTeamUtils::GetActorTeamId(PlayerPawn), AliveSquad, ActiveFormationType);
-			if (GroupId != INDEX_NONE)
-			{
-				FormationSubsystem->IssueGroupAttackOrder(GroupId, HostileStructure, ActiveFormationType);
-			}
+			SquadCmd->IssueAttackTargetOrder(IFTeamUtils::GetActorTeamId(PlayerPawn), AliveSquad, HostileStructure);
 		}
 		SetHighlightedHostileStructure(HostileStructure);
 
@@ -1273,12 +1312,15 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		return;
 	}
 
+	const bool bCtrlDown = PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl);
+
 	FHitResult SurfaceHit;
 	if (FIFTacticalCursorQuery::TraceWalkableSurfaceUnderCursor(
 		GetWorld(), RayOrigin, RayDir, CommandTraceDistance, TacticalCameraRig, SurfaceHit, &GroundTraceScratchHits))
 	{
 		bIsCommandPressed = true;
 		bIsFormationDragging = false;
+		bIsAttackMoveCommand = bCtrlDown;
 		FormationDragStartPoint = SurfaceHit.ImpactPoint;
 		FormationDragCurrentPoint = SurfaceHit.ImpactPoint;
 	}
@@ -1312,7 +1354,8 @@ void UIFTacticalCommandComponent::HandleCommandTriggered()
 	}
 
 	FormationDragCurrentPoint = SurfaceHit.ImpactPoint;
-	if (!bIsFormationDragging && FVector::Dist2D(FormationDragStartPoint, FormationDragCurrentPoint) >= FormationDragThresholdCm)
+	const float EffectiveDragThreshold = FMath::Clamp(FormationDragThresholdCm, 20.f, 50.f);
+	if (!bIsFormationDragging && FVector::Dist2D(FormationDragStartPoint, FormationDragCurrentPoint) >= EffectiveDragThreshold)
 	{
 		bIsFormationDragging = true;
 	}
@@ -1339,11 +1382,12 @@ void UIFTacticalCommandComponent::HandleCommandCompleted()
 	}
 
 	const bool bWasDragging = bIsFormationDragging;
+	const bool bWasAttackMove = bIsAttackMoveCommand;
 	const FVector AnchorPoint = FormationDragStartPoint;
 	const FVector DragEndPoint = FormationDragCurrentPoint;
 
 	CancelFormationDragPreview();
-	IssueFormationMoveOrder(AnchorPoint, DragEndPoint, bWasDragging);
+	IssueFormationMoveOrder(AnchorPoint, DragEndPoint, bWasDragging, bWasAttackMove);
 }
 
 FVector UIFTacticalCommandComponent::ResolvePreviewCameraForward() const
@@ -1362,6 +1406,26 @@ FVector UIFTacticalCommandComponent::ResolvePreviewCameraForward() const
 	}
 
 	return FVector::ForwardVector;
+}
+
+FIFFormationPlacementRequest UIFTacticalCommandComponent::BuildFormationRequest(
+	const FVector& AnchorPoint,
+	const FVector& DragEndPoint,
+	const FVector& SquadCentroid,
+	int32 UnitCount,
+	bool bIsDrag) const
+{
+	FIFFormationPlacementRequest Request;
+	Request.AnchorPoint = AnchorPoint;
+	Request.DragEndPoint = DragEndPoint;
+	Request.SquadCentroid = SquadCentroid;
+	Request.FallbackForward = ResolvePreviewCameraForward().GetSafeNormal2D();
+	Request.FormationType = ActiveFormationType;
+	Request.UnitCount = UnitCount;
+	Request.LateralSpacing = FormationLateralSpacing;
+	Request.RankSpacing = FormationRankSpacing;
+	Request.bIsDrag = bIsDrag;
+	return Request;
 }
 
 void UIFTacticalCommandComponent::UpdateFormationDragPreview(const FVector& CurrentGroundPoint)
@@ -1383,20 +1447,14 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview(const FVector& Curr
 		return;
 	}
 
-	const FVector CameraForward = ResolvePreviewCameraForward();
-	const FVector DragDelta2D = (CurrentGroundPoint - FormationDragStartPoint).GetSafeNormal2D();
-	const float DragFacingYaw = DragDelta2D.IsNearlyZero()
-		? CameraForward.Rotation().Yaw
-		: DragDelta2D.Rotation().Yaw;
-
 	const bool bInputsUnchanged = !bPreviewDirty
 		&& LastPreviewFormationType == ActiveFormationType
 		&& LastPreviewUnitCount == ActiveSquad.Num()
+		&& bLastPreviewIsAttackMove == bIsAttackMoveCommand
 		&& FVector::DistSquared2D(FormationDragStartPoint, LastPreviewAnchorPoint) < FMath::Square(1.f)
 		&& FVector::DistSquared2D(CurrentGroundPoint, LastPreviewGroundPoint) < FMath::Square(1.f)
 		&& FMath::Abs(FormationDragStartPoint.Z - LastPreviewAnchorPoint.Z) < 1.f
-		&& FMath::Abs(CurrentGroundPoint.Z - LastPreviewGroundPoint.Z) < 1.f
-		&& FMath::Abs(FRotator::NormalizeAxis(DragFacingYaw - LastPreviewFacingYaw)) < 0.15f;
+		&& FMath::Abs(CurrentGroundPoint.Z - LastPreviewGroundPoint.Z) < 1.f;
 	if (bInputsUnchanged)
 	{
 		return;
@@ -1404,33 +1462,31 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview(const FVector& Curr
 
 	LastPreviewAnchorPoint = FormationDragStartPoint;
 	LastPreviewGroundPoint = CurrentGroundPoint;
-	LastPreviewFacingYaw = DragFacingYaw;
 	LastPreviewFormationType = ActiveFormationType;
 	LastPreviewUnitCount = ActiveSquad.Num();
+	bLastPreviewIsAttackMove = bIsAttackMoveCommand;
 	bPreviewDirty = false;
 
-	FIFFormationSolveParams Params;
-	Params.FormationType = ActiveFormationType;
-	Params.UnitCount = ActiveSquad.Num();
-	Params.AnchorPoint = FormationDragStartPoint;
-	Params.DragEndPoint = CurrentGroundPoint;
-	Params.bIsDrag = true;
-	Params.bAllowPathfindingFallback = false;
-	Params.SquadCentroid = SquadCentroid;
-	Params.CameraForward = CameraForward;
-	Params.LateralSpacing = FormationLateralSpacing;
-	Params.RankSpacing = FormationRankSpacing;
-	Params.LineAspectRatio = FormationLineAspectRatio;
-	Params.MinLineColumns = FormationMinLineColumns;
-	Params.MaxLineColumns = FormationMaxLineColumns;
-	Params.MinShapeRadius = FormationMinShapeRadius;
-	Params.MaxShapeRadius = FormationMaxShapeRadius;
+	const FIFFormationPlacementRequest Request = BuildFormationRequest(
+		FormationDragStartPoint,
+		CurrentGroundPoint,
+		SquadCentroid,
+		ActiveSquad.Num(),
+		true);
 
-	FVector FormationCenter = FormationDragStartPoint;
-	if (!FIFFormationSolver::SolveFormation(World, Params, PreviewFormationSlots, FormationCenter))
+	FVector PreviewCenter = FormationDragStartPoint;
+	float PreviewYaw = 0.f;
+	UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>();
+	if (!IsValid(SquadCmd) || !SquadCmd->ComputeFormationSlots(
+		Request,
+		PreviewFormationSlots,
+		PreviewCenter,
+		PreviewYaw))
 	{
 		return;
 	}
+
+	LastPreviewFacingYaw = PreviewYaw;
 
 	if (UInstancedStaticMeshComponent* const PreviewISM = EnsureFormationPreviewComponent())
 	{
@@ -1459,7 +1515,11 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview(const FVector& Curr
 	UpdateHUDFormationPreview(true);
 }
 
-void UIFTacticalCommandComponent::IssueFormationMoveOrder(const FVector& AnchorPoint, const FVector& DragEndPoint, bool bIsDrag)
+void UIFTacticalCommandComponent::IssueFormationMoveOrder(
+	const FVector& AnchorPoint,
+	const FVector& DragEndPoint,
+	bool bIsDrag,
+	bool bAttackMove)
 {
 	UWorld* const World = GetWorld();
 	if (!IsValid(World))
@@ -1479,38 +1539,39 @@ void UIFTacticalCommandComponent::IssueFormationMoveOrder(const FVector& AnchorP
 		return;
 	}
 
-	UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>();
+	UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>();
 	const AIFPlayerController* const PC = GetOwningPlayerController();
 	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
-	if (!IsValid(FormationSubsystem) || !IsValid(PlayerPawn))
+	if (!IsValid(SquadCmd) || !IsValid(PlayerPawn))
 	{
 		return;
 	}
 
-	const int32 GroupId = FormationSubsystem->CreateOrderGroupForSelection(
-		IFTeamUtils::GetActorTeamId(PlayerPawn),
-		ActiveSquad,
-		ActiveFormationType);
-	if (GroupId == INDEX_NONE)
-	{
-		return;
-	}
-
-	FVector FormationCenter = AnchorPoint;
-	if (!FormationSubsystem->IssueGroupMoveOrder(
-		GroupId,
+	const FIFFormationPlacementRequest Request = BuildFormationRequest(
 		AnchorPoint,
 		DragEndPoint,
-		bIsDrag,
-		ResolvePreviewCameraForward(),
-		ActiveFormationType,
-		FormationCenter))
+		SquadCentroid,
+		ActiveSquad.Num(),
+		bIsDrag);
+
+	const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
+	const bool bIssued = bAttackMove
+		? SquadCmd->IssueAttackMoveOrder(TeamId, ActiveSquad, Request)
+		: SquadCmd->IssueMoveOrder(TeamId, ActiveSquad, Request);
+	if (!bIssued)
 	{
 		return;
 	}
 
-	SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, FormationCenter + FVector(0.f, 0.f, 5.f));
-	OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, FormationCenter);
+	const bool bFrontageCenteredDrag = bIsDrag
+		&& (ActiveFormationType == EIFTacticalFormationType::Line || ActiveFormationType == EIFTacticalFormationType::Square);
+	const FVector FormationCenter = bFrontageCenteredDrag
+		? 0.5f * (AnchorPoint + DragEndPoint)
+		: AnchorPoint;
+	const EIFTacticalOrderType OrderType = bAttackMove ? EIFTacticalOrderType::AttackMove : EIFTacticalOrderType::MoveTo;
+
+	SpawnOrderMarkerVFX(OrderType, FormationCenter + FVector(0.f, 0.f, 5.f));
+	OnOrderIssued.Broadcast(OrderType, FormationCenter);
 }
 
 void UIFTacticalCommandComponent::SpawnOrderMarkerVFX(EIFTacticalOrderType OrderType, const FVector& Location, AActor* AttachTarget)
@@ -1537,12 +1598,14 @@ void UIFTacticalCommandComponent::SpawnOrderMarkerVFX(EIFTacticalOrderType Order
 	switch (OrderType)
 	{
 	case EIFTacticalOrderType::AttackTarget:
+	case EIFTacticalOrderType::AttackMove:
 		ParticleAsset = ResolveVFX(AttackOrderCascadeVFX);
 		break;
 	case EIFTacticalOrderType::FollowCommander:
 		ParticleAsset = ResolveVFX(FollowOrderCascadeVFX);
 		break;
 	case EIFTacticalOrderType::MoveTo:
+	case EIFTacticalOrderType::HoldPosition:
 	default:
 		ParticleAsset = ResolveVFX(MoveOrderCascadeVFX);
 		break;

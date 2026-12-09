@@ -1,0 +1,361 @@
+#include "AI/IFCombatantRegistrySubsystem.h"
+
+#include "Algo/Sort.h"
+#include "Castle/IFGateDoor.h"
+#include "Castle/IFStructure.h"
+#include "Character/IFBaseCharacter.h"
+#include "Combat/IFTeamTypes.h"
+#include "Engine/World.h"
+#include "NavigationSystem.h"
+
+namespace
+{
+	constexpr float MaxVerticalHostileDeltaCm = 450.f;
+	constexpr float VisibilityEyeHeightCm = 60.f;
+	constexpr int32 MaxVisibilityCandidatesToCheck = 4;
+
+	struct FHostileCandidate
+	{
+		AActor* Actor = nullptr;
+		float DistSq = 0.f;
+	};
+}
+
+bool UIFCombatantRegistrySubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+
+	const UWorld* const World = Cast<UWorld>(Outer);
+	return IsValid(World) && World->IsGameWorld();
+}
+
+void UIFCombatantRegistrySubsystem::RegisterCharacter(AIFBaseCharacter* Character)
+{
+	if (!IsValid(Character) || Character->IsDead())
+	{
+		return;
+	}
+
+	// Remove from any stale team bucket first in case team ID changed.
+	for (TPair<uint8, TArray<TWeakObjectPtr<AIFBaseCharacter>>>& Pair : CharactersByTeam)
+	{
+		Pair.Value.RemoveAllSwap([Character](const TWeakObjectPtr<AIFBaseCharacter>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == Character;
+		}, EAllowShrinking::No);
+	}
+
+	const uint8 TeamId = Character->GetGenericTeamId().GetId();
+	CharactersByTeam.FindOrAdd(TeamId).AddUnique(Character);
+}
+
+void UIFCombatantRegistrySubsystem::UnregisterCharacter(AIFBaseCharacter* Character)
+{
+	for (TPair<uint8, TArray<TWeakObjectPtr<AIFBaseCharacter>>>& Pair : CharactersByTeam)
+	{
+		Pair.Value.RemoveAllSwap([Character](const TWeakObjectPtr<AIFBaseCharacter>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == Character;
+		}, EAllowShrinking::No);
+	}
+}
+
+void UIFCombatantRegistrySubsystem::RegisterStructure(AIFStructure* Structure)
+{
+	if (!IsValid(Structure) || !Structure->IsStructureAlive())
+	{
+		return;
+	}
+
+	for (TPair<uint8, TArray<TWeakObjectPtr<AIFStructure>>>& Pair : StructuresByTeam)
+	{
+		Pair.Value.RemoveAllSwap([Structure](const TWeakObjectPtr<AIFStructure>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == Structure;
+		}, EAllowShrinking::No);
+	}
+
+	const uint8 TeamId = Structure->GetGenericTeamId().GetId();
+	StructuresByTeam.FindOrAdd(TeamId).AddUnique(Structure);
+}
+
+void UIFCombatantRegistrySubsystem::UnregisterStructure(AIFStructure* Structure)
+{
+	for (TPair<uint8, TArray<TWeakObjectPtr<AIFStructure>>>& Pair : StructuresByTeam)
+	{
+		Pair.Value.RemoveAllSwap([Structure](const TWeakObjectPtr<AIFStructure>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == Structure;
+		}, EAllowShrinking::No);
+	}
+}
+
+bool UIFCombatantRegistrySubsystem::IsValidHostileTarget(FGenericTeamId SourceTeamId, const AActor* Candidate)
+{
+	if (!IsValid(Candidate) || Candidate->IsActorBeingDestroyed())
+	{
+		return false;
+	}
+
+	if (IFTeamUtils::SolveAttitude(SourceTeamId, IFTeamUtils::GetActorTeamId(Candidate)) != ETeamAttitude::Hostile)
+	{
+		return false;
+	}
+
+	if (const AIFBaseCharacter* const CharTarget = Cast<AIFBaseCharacter>(Candidate))
+	{
+		return CharTarget->IsAlive();
+	}
+
+	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Candidate))
+	{
+		if (!StructTarget->IsStructureAlive())
+		{
+			return false;
+		}
+		if (const AIFGateDoor* const Gate = Cast<AIFGateDoor>(StructTarget); IsValid(Gate) && Gate->IsGateOpen())
+		{
+			return false;
+		}
+		return true;
+	}
+
+	return false;
+}
+
+bool UIFCombatantRegistrySubsystem::FindNearestHostile(
+	const FVector& Origin,
+	float MaxRadius,
+	FGenericTeamId SourceTeamId,
+	AActor*& OutTarget,
+	bool bRequireVisibilityOrReachable,
+	const AActor* IgnoreActor) const
+{
+	return FindNearestHostileBounded(
+		Origin,
+		MaxRadius,
+		SourceTeamId,
+		OutTarget,
+		Origin,
+		TNumericLimits<float>::Max(),
+		bRequireVisibilityOrReachable,
+		IgnoreActor);
+}
+
+bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
+	const FVector& Origin,
+	float MaxRadius,
+	FGenericTeamId SourceTeamId,
+	AActor*& OutTarget,
+	const FVector& AnchorLocation,
+	float MaxDistFromAnchor,
+	bool bRequireVisibilityOrReachable,
+	const AActor* IgnoreActor) const
+{
+	OutTarget = nullptr;
+
+	// Enforce explicit finite search radius (never allow unbounded/FLT_MAX map-wide scans).
+	if (MaxRadius <= 0.f || !FMath::IsFinite(MaxRadius) || MaxDistFromAnchor <= 0.f)
+	{
+		return false;
+	}
+
+	const bool bUseAnchorBound = FMath::IsFinite(MaxDistFromAnchor);
+	const float MaxAnchorDistSq = bUseAnchorBound ? FMath::Square(MaxDistFromAnchor) : 0.f;
+	const float MaxRadiusSq = FMath::Square(MaxRadius);
+	TArray<FHostileCandidate, TInlineAllocator<32>> Candidates;
+
+	for (const TPair<uint8, TArray<TWeakObjectPtr<AIFBaseCharacter>>>& Pair : CharactersByTeam)
+	{
+		if (IFTeamUtils::SolveAttitude(SourceTeamId, FGenericTeamId(Pair.Key)) != ETeamAttitude::Hostile)
+		{
+			continue;
+		}
+
+		for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : Pair.Value)
+		{
+			AIFBaseCharacter* const Char = Ptr.Get();
+			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive())
+			{
+				continue;
+			}
+
+			const FVector Loc = Char->GetActorLocation();
+			if (FMath::Abs(Loc.Z - Origin.Z) > MaxVerticalHostileDeltaCm)
+			{
+				continue;
+			}
+
+			if (bUseAnchorBound && FVector::DistSquared2D(AnchorLocation, Loc) > MaxAnchorDistSq)
+			{
+				continue;
+			}
+
+			const float DistSq = FVector::DistSquared2D(Origin, Loc);
+			if (DistSq <= MaxRadiusSq)
+			{
+				Candidates.Add(FHostileCandidate{ Char, DistSq });
+			}
+		}
+	}
+
+	for (const TPair<uint8, TArray<TWeakObjectPtr<AIFStructure>>>& Pair : StructuresByTeam)
+	{
+		if (IFTeamUtils::SolveAttitude(SourceTeamId, FGenericTeamId(Pair.Key)) != ETeamAttitude::Hostile)
+		{
+			continue;
+		}
+
+		for (const TWeakObjectPtr<AIFStructure>& Ptr : Pair.Value)
+		{
+			AIFStructure* const Struct = Ptr.Get();
+			if (!IsValid(Struct) || Struct == IgnoreActor || !IsValidHostileTarget(SourceTeamId, Struct))
+			{
+				continue;
+			}
+
+			const FVector SurfacePt = Struct->GetClosestSurfacePoint(Origin);
+			if (FMath::Abs(SurfacePt.Z - Origin.Z) > MaxVerticalHostileDeltaCm)
+			{
+				continue;
+			}
+
+			if (bUseAnchorBound && Struct->GetHorizontalSurfaceDistance(AnchorLocation) > MaxDistFromAnchor)
+			{
+				continue;
+			}
+
+			const float Dist = Struct->GetHorizontalSurfaceDistance(Origin);
+			if (Dist <= MaxRadius)
+			{
+				Candidates.Add(FHostileCandidate{ Struct, FMath::Square(Dist) });
+			}
+		}
+	}
+
+	if (Candidates.IsEmpty())
+	{
+		return false;
+	}
+
+	Algo::Sort(Candidates, [](const FHostileCandidate& A, const FHostileCandidate& B)
+	{
+		return A.DistSq < B.DistSq;
+	});
+
+	if (!bRequireVisibilityOrReachable)
+	{
+		OutTarget = Candidates[0].Actor;
+		return true;
+	}
+
+	const int32 CheckLimit = FMath::Min(Candidates.Num(), MaxVisibilityCandidatesToCheck);
+	for (int32 i = 0; i < CheckLimit; ++i)
+	{
+		AActor* const Candidate = Candidates[i].Actor;
+		if (HasVisibilityOrNavReach(Origin, Candidate, IgnoreActor))
+		{
+			OutTarget = Candidate;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UIFCombatantRegistrySubsystem::FindHostileCharactersInRadius(
+	const FVector& Origin,
+	float MaxRadius,
+	FGenericTeamId SourceTeamId,
+	TArray<AIFBaseCharacter*>& OutHostiles,
+	const AActor* IgnoreActor) const
+{
+	OutHostiles.Reset();
+	if (MaxRadius <= 0.f || !FMath::IsFinite(MaxRadius))
+	{
+		return;
+	}
+
+	const float MaxRadiusSq = FMath::Square(MaxRadius);
+	for (const TPair<uint8, TArray<TWeakObjectPtr<AIFBaseCharacter>>>& Pair : CharactersByTeam)
+	{
+		if (IFTeamUtils::SolveAttitude(SourceTeamId, FGenericTeamId(Pair.Key)) != ETeamAttitude::Hostile)
+		{
+			continue;
+		}
+
+		for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : Pair.Value)
+		{
+			AIFBaseCharacter* const Char = Ptr.Get();
+			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive())
+			{
+				continue;
+			}
+
+			const FVector Loc = Char->GetActorLocation();
+			if (FMath::Abs(Loc.Z - Origin.Z) > MaxVerticalHostileDeltaCm)
+			{
+				continue;
+			}
+
+			if (FVector::DistSquared2D(Origin, Loc) <= MaxRadiusSq)
+			{
+				OutHostiles.Add(Char);
+			}
+		}
+	}
+}
+
+bool UIFCombatantRegistrySubsystem::HasVisibilityOrNavReach(
+	const FVector& Origin,
+	const AActor* Candidate,
+	const AActor* IgnoreActor) const
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World) || !IsValid(Candidate))
+	{
+		return false;
+	}
+
+	FVector TargetPoint = Candidate->GetActorLocation();
+	if (const AIFStructure* const Struct = Cast<AIFStructure>(Candidate))
+	{
+		TargetPoint = Struct->GetClosestSurfacePoint(Origin);
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CombatantRegistryLOS), false);
+	Params.AddIgnoredActor(Candidate);
+	if (IsValid(IgnoreActor))
+	{
+		Params.AddIgnoredActor(IgnoreActor);
+	}
+
+	FHitResult Hit;
+	const bool bBlocked = World->LineTraceSingleByChannel(
+		Hit,
+		Origin + FVector(0.f, 0.f, VisibilityEyeHeightCm),
+		TargetPoint + FVector(0.f, 0.f, VisibilityEyeHeightCm),
+		ECC_Visibility,
+		Params);
+
+	if (!bBlocked || Hit.GetActor() == Candidate)
+	{
+		return true;
+	}
+
+	if (const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
+	{
+		FVector NavHitLoc = FVector::ZeroVector;
+		// NavigationRaycast returns true if blocked by NavMesh edge/wall, false if clear.
+		const bool bNavBlocked = UNavigationSystemV1::NavigationRaycast(World, Origin, TargetPoint, NavHitLoc);
+		if (!bNavBlocked)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}

@@ -1,8 +1,8 @@
 #include "Character/IFBaseCharacter.h"
 
-#include "AI/IFFormationSubsystem.h"
+#include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFUnitCrowdSubsystem.h"
 #include "Animation/AnimInstance.h"
-#include "Character/IFUnitCharacter.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFCombatTypes.h"
 #include "Components/CapsuleComponent.h"
@@ -54,6 +54,20 @@ void AIFBaseCharacter::SetGenericTeamId(const FGenericTeamId& InTeamID)
 {
 	TeamID = InTeamID;
 	ApplyTeamCollisionResponses();
+	if (HasActorBegunPlay() && IsAlive())
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+			{
+				Registry->RegisterCharacter(this);
+			}
+			if (UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+			{
+				Crowd->RegisterCharacter(this);
+			}
+		}
+	}
 }
 
 ETeamAttitude::Type AIFBaseCharacter::GetTeamAttitudeTowards(const AActor& Other) const
@@ -69,9 +83,13 @@ void AIFBaseCharacter::BeginPlay()
 
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			FormationSubsystem->RegisterCharacter(this);
+			Registry->RegisterCharacter(this);
+		}
+		if (UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+		{
+			Crowd->RegisterCharacter(this);
 		}
 	}
 
@@ -87,9 +105,13 @@ void AIFBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			FormationSubsystem->UnregisterCharacter(this);
+			Registry->UnregisterCharacter(this);
+		}
+		if (UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+		{
+			Crowd->UnregisterCharacter(this);
 		}
 	}
 
@@ -144,25 +166,13 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
-	if (OwnChannel == IFCollision::PawnTeamA)
-	{
-		// Same-team capsules ignore each other (UIFSquadSubsystem handles soft spacing); enemies block solidly.
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Block);
-		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	}
-	else if (OwnChannel == IFCollision::PawnTeamB)
-	{
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Block);
-		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	}
-	else
-	{
-		Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Block);
-		Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Block);
-	}
+	// Team-asymmetric capsule collision: friendly units overlap each other and part via UIFUnitCrowdSubsystem,
+	// while opposing teams and the Hero capsule block each other cleanly.
+	const ECollisionResponse TeamAResponse = (OwnChannel == IFCollision::PawnTeamA) ? ECR_Overlap : ECR_Block;
+	const ECollisionResponse TeamBResponse = (OwnChannel == IFCollision::PawnTeamB) ? ECR_Overlap : ECR_Block;
+	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, TeamAResponse);
+	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, TeamBResponse);
+	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 }
 
 void AIFBaseCharacter::Landed(const FHitResult& Hit)
@@ -236,25 +246,21 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 	const bool bIsHeavyStagger = DamageEvent.DamageTypeClass != nullptr
 		&& DamageEvent.DamageTypeClass->IsChildOf(UIFHeavyMeleeDamageType::StaticClass());
 
-	float EffectiveDamage = DamageAmount;
-	if (const AIFUnitCharacter* const SelfUnit = Cast<AIFUnitCharacter>(this))
-	{
-		if (const UWorld* const World = GetWorld())
-		{
-			if (const UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
-			{
-				const AActor* const DamageSource = IsValid(InstigatorActor) ? InstigatorActor : DamageCauser;
-				EffectiveDamage *= FormationSubsystem->ComputeIncomingDamageMultiplier(SelfUnit, DamageSource);
-			}
-		}
-	}
+	const float EffectiveDamage = DamageAmount;
 
 	Super::TakeDamage(EffectiveDamage, DamageEvent, EventInstigator, DamageCauser);
 	const float ActualDamage = HealthComponent->ApplyDamage(EffectiveDamage, InstigatorActor);
 
-	if (ActualDamage > 0.f && IsAlive() && IsValid(CombatComponent))
+	if (ActualDamage > 0.f && IsAlive())
 	{
-		CombatComponent->PlayDirectionalHitReact(DamageCauser, EventInstigator, bIsHeavyStagger);
+		if (IsValid(CombatComponent))
+		{
+			CombatComponent->PlayDirectionalHitReact(DamageCauser, EventInstigator, bIsHeavyStagger);
+		}
+		if (IsValid(InstigatorActor))
+		{
+			OnDamagedByActor(InstigatorActor);
+		}
 	}
 
 	return ActualDamage;
@@ -272,9 +278,13 @@ void AIFBaseCharacter::HandleDeath(AActor*)
 
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			FormationSubsystem->UnregisterCharacter(this);
+			Registry->UnregisterCharacter(this);
+		}
+		if (UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+		{
+			Crowd->UnregisterCharacter(this);
 		}
 	}
 
@@ -394,9 +404,13 @@ void AIFBaseCharacter::RestoreAliveState()
 
 	if (UWorld* const World = GetWorld())
 	{
-		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			FormationSubsystem->RegisterCharacter(this);
+			Registry->RegisterCharacter(this);
+		}
+		if (UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+		{
+			Crowd->RegisterCharacter(this);
 		}
 	}
 }

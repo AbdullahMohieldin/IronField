@@ -66,11 +66,12 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 	{
 		Movement->bOrientRotationToMovement = true;
 		Movement->bUseControllerDesiredRotation = false;
-		Movement->RotationRate = FRotator(0.f, 480.f, 0.f);
+		Movement->RotationRate = FRotator(0.f, 720.f, 0.f);
 		Movement->bRequestedMoveUseAcceleration = true;
-		Movement->MaxWalkSpeed = FormationMarchSpeed;
-		Movement->MaxAcceleration = 1200.f;
-		Movement->BrakingDecelerationWalking = 1200.f;
+		Movement->MaxWalkSpeed = DefaultMoveSpeed;
+		Movement->MaxAcceleration = 2200.f;
+		Movement->BrakingDecelerationWalking = 2200.f;
+		Movement->GroundFriction = 8.f;
 
 		Movement->bUseRVOAvoidance = false;
 		Movement->bEnablePhysicsInteraction = false;
@@ -78,11 +79,10 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 		Movement->bComponentShouldUpdatePhysicsVolume = false;
 		Movement->DefaultLandMovementMode = MOVE_NavWalking;
 		Movement->SetWalkableFloorAngle(48.f);
-		// Disable horizontal physics sweep during NavWalking so crowded/snapped seams never snag the capsule;
-		// dynamic RecastNavMesh already constrains movement to valid walkable surfaces and walls.
-		Movement->bSweepWhileNavWalking = false;
+		// Sweep during NavWalking so walls, closed gates, and enemy capsules still block cleanly.
+		Movement->bSweepWhileNavWalking = true;
 		Movement->NavMeshProjectionInterval = 0.05f;
-		Movement->NavMeshProjectionInterpSpeed = 20.f;
+		Movement->NavMeshProjectionInterpSpeed = 25.f;
 		Movement->MaxSimulationTimeStep = 0.15f;
 		Movement->MaxSimulationIterations = 4;
 	}
@@ -136,14 +136,18 @@ void AIFUnitCharacter::BeginPlay()
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
 		Movement->DefaultLandMovementMode = MOVE_NavWalking;
-		Movement->bSweepWhileNavWalking = false;
+		Movement->bSweepWhileNavWalking = true;
 		Movement->NavMeshProjectionInterval = 0.05f;
-		Movement->NavMeshProjectionInterpSpeed = 20.f;
+		Movement->NavMeshProjectionInterpSpeed = 25.f;
 		if (Movement->MovementMode == MOVE_Walking)
 		{
 			Movement->SetMovementMode(MOVE_NavWalking);
 		}
-		Movement->MaxWalkSpeed = FormationMarchSpeed;
+		Movement->MaxWalkSpeed = DefaultMoveSpeed;
+		Movement->MaxAcceleration = 2200.f;
+		Movement->BrakingDecelerationWalking = 2200.f;
+		Movement->GroundFriction = 8.f;
+		Movement->RotationRate = FRotator(0.f, 720.f, 0.f);
 	}
 
 	if (UIFHealthComponent* const Health = GetHealthComponent())
@@ -244,17 +248,17 @@ void AIFUnitCharacter::OnDeathStarted()
 	}
 
 	// Stop, detach, and destroy the AIController immediately so corpses incur zero path-following cost.
-	AAIController* const AIController = Cast<AAIController>(GetController());
-	if (IsValid(AIController))
+	AIFUnitAIController* const UnitAI = GetUnitController();
+	if (IsValid(UnitAI))
 	{
-		AIController->StopMovement();
+		UnitAI->HandleUnitDied();
 	}
 
 	DetachFromControllerPendingDestroy();
 
-	if (IsValid(AIController))
+	if (IsValid(UnitAI))
 	{
-		AIController->Destroy();
+		UnitAI->Destroy();
 	}
 
 	if (CorpseLifeSpan > 0.f)
@@ -396,24 +400,29 @@ void AIFUnitCharacter::FreezeSettledRagdoll()
 	}
 }
 
-AIFUnitAIController* AIFUnitCharacter::GetUnitController() const
+void AIFUnitCharacter::OnDamagedByActor(AActor* InstigatorActor)
 {
-	return Cast<AIFUnitAIController>(GetController());
+	if (AIFUnitAIController* const UnitAI = GetUnitController(); IsValid(UnitAI))
+	{
+		UnitAI->NotifyDamagedBy(InstigatorActor);
+	}
 }
 
 void AIFUnitCharacter::SetDesiredMoveSpeed(float SpeedCmPerSec)
 {
-	UCharacterMovementComponent* const Movement = GetCharacterMovement();
-	if (!IsValid(Movement))
+	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
-		return;
+		const float ClampedSpeed = FMath::Max(SpeedCmPerSec, 50.f);
+		if (!FMath::IsNearlyEqual(Movement->MaxWalkSpeed, ClampedSpeed, 1.f))
+		{
+			Movement->MaxWalkSpeed = ClampedSpeed;
+		}
 	}
+}
 
-	const float Clamped = FMath::Max(50.f, SpeedCmPerSec);
-	if (!FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Clamped, 0.5f))
-	{
-		Movement->MaxWalkSpeed = Clamped;
-	}
+AIFUnitAIController* AIFUnitCharacter::GetUnitController() const
+{
+	return Cast<AIFUnitAIController>(GetController());
 }
 
 float AIFUnitCharacter::GetEffectiveAttackRange(const AActor* Target) const

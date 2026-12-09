@@ -27,14 +27,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
 	AIFUnitAIController* GetUnitController() const;
 
-	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Formation")
-	int32 GetOrderGroupId() const { return OrderGroupId; }
-
-	void SetOrderGroupId(int32 NewOrderGroupId) { OrderGroupId = NewOrderGroupId; }
-
-	float GetFormationMarchSpeed() const { return FormationMarchSpeed; }
-	float GetSpeedVariationPercent() const { return SpeedVariationPercent; }
 	void SetDesiredMoveSpeed(float SpeedCmPerSec);
+	float GetDefaultMoveSpeed() const { return DefaultMoveSpeed; }
+	float GetFollowCatchupMaxSpeed() const { return FollowCatchupMaxSpeed; }
 
 	float GetEffectiveAttackRange(const AActor* Target) const;
 	float GetMaxMeleeEngagementRange(const AActor* Target) const;
@@ -59,21 +54,22 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnDeathStarted() override;
+	virtual void OnDamagedByActor(AActor* InstigatorActor) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Combat", meta = (ClampMin = "0.0"))
-	float AttackRange = 60.f;
+	float AttackRange = 65.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Combat", meta = (ClampMin = "0.0"))
-	float AttackRangeBuffer = 25.f;
+	float AttackRangeBuffer = 30.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Combat", meta = (ClampMin = "20.0"))
 	float MaxMeleeVerticalDistance = 120.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Movement", meta = (ClampMin = "50.0"))
-	float FormationMarchSpeed = 260.f;
+	float DefaultMoveSpeed = 350.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Movement", meta = (ClampMin = "0.0", ClampMax = "0.15"))
-	float SpeedVariationPercent = 0.03f;
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Movement", meta = (ClampMin = "100.0"))
+	float FollowCatchupMaxSpeed = 520.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Death", meta = (ClampMin = "0.0"))
 	float CorpseLifeSpan = 12.f;
@@ -133,7 +129,6 @@ private:
 	UFUNCTION()
 	void HandleHealthChanged(float HealthPercent);
 
-	int32 OrderGroupId = INDEX_NONE;
 	EIFTacticalRingMode TacticalRingMode = EIFTacticalRingMode::None;
 	bool bIsTacticalSelected = false;
 	bool bSelectionRingDisplayEnabled = false;

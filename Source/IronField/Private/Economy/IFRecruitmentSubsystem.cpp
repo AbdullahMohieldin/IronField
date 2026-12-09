@@ -1,5 +1,7 @@
 #include "Economy/IFRecruitmentSubsystem.h"
 
+#include "AI/IFSquadCommandSubsystem.h"
+#include "AI/IFUnitAIController.h"
 #include "AIController.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
@@ -609,8 +611,42 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 
 	const FVector Extent = Producer.GetFootprintExtent();
 	const float BaseClearance = FMath::Max(Extent.X, Extent.Y) + FMath::Max(40.f, Def.SpawnClearanceBonusCm);
-	const float CandidateAngles[] = { 0.f, 35.f, -35.f, 70.f, -70.f, 110.f, -110.f, 180.f };
-	const float Radii[] = { BaseClearance, BaseClearance + 140.f };
+	const float CandidateAngles[] = { 0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f, 120.f, -120.f, 150.f, -150.f, 180.f };
+	const float Radii[] = { BaseClearance, BaseClearance + 110.f, BaseClearance + 220.f };
+
+	auto IsLocationClearOfUnits = [World](const FVector& Pos, float MinSpacingCm) -> bool
+	{
+		if (!IsValid(World))
+		{
+			return true;
+		}
+		const float MinSq = FMath::Square(MinSpacingCm);
+		for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+		{
+			const AIFBaseCharacter* const Char = *It;
+			if (!IsValid(Char) || !Char->IsAlive())
+			{
+				continue;
+			}
+			if (FMath::Abs(Char->GetActorLocation().Z - Pos.Z) < 160.f
+				&& FVector::DistSquared2D(Char->GetActorLocation(), Pos) < MinSq)
+			{
+				return false;
+			}
+			if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char))
+			{
+				if (const AIFUnitAIController* const UnitAI = Unit->GetUnitController(); IsValid(UnitAI))
+				{
+					const FVector Dest = UnitAI->GetAssignedSlot();
+					if (FMath::Abs(Dest.Z - Pos.Z) < 160.f && FVector::DistSquared2D(Dest, Pos) < MinSq)
+					{
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	};
 
 	for (const float Radius : Radii)
 	{
@@ -638,6 +674,11 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 				SpawnPos = FVector(Projected.Location.X, Projected.Location.Y, Projected.Location.Z + Def.SpawnZOffsetCm);
 			}
 
+			if (!IsLocationClearOfUnits(SpawnPos, 85.f))
+			{
+				continue;
+			}
+
 			OutTransform = FTransform(ForwardDir.Rotation(), SpawnPos);
 			return true;
 		}
@@ -650,6 +691,102 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 	}
 
 	return false;
+}
+
+bool UIFRecruitmentSubsystem::ComputeNonOverlappingRallyPoint(
+	const AIFStructure& Producer,
+	const FVector& SpawnLocation,
+	int32 SlotIndex,
+	FVector& OutRallyLocation,
+	float& OutFacingYaw) const
+{
+	UWorld* const World = GetWorld();
+	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+
+	FVector ForwardDir = (SpawnLocation - Producer.GetActorLocation()).GetSafeNormal2D();
+	if (ForwardDir.IsNearlyZero())
+	{
+		ForwardDir = (FVector::ZeroVector - Producer.GetActorLocation()).GetSafeNormal2D();
+	}
+	if (ForwardDir.IsNearlyZero())
+	{
+		ForwardDir = FVector::ForwardVector;
+	}
+	const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+	OutFacingYaw = ForwardDir.Rotation().Yaw;
+
+	constexpr int32 RallyColumns = 5;
+	constexpr int32 RallyRows = 7;
+	constexpr int32 TotalRallySlots = RallyColumns * RallyRows;
+	constexpr float RallySpacingCm = 105.f;
+	constexpr float MinOccupantClearanceSq = 82.f * 82.f;
+	const FVector BaseRally = SpawnLocation + ForwardDir * 130.f;
+
+	for (int32 Attempt = 0; Attempt < TotalRallySlots; ++Attempt)
+	{
+		const int32 Idx = (SlotIndex + Attempt) % TotalRallySlots;
+		const int32 Row = Idx / RallyColumns;
+		const int32 Col = Idx % RallyColumns;
+		const float LateralOffset = (static_cast<float>(Col) - 0.5f * static_cast<float>(RallyColumns - 1)) * RallySpacingCm;
+		const float ForwardOffset = static_cast<float>(Row) * RallySpacingCm;
+
+		FVector Candidate = BaseRally + ForwardDir * ForwardOffset + RightDir * LateralOffset;
+		if (IsValid(NavSys))
+		{
+			FVector NavHit = FVector::ZeroVector;
+			if (IsValid(World) && UNavigationSystemV1::NavigationRaycast(World, SpawnLocation, Candidate, NavHit))
+			{
+				continue;
+			}
+			FNavLocation Projected;
+			if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(120.f, 120.f, 200.f)))
+			{
+				continue;
+			}
+			Candidate = Projected.Location;
+		}
+
+		bool bOccupied = false;
+		if (IsValid(World))
+		{
+			for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+			{
+				const AIFBaseCharacter* const Char = *It;
+				if (!IsValid(Char) || !Char->IsAlive())
+				{
+					continue;
+				}
+				if (FMath::Abs(Char->GetActorLocation().Z - Candidate.Z) < 160.f
+					&& FVector::DistSquared2D(Char->GetActorLocation(), Candidate) < MinOccupantClearanceSq)
+				{
+					bOccupied = true;
+					break;
+				}
+				if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char))
+				{
+					if (const AIFUnitAIController* const UnitAI = Unit->GetUnitController(); IsValid(UnitAI))
+					{
+						const FVector Dest = UnitAI->GetAssignedSlot();
+						if (FMath::Abs(Dest.Z - Candidate.Z) < 160.f
+							&& FVector::DistSquared2D(Dest, Candidate) < MinOccupantClearanceSq)
+						{
+							bOccupied = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		if (!bOccupied)
+		{
+			OutRallyLocation = Candidate;
+			return true;
+		}
+	}
+
+	OutRallyLocation = BaseRally;
+	return true;
 }
 
 AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
@@ -700,6 +837,22 @@ AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
 	if (!IsValid(SpawnedUnit->GetController()))
 	{
 		SpawnedUnit->SpawnDefaultController();
+	}
+
+	if (AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(SpawnedUnit))
+	{
+		int32& RallyCounter = ProducerRallyCounters.FindOrAdd(TObjectKey<const AIFStructure>(&Producer), 0);
+		const int32 SlotIdx = RallyCounter++;
+		FVector RallyLocation = FVector::ZeroVector;
+		float RallyFacingYaw = 0.f;
+		if (ComputeNonOverlappingRallyPoint(Producer, SpawnTransform.GetLocation(), SlotIdx, RallyLocation, RallyFacingYaw))
+		{
+			if (UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>())
+			{
+				TArray<AIFUnitCharacter*> SingleUnit{ UnitChar };
+				SquadCmd->IssueMoveOrder(FGenericTeamId(TeamId), SingleUnit, RallyLocation, RallyFacingYaw, EIFTacticalFormationType::Line, 100.f);
+			}
+		}
 	}
 
 	return SpawnedUnit;

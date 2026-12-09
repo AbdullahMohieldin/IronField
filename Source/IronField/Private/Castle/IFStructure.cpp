@@ -1,5 +1,7 @@
 #include "Castle/IFStructure.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
+
 #include "AI/NavigationSystemBase.h"
 #include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
@@ -38,11 +40,11 @@
 
 namespace
 {
-	const FName TagGateDoorway(TEXT("GateDoorway"));
+	const FName TagStructureGateDoorway(TEXT("GateDoorway"));
 
 	EIFCollisionRole ResolveBoxRole(const UBoxComponent* Box)
 	{
-		if (IsValid(Box) && Box->ComponentHasTag(TagGateDoorway))
+		if (IsValid(Box) && Box->ComponentHasTag(TagStructureGateDoorway))
 		{
 			return EIFCollisionRole::GateDoorway;
 		}
@@ -231,6 +233,17 @@ void AIFStructure::BeginPlay()
 	{
 		OnStructureActivated();
 	}
+
+	if (IsStructureAlive())
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+			{
+				Registry->RegisterStructure(this);
+			}
+		}
+	}
 }
 
 void AIFStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -238,6 +251,10 @@ void AIFStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(HostCollapseTimerHandle);
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->UnregisterStructure(this);
+		}
 	}
 
 	if (AIFStructure* const Host = HostStructure.Get(); IsValid(Host))
@@ -624,6 +641,17 @@ void AIFStructure::SetGenericTeamId(const FGenericTeamId& InTeamID)
 	const FGenericTeamId PreviousTeam = TeamID;
 	TeamID = InTeamID;
 
+	if (HasActorBegunPlay() && IsStructureAlive())
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+			{
+				Registry->RegisterStructure(this);
+			}
+		}
+	}
+
 	bFriendlySelected = false;
 	bHostileRingHighlighted = false;
 	RefreshSelectionRingVisual();
@@ -730,7 +758,7 @@ void AIFStructure::ApplyFootprintConfiguration()
 			SynthesizedBox->SetRelativeRotation(BoxDef.LocalRotation);
 			if (BoxDef.Role == EIFCollisionRole::GateDoorway)
 			{
-				SynthesizedBox->ComponentTags.AddUnique(TagGateDoorway);
+				SynthesizedBox->ComponentTags.AddUnique(TagStructureGateDoorway);
 			}
 
 			SynthesizedBox->SetupAttachment(BoundsCollision);
@@ -955,6 +983,14 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 	}
 
 	OnStructureDeactivated();
+
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->UnregisterStructure(this);
+		}
+	}
 
 	bHostileRingHighlighted = false;
 	bFriendlySelected = false;

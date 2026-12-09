@@ -10,9 +10,13 @@ void AIFTacticalHUD::SetMarqueeSelectionRect(bool bInActive, const FVector2D& In
 	MarqueeCurrentScreenPos = InCurrentScreenPos;
 }
 
-void AIFTacticalHUD::SetFormationPreview(bool bInActive, const TArray<FIFFormationSlot>& InSlots)
+void AIFTacticalHUD::SetFormationPreview(
+	bool bInActive,
+	const TArray<FIFFormationSlot>& InSlots,
+	bool bInIsAttackMove)
 {
 	bIsFormationPreviewActive = bInActive && !InSlots.IsEmpty();
+	bIsAttackMovePreview = bInIsAttackMove;
 	if (bIsFormationPreviewActive)
 	{
 		FormationPreviewSlots = InSlots;
@@ -73,7 +77,10 @@ void AIFTacticalHUD::DrawFormationFacingArrows()
 		return;
 	}
 
+	const FLinearColor ArrowColor = bIsAttackMovePreview ? AttackMoveFacingArrowColor : FormationFacingArrowColor;
+
 	constexpr float VerticalLift = 12.f;
+
 	for (const FIFFormationSlot& Slot : FormationPreviewSlots)
 	{
 		const FVector FacingDir = FRotator(0.f, Slot.FacingYaw, 0.f).Vector();
@@ -94,7 +101,7 @@ void AIFTacticalHUD::DrawFormationFacingArrows()
 			continue;
 		}
 
-		DrawLine(BaseScreen.X, BaseScreen.Y, TipScreen.X, TipScreen.Y, FormationFacingArrowColor, FormationFacingArrowThickness);
+		DrawLine(BaseScreen.X, BaseScreen.Y, TipScreen.X, TipScreen.Y, ArrowColor, FormationFacingArrowThickness);
 
 		const FVector2D Dir2D = Delta.GetSafeNormal();
 		const FVector2D Perp2D(-Dir2D.Y, Dir2D.X);
@@ -103,7 +110,7 @@ void AIFTacticalHUD::DrawFormationFacingArrows()
 		const FVector2D LeftWing = WingBase + Perp2D * (HeadSize * 0.65f);
 		const FVector2D RightWing = WingBase - Perp2D * (HeadSize * 0.65f);
 
-		DrawLine(TipScreen.X, TipScreen.Y, LeftWing.X, LeftWing.Y, FormationFacingArrowColor, FormationFacingArrowThickness);
-		DrawLine(TipScreen.X, TipScreen.Y, RightWing.X, RightWing.Y, FormationFacingArrowColor, FormationFacingArrowThickness);
+		DrawLine(TipScreen.X, TipScreen.Y, LeftWing.X, LeftWing.Y, ArrowColor, FormationFacingArrowThickness);
+		DrawLine(TipScreen.X, TipScreen.Y, RightWing.X, RightWing.Y, ArrowColor, FormationFacingArrowThickness);
 	}
 }

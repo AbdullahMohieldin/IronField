@@ -536,7 +536,7 @@ void UIFTacticalHUDWidget::UpdateControlsHintText()
 	}
 	else if (SelectedCount > 0)
 	{
-		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintSquad", "[RMB] Move & Face  ·  [RMB Enemy] Attack  ·  [1/2/3] Formation"));
+		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintSquad", "[RMB / Drag] Move  ·  [Ctrl+RMB] Attack-Move  ·  [H] Hold  ·  [1/2/3] Formation"));
 	}
 	else
 	{
@@ -556,6 +556,8 @@ void UIFTacticalHUDWidget::ShowOrderToast(EIFTacticalOrderType OrderType)
 	switch (OrderType)
 	{
 	case EIFTacticalOrderType::MoveTo:            Label = NSLOCTEXT("IronFieldTactical", "OrderMoveTo", "Moving in Formation"); break;
+	case EIFTacticalOrderType::AttackMove:        Label = NSLOCTEXT("IronFieldTactical", "OrderAttackMove", "Attack-Moving in Formation"); break;
+	case EIFTacticalOrderType::HoldPosition:      Label = NSLOCTEXT("IronFieldTactical", "OrderHold", "Holding Position"); break;
 	case EIFTacticalOrderType::AttackTarget:      Label = NSLOCTEXT("IronFieldTactical", "OrderAttack", "Attacking Target"); break;
 	case EIFTacticalOrderType::FollowCommander:   Label = NSLOCTEXT("IronFieldTactical", "OrderFollow", "Escorting Commander"); break;
 	case EIFTacticalOrderType::BuildStructure:    Label = NSLOCTEXT("IronFieldTactical", "OrderBuild", "Structure Constructed"); break;

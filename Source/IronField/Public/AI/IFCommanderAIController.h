@@ -15,14 +15,12 @@ class AIFUnitCharacter;
 class AIFStructure;
 class AIFTerritory;
 class UBehaviorTree;
-class UIFFormationSubsystem;
 class UIFHealthComponent;
 class UIFStructureDataAsset;
 
 struct FIFCommanderDispatchedOrder
 {
 	EIFCommanderStrategicPlan PlanType = EIFCommanderStrategicPlan::None;
-	EIFFormationOrderType OrderType = EIFFormationOrderType::Hold;
 	TWeakObjectPtr<AActor> TargetActor;
 	FVector Destination = FVector::ZeroVector;
 	EIFTacticalFormationType Formation = EIFTacticalFormationType::Line;
@@ -32,7 +30,6 @@ struct FIFCommanderDispatchedOrder
 	void Reset()
 	{
 		PlanType = EIFCommanderStrategicPlan::None;
-		OrderType = EIFFormationOrderType::Hold;
 		TargetActor.Reset();
 		Destination = FVector::ZeroVector;
 		Formation = EIFTacticalFormationType::Line;
@@ -45,8 +42,8 @@ struct FIFCommanderDispatchedOrder
  * Hybrid AI controller for the Enemy Commander:
  * - Personal combat runs via BT_Commander + BB_Commander (UIFBTService_CommanderTactics + lean C++ BTTasks).
  * - Macro strategy runs on a zero-tick timer + throttled event-driven emergency interrupts,
- *   evaluating a BattlefieldSnapshot into a single CurrentPlan dispatched to one persistent
- *   UIFFormationSubsystem order group.
+ *   evaluating a BattlefieldSnapshot into a single CurrentPlan dispatched via
+ *   UIFSquadCommandSubsystem.
  */
 UCLASS()
 class IRONFIELD_API AIFCommanderAIController : public AAIController
@@ -127,14 +124,7 @@ private:
 	bool TryBuildEconomicStructure(EIFStructureType StructureType, const FIFCommanderEconomySnapshot& Snapshot);
 
 	FIFCommanderStrategyConfig BuildStrategyConfig() const;
-	void BuildBattlefieldSnapshot(
-		UIFFormationSubsystem& FormationSubsystem,
-		FIFCommanderBattlefieldSnapshot& OutSnapshot) const;
-
-	bool EnsureMainOrderGroup(
-		UIFFormationSubsystem& FormationSubsystem,
-		const TArray<AIFUnitCharacter*>& AliveFriendlyUnits,
-		EIFTacticalFormationType DefaultFormation);
+	void BuildBattlefieldSnapshot(FIFCommanderBattlefieldSnapshot& OutSnapshot) const;
 
 	AIFStructure* FindBlockingStructureForMainGroup(
 		const FVector& GroupCentroid,
@@ -143,27 +133,21 @@ private:
 
 	void SyncCommanderBlackboardObjective(const FIFCommanderStrategicPlan& Plan, bool bPlanChanged);
 
-	void ExecuteCurrentPlan(
-		UIFFormationSubsystem& FormationSubsystem,
-		const FIFCommanderBattlefieldSnapshot& Snapshot);
+	void ExecuteCurrentPlan(const FIFCommanderBattlefieldSnapshot& Snapshot);
 
 	void DispatchGroupAttackIfNeeded(
-		UIFFormationSubsystem& FormationSubsystem,
 		const FIFCommanderBattlefieldSnapshot& Snapshot,
 		AActor* TargetActor,
 		EIFTacticalFormationType Formation,
 		bool bIsBreachRecovery);
 
 	void DispatchGroupMoveIfNeeded(
-		UIFFormationSubsystem& FormationSubsystem,
 		const FIFCommanderBattlefieldSnapshot& Snapshot,
 		const FVector& Destination,
 		const FVector& ForwardDir,
 		EIFTacticalFormationType Formation);
 
-	void DispatchGroupHoldIfNeeded(
-		UIFFormationSubsystem& FormationSubsystem,
-		const FIFCommanderBattlefieldSnapshot& Snapshot);
+	void DispatchGroupHoldIfNeeded(const FIFCommanderBattlefieldSnapshot& Snapshot);
 
 	FTimerHandle StrategicDecisionTimerHandle;
 	FTimerHandle EmergencyReevalTimerHandle;
@@ -176,7 +160,6 @@ private:
 	TArray<TWeakObjectPtr<AIFTerritory>> BoundTerritories;
 	TArray<TWeakObjectPtr<UIFHealthComponent>> BoundKeepHealthComponents;
 
-	int32 MainGroupId = INDEX_NONE;
 	double MatchStartTimeSeconds = -1.0;
 	double LastEmergencyEvalTimeSeconds = -1000.0;
 	double LastEconomyEvalTimeSeconds = -1000.0;

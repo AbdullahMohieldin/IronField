@@ -46,9 +46,6 @@ public:
 
 	void RefreshInteractionPrompt();
 
-	/** Smoothly blends subtle movement drag while brushing through friendly units (driven by UIFFormationSubsystem). */
-	void UpdateCrowdDrag(bool bBrushingAllies, float DeltaTime);
-
 	UFUNCTION(Exec)
 	void DebugDamage(float Amount);
 
@@ -107,13 +104,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SprintInputThreshold = 0.2f;
 
-	/** Subtle speed multiplier while actively brushing through friendly units for tactile weight without blocking. */
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.5", ClampMax = "1.0"))
-	float CrowdDragSpeedMultiplier = 0.87f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "1.0"))
-	float CrowdDragBlendSpeed = 10.f;
-
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Camera", meta = (ClampMin = "-89.0", ClampMax = "89.0"))
 	float CameraMinPitch = -65.f;
 
@@ -144,7 +134,6 @@ private:
 
 	bool bSprintRequested = false;
 	bool bIsInTacticalStandby = false;
-	float CurrentCrowdDragAlpha = 0.f;
 
 	UPROPERTY(VisibleInstanceOnly, Category = "IronField|Player|Movement")
 	FVector2D CachedMovementInput = FVector2D::ZeroVector;

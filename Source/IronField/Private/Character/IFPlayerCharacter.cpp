@@ -504,23 +504,6 @@ bool AIFPlayerCharacter::HasSprintInput() const
 	return CachedMovementInput.SizeSquared() >= FMath::Square(SprintInputThreshold);
 }
 
-void AIFPlayerCharacter::UpdateCrowdDrag(bool bBrushingAllies, float DeltaTime)
-{
-	const float TargetAlpha = bBrushingAllies ? 1.f : 0.f;
-	if (FMath::IsNearlyEqual(CurrentCrowdDragAlpha, TargetAlpha, 0.005f))
-	{
-		if (CurrentCrowdDragAlpha != TargetAlpha)
-		{
-			CurrentCrowdDragAlpha = TargetAlpha;
-			UpdateMovementSpeed();
-		}
-		return;
-	}
-
-	CurrentCrowdDragAlpha = FMath::FInterpTo(CurrentCrowdDragAlpha, TargetAlpha, DeltaTime, CrowdDragBlendSpeed);
-	UpdateMovementSpeed();
-}
-
 void AIFPlayerCharacter::UpdateMovementSpeed()
 {
 	UCharacterMovementComponent* const Movement = GetCharacterMovement();
@@ -564,8 +547,7 @@ float AIFPlayerCharacter::CalculateDesiredMovementSpeed() const
 		BaseSpeed = SprintSpeed;
 	}
 
-	const float CrowdScale = FMath::Lerp(1.f, FMath::Clamp(CrowdDragSpeedMultiplier, 0.5f, 1.f), CurrentCrowdDragAlpha);
-	return BaseSpeed * CrowdScale;
+	return BaseSpeed;
 }
 
 void AIFPlayerCharacter::OnDeathStarted()

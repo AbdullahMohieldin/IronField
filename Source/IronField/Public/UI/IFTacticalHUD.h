@@ -16,7 +16,10 @@ class IRONFIELD_API AIFTacticalHUD : public AHUD
 
 public:
 	void SetMarqueeSelectionRect(bool bInActive, const FVector2D& InStartScreenPos, const FVector2D& InCurrentScreenPos);
-	void SetFormationPreview(bool bInActive, const TArray<FIFFormationSlot>& InSlots);
+	void SetFormationPreview(
+		bool bInActive,
+		const TArray<FIFFormationSlot>& InSlots,
+		bool bInIsAttackMove = false);
 
 	virtual void DrawHUD() override;
 
@@ -32,6 +35,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD")
 	FLinearColor FormationFacingArrowColor = FLinearColor(0.665f, 0.429f, 0.102f, 0.95f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD")
+	FLinearColor AttackMoveFacingArrowColor = FLinearColor(0.75f, 0.16f, 0.12f, 0.95f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD", meta = (ClampMin = "0.5"))
 	float FormationFacingArrowThickness = 2.0f;
@@ -51,5 +57,6 @@ private:
 	FVector2D MarqueeCurrentScreenPos = FVector2D::ZeroVector;
 
 	bool bIsFormationPreviewActive = false;
+	bool bIsAttackMovePreview = false;
 	TArray<FIFFormationSlot> FormationPreviewSlots;
 };

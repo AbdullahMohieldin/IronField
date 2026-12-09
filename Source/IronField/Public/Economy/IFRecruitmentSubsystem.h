@@ -5,6 +5,7 @@
 #include "Economy/IFEconomyConfig.h"
 #include "Economy/IFEconomyTypes.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/ObjectKey.h"
 #include "IFRecruitmentSubsystem.generated.h"
 
 class AActor;
@@ -141,7 +142,7 @@ public:
 	void FindValidProducersForTeam(uint8 TeamId, EIFProductionCapability Capability, TArray<AIFStructure*>& OutProducers) const;
 	AIFStructure* FindBestProducerForTeam(uint8 TeamId, EIFProductionCapability Capability) const;
 
-	static constexpr int32 MaxQueueSizePerProducer = 5;
+	static constexpr int32 MaxQueueSizePerProducer = 20;
 
 private:
 	UFUNCTION()
@@ -154,12 +155,14 @@ private:
 	bool IsValidProducerForCapability(const AIFStructure* Producer, uint8 TeamId, EIFProductionCapability Capability) const;
 	AIFStructure* ResolveProducerForRequest(uint8 TeamId, EIFProductionCapability Capability, AIFStructure* OptionalProducer) const;
 	bool ComputeSafeSpawnTransform(const AIFStructure& Producer, const FIFUnitProductionDefinition& Def, FTransform& OutTransform) const;
+	bool ComputeNonOverlappingRallyPoint(const AIFStructure& Producer, const FVector& SpawnLocation, int32 SlotIndex, FVector& OutRallyLocation, float& OutFacingYaw) const;
 	AIFBaseCharacter* SpawnRecruitedUnit(uint8 TeamId, const FIFUnitProductionDefinition& Def, const AIFStructure& Producer);
 	void RefundBundle(uint8 TeamId, const FIFResourceBundle& Bundle);
 	void CancelAndRefundProducerQueue(AIFStructure* Producer);
 	bool HasAnyQueuedEntries() const;
 
 	TMap<TWeakObjectPtr<AIFStructure>, FIFProducerQueueState> ProducerQueues;
+	TMap<TObjectKey<const AIFStructure>, int32> ProducerRallyCounters;
 	TSet<TWeakObjectPtr<AIFStructure>> BoundProducers;
 	FTimerHandle ProductionTimerHandle;
 

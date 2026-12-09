@@ -188,7 +188,7 @@ protected:
 	float FormationMaxShapeRadius = 1400.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "20.0"))
-	float FormationDragThresholdCm = 120.f;
+	float FormationDragThresholdCm = 35.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation")
 	TSoftObjectPtr<UStaticMesh> FormationPreviewMesh;
@@ -258,6 +258,7 @@ private:
 	void HandleFormationCircleInput();
 	void HandleRotateBuildInput();
 	void HandleEscapeCancelInput();
+	void HandleHoldOrderInput();
 
 	void HandleApplicationActivationChanged(bool bIsAppActive);
 
@@ -295,8 +296,14 @@ private:
 
 	bool IsSelectModifierDown() const;
 	FVector ResolvePreviewCameraForward() const;
+	FIFFormationPlacementRequest BuildFormationRequest(
+		const FVector& AnchorPoint,
+		const FVector& DragEndPoint,
+		const FVector& SquadCentroid,
+		int32 UnitCount,
+		bool bIsDrag) const;
 	void UpdateFormationDragPreview(const FVector& CurrentGroundPoint);
-	void IssueFormationMoveOrder(const FVector& AnchorPoint, const FVector& DragEndPoint, bool bIsDrag);
+	void IssueFormationMoveOrder(const FVector& AnchorPoint, const FVector& DragEndPoint, bool bIsDrag, bool bAttackMove);
 	void SpawnOrderMarkerVFX(EIFTacticalOrderType OrderType, const FVector& Location, AActor* AttachTarget = nullptr);
 	void SyncOrderMarkerTimeDilation(float EffectiveWorldDilation);
 	void CleanupOrderMarkerVFX();
@@ -336,6 +343,7 @@ private:
 	EIFTacticalFormationType LastPreviewFormationType = EIFTacticalFormationType::Line;
 	int32 LastPreviewUnitCount = 0;
 	bool bPreviewDirty = true;
+	bool bLastPreviewIsAttackMove = false;
 	TArray<FIFFormationSlot> PreviewFormationSlots;
 	TArray<FTransform> PreviewInstanceTransforms;
 
@@ -344,4 +352,5 @@ private:
 	bool bIsCommandPressed = false;
 	bool bCommandHandledOnPress = false;
 	bool bIsFormationDragging = false;
+	bool bIsAttackMoveCommand = false;
 };

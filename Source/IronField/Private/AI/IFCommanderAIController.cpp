@@ -2,7 +2,6 @@
 
 #include "AI/Commander/IFCommanderBTKeys.h"
 #include "AI/Commander/IFCommanderBreachSelector.h"
-#include "AI/IFFormationSubsystem.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
@@ -97,7 +96,6 @@ void AIFCommanderAIController::OnPossess(APawn* InPawn)
 	CurrentPlan.Reset();
 	LastDispatchedOrder.Reset();
 	ActiveBreachTarget.Reset();
-	MainGroupId = INDEX_NONE;
 	bHasBlackboardObjective = false;
 	bBlockedFallbackActive = false;
 
@@ -387,27 +385,8 @@ void AIFCommanderAIController::HandleUnitRecruited(
 
 	if (UnitType == EIFRecruitUnitType::CombatUnit)
 	{
-		if (AIFUnitCharacter* const NewUnit = Cast<AIFUnitCharacter>(SpawnedUnit))
-		{
-			if (const UWorld* const World = GetWorld())
-			{
-				if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
-				{
-					if (MainGroupId != INDEX_NONE && FormationSubsystem->HasOrderGroup(MainGroupId))
-					{
-						if (FormationSubsystem->AddUnitToOrderGroup(MainGroupId, NewUnit))
-						{
-							UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Recruited unit %s joined persistent MainGroup #%d."),
-								*GetNameSafe(NewUnit), MainGroupId);
-						}
-					}
-					else
-					{
-						RequestEmergencyReevaluation();
-					}
-				}
-			}
-		}
+		// Stage 3 will wire recruited units into Commander squad orders via UIFSquadCommandSubsystem.
+		RequestEmergencyReevaluation();
 	}
 }
 
@@ -425,12 +404,9 @@ void AIFCommanderAIController::RequestEconomyReevaluation()
 	{
 		World->GetTimerManager().ClearTimer(EconomyReevalTimerHandle);
 		LastEconomyEvalTimeSeconds = Now;
-		if (UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>())
-		{
-			FIFCommanderBattlefieldSnapshot MilitarySnapshot;
-			BuildBattlefieldSnapshot(*FormationSubsystem, MilitarySnapshot);
-			EvaluateAndExecuteEconomy(MilitarySnapshot);
-		}
+		FIFCommanderBattlefieldSnapshot MilitarySnapshot;
+		BuildBattlefieldSnapshot(MilitarySnapshot);
+		EvaluateAndExecuteEconomy(MilitarySnapshot);
 		return;
 	}
 
@@ -447,12 +423,9 @@ void AIFCommanderAIController::RequestEconomyReevaluation()
 					return;
 				}
 				LastEconomyEvalTimeSeconds = W->GetTimeSeconds();
-				if (UIFFormationSubsystem* const FormationSubsystem = W->GetSubsystem<UIFFormationSubsystem>())
-				{
-					FIFCommanderBattlefieldSnapshot MilitarySnapshot;
-					BuildBattlefieldSnapshot(*FormationSubsystem, MilitarySnapshot);
-					EvaluateAndExecuteEconomy(MilitarySnapshot);
-				}
+				FIFCommanderBattlefieldSnapshot MilitarySnapshot;
+				BuildBattlefieldSnapshot(MilitarySnapshot);
+				EvaluateAndExecuteEconomy(MilitarySnapshot);
 			}),
 			Delay,
 			false);
@@ -506,9 +479,7 @@ FIFCommanderStrategyConfig AIFCommanderAIController::BuildStrategyConfig() const
 	return Config;
 }
 
-void AIFCommanderAIController::BuildBattlefieldSnapshot(
-	UIFFormationSubsystem& FormationSubsystem,
-	FIFCommanderBattlefieldSnapshot& OutSnapshot) const
+void AIFCommanderAIController::BuildBattlefieldSnapshot(FIFCommanderBattlefieldSnapshot& OutSnapshot) const
 {
 	OutSnapshot = FIFCommanderBattlefieldSnapshot();
 
@@ -577,13 +548,6 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 	else if (OutSnapshot.bCommanderAlive)
 	{
 		OutSnapshot.ArmyCentroid = OutSnapshot.CommanderLocation;
-	}
-
-	OutSnapshot.bHasMainGroup = (MainGroupId != INDEX_NONE) && FormationSubsystem.HasOrderGroup(MainGroupId);
-	if (OutSnapshot.bHasMainGroup)
-	{
-		OutSnapshot.MainGroupMarchState = FormationSubsystem.GetGroupMarchState(MainGroupId);
-		OutSnapshot.MainGroupOrderType = FormationSubsystem.GetGroupOrderType(MainGroupId);
 	}
 
 	const FVector RefLocation = !OutSnapshot.AliveFriendlyUnits.IsEmpty()
@@ -782,31 +746,49 @@ void AIFCommanderAIController::BuildBattlefieldSnapshot(
 	}
 }
 
-bool AIFCommanderAIController::EnsureMainOrderGroup(
-	UIFFormationSubsystem& FormationSubsystem,
-	const TArray<AIFUnitCharacter*>& AliveFriendlyUnits,
-	EIFTacticalFormationType DefaultFormation)
+void AIFCommanderAIController::DispatchGroupAttackIfNeeded(
+	const FIFCommanderBattlefieldSnapshot&,
+	AActor*,
+	EIFTacticalFormationType,
+	bool)
 {
-	if (AliveFriendlyUnits.IsEmpty())
+	// Stubbed until Stage 3 (Commander AI migration to UIFSquadCommandSubsystem).
+}
+
+void AIFCommanderAIController::DispatchGroupMoveIfNeeded(
+	const FIFCommanderBattlefieldSnapshot&,
+	const FVector&,
+	const FVector&,
+	EIFTacticalFormationType)
+{
+	// Stubbed until Stage 3 (Commander AI migration to UIFSquadCommandSubsystem).
+}
+
+void AIFCommanderAIController::DispatchGroupHoldIfNeeded(const FIFCommanderBattlefieldSnapshot&)
+{
+	// Stubbed until Stage 3 (Commander AI migration to UIFSquadCommandSubsystem).
+}
+
+void AIFCommanderAIController::ExecuteCurrentPlan(const FIFCommanderBattlefieldSnapshot& Snapshot)
+{
+	if (!CurrentPlan.IsValidPlan() || Snapshot.AliveFriendlyUnits.IsEmpty())
 	{
-		MainGroupId = INDEX_NONE;
-		LastDispatchedOrder.Reset();
-		return false;
+		return;
 	}
 
-	// Keep the existing persistent MainGroup intact across casualties;
-	// UIFFormationSubsystem::PruneDeadMembersAndEmptyGroups() shrinks it in place.
-	if (MainGroupId != INDEX_NONE && FormationSubsystem.HasOrderGroup(MainGroupId))
-	{
-		return true;
-	}
+	const FVector GoalLoc = CurrentPlan.ObjectiveLocation;
+	const AIFStructure* const ExcludedKeep = (CurrentPlan.Type == EIFCommanderStrategicPlan::AttackKeep)
+		? Cast<AIFStructure>(CurrentPlan.TargetActor.Get())
+		: nullptr;
 
-	MainGroupId = FormationSubsystem.CreateOrderGroupForSelection(
-		FGenericTeamId(IFTeamIds::TeamB),
-		AliveFriendlyUnits,
-		DefaultFormation);
-	LastDispatchedOrder.Reset();
-	return MainGroupId != INDEX_NONE;
+	AIFStructure* BlockingWall = FindBlockingStructureForMainGroup(Snapshot.ArmyCentroid, GoalLoc, ExcludedKeep);
+	if (IsValid(BlockingWall))
+	{
+		ActiveBreachTarget = BlockingWall;
+		DispatchGroupAttackIfNeeded(Snapshot, BlockingWall, EIFTacticalFormationType::Square, true);
+		return;
+	}
+	ActiveBreachTarget.Reset();
 }
 
 AIFStructure* AIFCommanderAIController::FindBlockingStructureForMainGroup(
@@ -871,274 +853,6 @@ void AIFCommanderAIController::SyncCommanderBlackboardObjective(
 	}
 }
 
-void AIFCommanderAIController::DispatchGroupAttackIfNeeded(
-	UIFFormationSubsystem& FormationSubsystem,
-	const FIFCommanderBattlefieldSnapshot& Snapshot,
-	AActor* TargetActor,
-	EIFTacticalFormationType Formation,
-	bool bIsBreachRecovery)
-{
-	if (!IsValid(TargetActor) || !EnsureMainOrderGroup(FormationSubsystem, Snapshot.AliveFriendlyUnits, Formation))
-	{
-		return;
-	}
-
-	const EIFFormationMarchState LiveMarchState = FormationSubsystem.GetGroupMarchState(MainGroupId);
-	const EIFFormationOrderType LiveOrderType = FormationSubsystem.GetGroupOrderType(MainGroupId);
-	const EIFFormationOrderType ExpectedOrderType = Cast<AIFStructure>(TargetActor)
-		? EIFFormationOrderType::AttackStructure
-		: EIFFormationOrderType::AttackTarget;
-
-	const bool bAlreadyExecutingSame = LastDispatchedOrder.bHasOrder
-		&& LastDispatchedOrder.PlanType == CurrentPlan.Type
-		&& LastDispatchedOrder.TargetActor.Get() == TargetActor
-		&& LastDispatchedOrder.Formation == Formation
-		&& LastDispatchedOrder.bIsBreachRecovery == bIsBreachRecovery
-		&& LiveMarchState != EIFFormationMarchState::Blocked
-		&& LiveOrderType != EIFFormationOrderType::Hold;
-
-	if (bAlreadyExecutingSame)
-	{
-		return;
-	}
-
-	if (FormationSubsystem.IssueGroupAttackOrder(MainGroupId, TargetActor, Formation))
-	{
-		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d units) -> %s%s [%s] (Formation=%d)."),
-			Snapshot.AliveFriendlyUnits.Num(),
-			FIFCommanderStrategicEvaluator::PlanToString(CurrentPlan.Type),
-			bIsBreachRecovery ? TEXT(" [Breach]") : TEXT(""),
-			*GetNameSafe(TargetActor),
-			static_cast<int32>(Formation));
-
-		LastDispatchedOrder.PlanType = CurrentPlan.Type;
-		LastDispatchedOrder.OrderType = ExpectedOrderType;
-		LastDispatchedOrder.TargetActor = TargetActor;
-		LastDispatchedOrder.Destination = TargetActor->GetActorLocation();
-		LastDispatchedOrder.Formation = Formation;
-		LastDispatchedOrder.bIsBreachRecovery = bIsBreachRecovery;
-		LastDispatchedOrder.bHasOrder = true;
-		bBlockedFallbackActive = false;
-	}
-}
-
-void AIFCommanderAIController::DispatchGroupMoveIfNeeded(
-	UIFFormationSubsystem& FormationSubsystem,
-	const FIFCommanderBattlefieldSnapshot& Snapshot,
-	const FVector& Destination,
-	const FVector& ForwardDir,
-	EIFTacticalFormationType Formation)
-{
-	if (!EnsureMainOrderGroup(FormationSubsystem, Snapshot.AliveFriendlyUnits, Formation))
-	{
-		return;
-	}
-
-	const EIFFormationMarchState LiveMarchState = FormationSubsystem.GetGroupMarchState(MainGroupId);
-	const EIFFormationOrderType LiveOrderType = FormationSubsystem.GetGroupOrderType(MainGroupId);
-	const bool bAlreadyArrivedAndHolding = (LiveOrderType == EIFFormationOrderType::Hold)
-		&& FVector::DistSquared2D(Snapshot.ArmyCentroid, Destination) <= FMath::Square(320.f);
-
-	const bool bAlreadyExecutingSame = LastDispatchedOrder.bHasOrder
-		&& LastDispatchedOrder.PlanType == CurrentPlan.Type
-		&& LastDispatchedOrder.OrderType == EIFFormationOrderType::Move
-		&& !LastDispatchedOrder.bIsBreachRecovery
-		&& LastDispatchedOrder.Formation == Formation
-		&& FVector::DistSquared2D(LastDispatchedOrder.Destination, Destination) <= FMath::Square(250.f)
-		&& LiveMarchState != EIFFormationMarchState::Blocked
-		&& (LiveOrderType == EIFFormationOrderType::Move || bAlreadyArrivedAndHolding);
-
-	if (bAlreadyExecutingSame)
-	{
-		return;
-	}
-
-	FVector OutCenter = Destination;
-	const FVector SafeForward = ForwardDir.IsNearlyZero() ? FVector(-1.f, 0.f, 0.f) : ForwardDir.GetSafeNormal2D();
-	if (FormationSubsystem.IssueGroupMoveOrder(MainGroupId, Destination, Destination, false, SafeForward, Formation, OutCenter))
-	{
-		const EIFFormationMarchState PostState = FormationSubsystem.GetGroupMarchState(MainGroupId);
-		if (PostState == EIFFormationMarchState::Blocked)
-		{
-			// Do not record a blocked Move as healthy; allow breach/fallback logic to recover cleanly.
-			LastDispatchedOrder.bHasOrder = false;
-			return;
-		}
-
-		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d units) -> %s @ %s (Formation=%d)."),
-			Snapshot.AliveFriendlyUnits.Num(),
-			FIFCommanderStrategicEvaluator::PlanToString(CurrentPlan.Type),
-			*Destination.ToCompactString(),
-			static_cast<int32>(Formation));
-
-		LastDispatchedOrder.PlanType = CurrentPlan.Type;
-		LastDispatchedOrder.OrderType = EIFFormationOrderType::Move;
-		LastDispatchedOrder.TargetActor.Reset();
-		LastDispatchedOrder.Destination = Destination;
-		LastDispatchedOrder.Formation = Formation;
-		LastDispatchedOrder.bIsBreachRecovery = false;
-		LastDispatchedOrder.bHasOrder = true;
-		bBlockedFallbackActive = false;
-	}
-}
-
-void AIFCommanderAIController::DispatchGroupHoldIfNeeded(
-	UIFFormationSubsystem& FormationSubsystem,
-	const FIFCommanderBattlefieldSnapshot& Snapshot)
-{
-	if (!EnsureMainOrderGroup(FormationSubsystem, Snapshot.AliveFriendlyUnits, EIFTacticalFormationType::Line))
-	{
-		return;
-	}
-
-	if (LastDispatchedOrder.bHasOrder
-		&& LastDispatchedOrder.OrderType == EIFFormationOrderType::Hold
-		&& FormationSubsystem.GetGroupOrderType(MainGroupId) == EIFFormationOrderType::Hold)
-	{
-		return;
-	}
-
-	if (FormationSubsystem.IssueGroupHoldOrder(MainGroupId))
-	{
-		UE_LOG(LogIronField, Log, TEXT("[IF-Commander] MainForce (%d units) -> Hold (fallback for %s)."),
-			Snapshot.AliveFriendlyUnits.Num(),
-			FIFCommanderStrategicEvaluator::PlanToString(CurrentPlan.Type));
-
-		LastDispatchedOrder.PlanType = CurrentPlan.Type;
-		LastDispatchedOrder.OrderType = EIFFormationOrderType::Hold;
-		LastDispatchedOrder.TargetActor.Reset();
-		LastDispatchedOrder.Destination = Snapshot.ArmyCentroid;
-		LastDispatchedOrder.Formation = EIFTacticalFormationType::Line;
-		LastDispatchedOrder.bIsBreachRecovery = false;
-		LastDispatchedOrder.bHasOrder = true;
-	}
-}
-
-void AIFCommanderAIController::ExecuteCurrentPlan(
-	UIFFormationSubsystem& FormationSubsystem,
-	const FIFCommanderBattlefieldSnapshot& Snapshot)
-{
-	if (!CurrentPlan.IsValidPlan() || Snapshot.AliveFriendlyUnits.IsEmpty())
-	{
-		return;
-	}
-
-	const FVector GoalLoc = CurrentPlan.ObjectiveLocation;
-	const AIFStructure* const ExcludedKeep = (CurrentPlan.Type == EIFCommanderStrategicPlan::AttackKeep)
-		? Cast<AIFStructure>(CurrentPlan.TargetActor.Get())
-		: nullptr;
-
-	// Check for blocking walls/gates before or during Blocked march recovery without discarding CurrentPlan.
-	AIFStructure* BlockingWall = FindBlockingStructureForMainGroup(Snapshot.ArmyCentroid, GoalLoc, ExcludedKeep);
-	if (IsValid(BlockingWall))
-	{
-		ActiveBreachTarget = BlockingWall;
-		DispatchGroupAttackIfNeeded(
-			FormationSubsystem,
-			Snapshot,
-			BlockingWall,
-			EIFTacticalFormationType::Square,
-			true);
-		return;
-	}
-	ActiveBreachTarget.Reset();
-
-	// If the group is Blocked with no breachable enemy structure, avoid repeatedly issuing the same blocked order.
-	if (Snapshot.bHasMainGroup && Snapshot.MainGroupMarchState == EIFFormationMarchState::Blocked)
-	{
-		if (!bBlockedFallbackActive)
-		{
-			bBlockedFallbackActive = true;
-			DispatchGroupHoldIfNeeded(FormationSubsystem, Snapshot);
-		}
-		return;
-	}
-
-	switch (CurrentPlan.Type)
-	{
-	case EIFCommanderStrategicPlan::DefendKeep:
-	{
-		const EIFTacticalFormationType Formation = (Snapshot.KeepInvaderCount >= 4)
-			? EIFTacticalFormationType::Square
-			: EIFTacticalFormationType::Line;
-		if (AActor* const Target = CurrentPlan.TargetActor.Get(); IsValid(Target))
-		{
-			DispatchGroupAttackIfNeeded(FormationSubsystem, Snapshot, Target, Formation, false);
-		}
-		else
-		{
-			DispatchGroupMoveIfNeeded(
-				FormationSubsystem, Snapshot, GoalLoc, GoalLoc - Snapshot.ArmyCentroid, Formation);
-		}
-		break;
-	}
-
-	case EIFCommanderStrategicPlan::DefendTerritory:
-	{
-		const EIFTacticalFormationType Formation = (Snapshot.TerritoryInvaderCount >= 4)
-			? EIFTacticalFormationType::Square
-			: EIFTacticalFormationType::Line;
-		if (AActor* const Target = CurrentPlan.TargetActor.Get(); IsValid(Target))
-		{
-			DispatchGroupAttackIfNeeded(FormationSubsystem, Snapshot, Target, Formation, false);
-		}
-		else
-		{
-			DispatchGroupMoveIfNeeded(
-				FormationSubsystem, Snapshot, GoalLoc, GoalLoc - Snapshot.ArmyCentroid, Formation);
-		}
-		break;
-	}
-
-	case EIFCommanderStrategicPlan::Regroup:
-	{
-		FVector ForwardDir = (FVector::ZeroVector - GoalLoc).GetSafeNormal2D();
-		if (ForwardDir.IsNearlyZero())
-		{
-			ForwardDir = FVector(-1.f, 0.f, 0.f);
-		}
-		DispatchGroupMoveIfNeeded(
-			FormationSubsystem, Snapshot, GoalLoc, ForwardDir, EIFTacticalFormationType::Line);
-		break;
-	}
-
-	case EIFCommanderStrategicPlan::CaptureTerritory:
-	{
-		const bool bCloseToFlag = FVector::DistSquared2D(Snapshot.ArmyCentroid, GoalLoc) <= FMath::Square(450.f);
-		DispatchGroupMoveIfNeeded(
-			FormationSubsystem,
-			Snapshot,
-			GoalLoc,
-			GoalLoc - Snapshot.ArmyCentroid,
-			bCloseToFlag ? EIFTacticalFormationType::Circle : EIFTacticalFormationType::Line);
-		break;
-	}
-
-	case EIFCommanderStrategicPlan::EngageArmy:
-	{
-		if (AActor* const Target = CurrentPlan.TargetActor.Get(); IsValid(Target))
-		{
-			DispatchGroupAttackIfNeeded(
-				FormationSubsystem, Snapshot, Target, EIFTacticalFormationType::Line, false);
-		}
-		break;
-	}
-
-	case EIFCommanderStrategicPlan::AttackKeep:
-	{
-		if (AActor* const KeepTarget = CurrentPlan.TargetActor.Get(); IsValid(KeepTarget))
-		{
-			DispatchGroupAttackIfNeeded(
-				FormationSubsystem, Snapshot, KeepTarget, EIFTacticalFormationType::Square, false);
-		}
-		break;
-	}
-
-	default:
-		break;
-	}
-}
-
 void AIFCommanderAIController::TickStrategicDecision()
 {
 	EvaluateAndExecuteStrategy(false);
@@ -1158,14 +872,8 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEmergencyTrigger
 		return;
 	}
 
-	UIFFormationSubsystem* const FormationSubsystem = World->GetSubsystem<UIFFormationSubsystem>();
-	if (!IsValid(FormationSubsystem))
-	{
-		return;
-	}
-
 	FIFCommanderBattlefieldSnapshot Snapshot;
-	BuildBattlefieldSnapshot(*FormationSubsystem, Snapshot);
+	BuildBattlefieldSnapshot(Snapshot);
 
 	const FIFCommanderStrategyConfig Config = BuildStrategyConfig();
 	Snapshot.EconomicExpansionBonus = CachedEconomicExpansionBonus;
@@ -1187,11 +895,10 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEmergencyTrigger
 
 	if (!Snapshot.AliveFriendlyUnits.IsEmpty())
 	{
-		ExecuteCurrentPlan(*FormationSubsystem, Snapshot);
+		ExecuteCurrentPlan(Snapshot);
 	}
 	else
 	{
-		MainGroupId = INDEX_NONE;
 		LastDispatchedOrder.Reset();
 		ActiveBreachTarget.Reset();
 	}

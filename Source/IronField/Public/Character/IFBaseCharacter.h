@@ -66,6 +66,7 @@ protected:
 	float DeathMontageBlendOutTime = 0.15f;
 
 	virtual void OnDeathStarted() {}
+	virtual void OnDamagedByActor(AActor* InstigatorActor) {}
 
 	UFUNCTION()
 	void HandleDeath(AActor* DeadActor);

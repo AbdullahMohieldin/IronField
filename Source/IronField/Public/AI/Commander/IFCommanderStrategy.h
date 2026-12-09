@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AI/IFFormationTypes.h"
 
 class AActor;
 class AIFBaseCharacter;
@@ -88,10 +87,6 @@ struct FIFCommanderBattlefieldSnapshot
 	TArray<AIFBaseCharacter*> AliveEnemyCombatants;
 	FVector ArmyCentroid = FVector::ZeroVector;
 	float ArmyAverageSpreadCm = 0.f;
-
-	bool bHasMainGroup = false;
-	EIFFormationMarchState MainGroupMarchState = EIFFormationMarchState::IdleHolding;
-	EIFFormationOrderType MainGroupOrderType = EIFFormationOrderType::Hold;
 
 	TWeakObjectPtr<AIFTerritory> PrimaryFriendlyKeepTerritory;
 	TWeakObjectPtr<AIFStructure> PrimaryFriendlyKeep;
