@@ -4,6 +4,7 @@
 #include "Castle/IFBuildingTypes.h"
 #include "Castle/IFCastleTypes.h"
 #include "Combat/IFTeamTypes.h"
+#include "Economy/IFEconomyTypes.h"
 #include "GameFramework/Actor.h"
 #include "UObject/SoftObjectPtr.h"
 #include "IFStructure.generated.h"
@@ -79,6 +80,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Structure|Events")
 	FOnStructureDestroyed OnStructureDestroyed;
 
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnAnyStructureDamaged, AIFStructure* /*Structure*/, AActor* /*InstigatorActor*/, float /*DamageAmount*/);
+	static FOnAnyStructureDamaged OnAnyStructureDamaged;
+
 	// Initializes spawned structure from data, team, and owning territory before BeginPlay.
 	void InitializeStructure(
 		UIFStructureDataAsset* InStructureData,
@@ -109,6 +113,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Production")
 	EIFProductionCapability GetProductionCapability() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
+	UStaticMeshComponent* GetStructureMesh() const { return StructureMesh; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	UIFHealthComponent* GetHealthComponent() const { return HealthComponent; }
@@ -169,6 +176,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Tactical")
 	void DemolishStructure();
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Repair")
+	bool IsRepairing() const { return bIsRepairing; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Repair")
+	float GetRepairProgress() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Repair")
+	FIFResourceBundle ComputeRepairCost() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Repair")
+	bool CanStartRepair() const;
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Repair")
+	bool StartRepair();
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Repair")
+	void CancelRepair();
+
 	virtual float TakeDamage(
 		float DamageAmount,
 		struct FDamageEvent const& DamageEvent,
@@ -208,15 +233,22 @@ protected:
 	void UpdateOverheadWidgetVisibility();
 	void RefreshSelectionRingVisual();
 
+	/** Grounded actor root at Z=0. All Blueprint collision boxes, snap connectors, and visuals attach beneath this root. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
-	TObjectPtr<UBoxComponent> BoundsCollision;
+	TObjectPtr<USceneComponent> StructureRoot;
 
+	/** Container for the primary structure mesh and any auxiliary animated visual sub-meshes. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
 	TObjectPtr<USceneComponent> VisualRoot;
+
+	/** Primary visual static mesh authored directly on each structure Blueprint (drives Viewport, thumbnails, and placement ghost). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
+	TObjectPtr<UStaticMeshComponent> StructureMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
 	TObjectPtr<UIFHealthComponent> HealthComponent;
 
+	/** Screen-space overhead health bar; position directly in the Blueprint Viewport. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
 	TObjectPtr<UWidgetComponent> OverheadWidgetComponent;
 
@@ -226,40 +258,56 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
 	TObjectPtr<UStaticMeshComponent> SelectionRingComponent;
 
+	/** Gameplay and economy definition asset for this structure (type, max health, build cost). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Config")
 	TObjectPtr<UIFStructureDataAsset> StructureData;
 
+	/** Owning faction team ID (0 = Team A / Dawn, 1 = Team B / Dusk, 255 = Neutral). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Team")
 	FGenericTeamId TeamID = FGenericTeamId(IFTeamIds::TeamA);
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
+	/** Time required to repair this structure from 0% to 100% health (seconds). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Repair", meta = (ClampMin = "1.0", DisplayName = "Full Repair Duration (s)"))
+	float RepairDurationSeconds = 5.0f;
+
+	/** Overhead health bar fill color for Team A structures. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
 	FLinearColor TeamAHealthBarColor = FLinearColor(0.08f, 0.26f, 0.62f, 1.0f);
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
+	/** Overhead health bar fill color for Team B structures. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
 	FLinearColor TeamBHealthBarColor = FLinearColor(0.48f, 0.04f, 0.045f, 1.0f);
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|UI")
+	/** Overhead health bar fill color for Neutral structures. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
 	FLinearColor NeutralHealthBarColor = FLinearColor(0.254f, 0.235f, 0.198f, 1.0f);
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Visuals")
+	/** Team A material tint and emissive glow overrides applied to named Citadel material slots. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
 	FIFStructureMaterialPalette TeamAPalette;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Visuals")
+	/** Team B material tint and emissive glow overrides applied to named Citadel material slots. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
 	FIFStructureMaterialPalette TeamBPalette;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Visuals")
+	/** Neutral material tint and emissive glow overrides applied to named Citadel material slots. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
 	FIFStructureMaterialPalette NeutralPalette;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Tactical")
+	/** Ground selection outline mesh displayed when selected or targeted in Tactical mode. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TSoftObjectPtr<UStaticMesh> SelectionRingMesh;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Tactical")
+	/** Selection outline material used for friendly structures. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TSoftObjectPtr<UMaterialInterface> FriendlyRingMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Tactical")
+	/** Selection outline material used when hovering or targeting hostile structures. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TSoftObjectPtr<UMaterialInterface> HostileRingMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Tactical", meta = (ClampMin = "0.0"))
+	/** Extra horizontal padding added around the structure footprint for the tactical selection outline (cm). */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical", meta = (ClampMin = "0.0", DisplayName = "Selection Outline Margin (cm)"))
 	float SelectionOutlineMarginCm = 18.f;
 
 	UPROPERTY(Transient)
@@ -278,13 +326,9 @@ private:
 	void HandleStructureDestroyedInternal(AActor* KillerActor);
 	void RequestStructureAssets();
 	void HandleStructureAssetsLoaded();
-	void EnsureDataDrivenVisualMesh();
 	void ApplyTeamMaterialPalette();
 	const FIFStructureMaterialPalette& ResolveTeamMaterialPalette() const;
 	void EnforceCameraIgnoreOnVisuals();
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UStaticMeshComponent> DataDrivenVisualMesh;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> TeamMaterialMIDs;
@@ -301,10 +345,17 @@ private:
 	TWeakObjectPtr<AActor> LastDamageInstigator;
 	TSharedPtr<FStreamableHandle> StructureAssetsLoadHandle;
 	FTimerHandle HostCollapseTimerHandle;
+	FTimerHandle RepairTimerHandle;
+
+	void TickRepairStep();
+	bool HasStandingFriendlyKeep() const;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|State", meta = (AllowPrivateAccess = "true"))
 	EIFStructureState StructureState = EIFStructureState::Active;
 
+	float RepairElapsedSeconds = 0.f;
+	float RepairHealRatePerSec = 0.f;
+	bool bIsRepairing = false;
 	bool bInitializedFromSpawn = false;
 	bool bFootprintConfigured = false;
 	bool bFriendlySelected = false;

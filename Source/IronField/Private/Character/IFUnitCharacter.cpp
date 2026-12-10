@@ -75,14 +75,11 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 
 		Movement->bUseRVOAvoidance = false;
 		Movement->bEnablePhysicsInteraction = false;
-		Movement->bAlwaysCheckFloor = false;
+		Movement->bAlwaysCheckFloor = true;
 		Movement->bComponentShouldUpdatePhysicsVolume = false;
-		Movement->DefaultLandMovementMode = MOVE_NavWalking;
+		Movement->DefaultLandMovementMode = MOVE_Walking;
 		Movement->SetWalkableFloorAngle(48.f);
-		// Sweep during NavWalking so walls, closed gates, and enemy capsules still block cleanly.
-		Movement->bSweepWhileNavWalking = true;
-		Movement->NavMeshProjectionInterval = 0.05f;
-		Movement->NavMeshProjectionInterpSpeed = 25.f;
+		Movement->MaxStepHeight = 45.f;
 		Movement->MaxSimulationTimeStep = 0.15f;
 		Movement->MaxSimulationIterations = 4;
 	}
@@ -135,15 +132,14 @@ void AIFUnitCharacter::BeginPlay()
 
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
-		Movement->DefaultLandMovementMode = MOVE_NavWalking;
-		Movement->bSweepWhileNavWalking = true;
-		Movement->NavMeshProjectionInterval = 0.05f;
-		Movement->NavMeshProjectionInterpSpeed = 25.f;
-		if (Movement->MovementMode == MOVE_Walking)
+		Movement->DefaultLandMovementMode = MOVE_Walking;
+		Movement->bAlwaysCheckFloor = true;
+		if (Movement->MovementMode == MOVE_NavWalking)
 		{
-			Movement->SetMovementMode(MOVE_NavWalking);
+			Movement->SetMovementMode(MOVE_Walking);
 		}
-		Movement->MaxWalkSpeed = DefaultMoveSpeed;
+		UnscaledDesiredMoveSpeed = DefaultMoveSpeed;
+		Movement->MaxWalkSpeed = UnscaledDesiredMoveSpeed * GetTeamMoveSpeedMultiplier();
 		Movement->MaxAcceleration = 2200.f;
 		Movement->BrakingDecelerationWalking = 2200.f;
 		Movement->GroundFriction = 8.f;
@@ -410,14 +406,20 @@ void AIFUnitCharacter::OnDamagedByActor(AActor* InstigatorActor)
 
 void AIFUnitCharacter::SetDesiredMoveSpeed(float SpeedCmPerSec)
 {
+	UnscaledDesiredMoveSpeed = FMath::Max(SpeedCmPerSec, 50.f);
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
-		const float ClampedSpeed = FMath::Max(SpeedCmPerSec, 50.f);
+		const float ClampedSpeed = FMath::Max(UnscaledDesiredMoveSpeed * GetTeamMoveSpeedMultiplier(), 50.f);
 		if (!FMath::IsNearlyEqual(Movement->MaxWalkSpeed, ClampedSpeed, 1.f))
 		{
 			Movement->MaxWalkSpeed = ClampedSpeed;
 		}
 	}
+}
+
+void AIFUnitCharacter::HandleTeamStarvationStateChanged(bool)
+{
+	SetDesiredMoveSpeed(UnscaledDesiredMoveSpeed);
 }
 
 AIFUnitAIController* AIFUnitCharacter::GetUnitController() const

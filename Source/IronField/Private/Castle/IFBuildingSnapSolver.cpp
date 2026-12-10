@@ -35,8 +35,9 @@ namespace
 		FIFSnapSolverScratch& Scratch,
 		FIFSnapResult& OutResult)
 	{
+		const FIFStructureBlueprintLayout& GhostLayout = IFStructureBounds::GetBlueprintLayout(Data);
 		TArray<FIFModularConnector, TInlineAllocator<8>> GhostChannelConnectors;
-		for (const FIFModularConnector& Conn : Data->Connectors)
+		for (const FIFModularConnector& Conn : GhostLayout.LocalConnectors)
 		{
 			if (Conn.Channel == Channel)
 			{
@@ -56,7 +57,7 @@ namespace
 		for (const AIFStructure* const TargetStruct : FriendlyStructures)
 		{
 			const UIFStructureDataAsset* const TargetDA = TargetStruct->GetStructureData();
-			if (!IsValid(TargetDA) || TargetDA->Connectors.IsEmpty())
+			if (!IsValid(TargetDA) || !IFStructureBounds::HasSnapConnectors(TargetDA))
 			{
 				continue;
 			}
@@ -111,7 +112,8 @@ namespace
 						continue;
 					}
 
-					const bool bSharesChannel = OtherDA->Connectors.ContainsByPredicate(
+					const FIFStructureBlueprintLayout& OtherLayout = IFStructureBounds::GetBlueprintLayout(OtherDA);
+					const bool bSharesChannel = OtherLayout.LocalConnectors.ContainsByPredicate(
 						[Channel](const FIFModularConnector& C) { return C.Channel == Channel; });
 					if (!bSharesChannel)
 					{
@@ -168,7 +170,8 @@ namespace
 		FIFSnapSolverScratch& Scratch,
 		FIFSnapResult& OutResult)
 	{
-		if (Query.Data->Connectors.IsEmpty())
+		const FIFStructureBlueprintLayout& Layout = IFStructureBounds::GetBlueprintLayout(Query.Data);
+		if (Layout.LocalConnectors.IsEmpty())
 		{
 			return false;
 		}
@@ -177,7 +180,7 @@ namespace
 		if (!TrySnapEndToEndChannel(
 			FriendlyStructures,
 			Query.Data,
-			Query.Data->Connectors[0].Channel,
+			Layout.LocalConnectors[0].Channel,
 			Query.CursorGroundLocation,
 			Query.ConnectorFlipIndex,
 			Query.SnapRadiusCm,
@@ -347,7 +350,7 @@ FIFSnapResult FIFBuildingSnapSolver::SolvePlacementTransform(
 		return Result;
 	}
 
-	if (Query.Data->PlacementRule == EIFPlacementRule::FreeOrEndSnap)
+	if (IFStructureBounds::HasSnapConnectors(Query.Data))
 	{
 		FIFSnapResult SnappedResult;
 		if (SolveEndSnap(Query, FriendlyStructures, Scratch, SnappedResult))
@@ -378,4 +381,40 @@ bool FIFBuildingSnapSolver::ValidatePlacement(
 		Scratch,
 		OutTerritory,
 		OutReason);
+}
+
+bool FIFBuildingSnapSolver::DoFootprintsOverlap2D(
+	const UIFStructureDataAsset* DataA,
+	const FVector& LocA,
+	float YawA,
+	const UIFStructureDataAsset* DataB,
+	const FVector& LocB,
+	float YawB,
+	float MarginCm)
+{
+	if (!IsValid(DataA) || !IsValid(DataB))
+	{
+		return false;
+	}
+
+	TArray<FIFWorldCollisionBox> BoxesA;
+	TArray<FIFWorldCollisionBox> BoxesB;
+	AIFStructure::ComputeWorldCollisionBoxes(DataA, LocA, YawA, BoxesA);
+	AIFStructure::ComputeWorldCollisionBoxes(DataB, LocB, YawB, BoxesB);
+
+	for (const FIFWorldCollisionBox& A : BoxesA)
+	{
+		const FVector2D HalfA(FMath::Max(4.f, A.HalfExtent.X + MarginCm), FMath::Max(4.f, A.HalfExtent.Y + MarginCm));
+		for (const FIFWorldCollisionBox& B : BoxesB)
+		{
+			const FVector2D HalfB(FMath::Max(4.f, B.HalfExtent.X), FMath::Max(4.f, B.HalfExtent.Y));
+			if (IFBuildingSnapInternal::DoesOrientedBox2DOverlap(
+				FVector2D(A.WorldCenter), HalfA, A.WorldRotation.Yaw,
+				FVector2D(B.WorldCenter), HalfB, B.WorldRotation.Yaw))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }

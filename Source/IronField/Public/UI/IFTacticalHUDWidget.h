@@ -140,6 +140,7 @@ private:
 	void HandleOpenBuildPaletteRequested();
 	void HandleMoveStructureRequested();
 	void HandleDemolishStructureRequested();
+	void HandleRepairStructureRequested();
 	void HandleToggleGateRequested();
 	void HandleRecruitCombatUnitRequested();
 

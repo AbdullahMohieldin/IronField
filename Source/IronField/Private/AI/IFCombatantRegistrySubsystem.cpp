@@ -12,13 +12,37 @@ namespace
 {
 	constexpr float MaxVerticalHostileDeltaCm = 450.f;
 	constexpr float VisibilityEyeHeightCm = 60.f;
-	constexpr int32 MaxVisibilityCandidatesToCheck = 4;
+	constexpr int32 MaxVisibilityCandidatesToCheck = 8;
 
 	struct FHostileCandidate
 	{
 		AActor* Actor = nullptr;
-		float DistSq = 0.f;
+		float EffectiveDistSq = 0.f;
 	};
+
+	float GetHostilePriorityOffsetCm(const AActor* Candidate)
+	{
+		if (Cast<AIFBaseCharacter>(Candidate) != nullptr)
+		{
+			return 0.f;
+		}
+		if (const AIFStructure* const Struct = Cast<AIFStructure>(Candidate))
+		{
+			switch (Struct->GetStructureType())
+			{
+			case EIFStructureType::GuardTower:  return 140.f;
+			case EIFStructureType::Keep:        return 260.f;
+			case EIFStructureType::Barracks:    return 300.f;
+			case EIFStructureType::Farm:
+			case EIFStructureType::GoldMine:    return 340.f;
+			case EIFStructureType::Gate:        return 750.f;
+			case EIFStructureType::WallSegment:
+			case EIFStructureType::WallCorner:
+			default:                            return 1150.f;
+			}
+		}
+		return 500.f;
+	}
 }
 
 bool UIFCombatantRegistrySubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -197,7 +221,8 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
 			const float DistSq = FVector::DistSquared2D(Origin, Loc);
 			if (DistSq <= MaxRadiusSq)
 			{
-				Candidates.Add(FHostileCandidate{ Char, DistSq });
+				const float EffDist = FMath::Sqrt(DistSq) + GetHostilePriorityOffsetCm(Char);
+				Candidates.Add(FHostileCandidate{ Char, FMath::Square(EffDist) });
 			}
 		}
 	}
@@ -231,7 +256,8 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
 			const float Dist = Struct->GetHorizontalSurfaceDistance(Origin);
 			if (Dist <= MaxRadius)
 			{
-				Candidates.Add(FHostileCandidate{ Struct, FMath::Square(Dist) });
+				const float EffDist = Dist + GetHostilePriorityOffsetCm(Struct);
+				Candidates.Add(FHostileCandidate{ Struct, FMath::Square(EffDist) });
 			}
 		}
 	}
@@ -243,7 +269,7 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
 
 	Algo::Sort(Candidates, [](const FHostileCandidate& A, const FHostileCandidate& B)
 	{
-		return A.DistSq < B.DistSq;
+		return A.EffectiveDistSq < B.EffectiveDistSq;
 	});
 
 	if (!bRequireVisibilityOrReachable)

@@ -100,6 +100,7 @@ void AIFTerritory::BeginPlay()
 {
 	Super::BeginPlay();
 
+	InitialTeamID = TeamID;
 	UpdatePerimeterGeometry();
 
 	if (UWorld* const World = GetWorld())
@@ -213,6 +214,43 @@ bool AIFTerritory::ContainsOrientedBox2D(const FVector& WorldCenter, const FVect
 		}
 	}
 	return true;
+}
+
+bool AIFTerritory::HasFriendlyBuildPresence(FGenericTeamId CheckTeamId, const AActor* OptionalExplicitHero) const
+{
+	const uint8 TargetTeamRaw = CheckTeamId.GetId();
+	if (TargetTeamRaw == IFTeamIds::Neutral || TargetTeamRaw == FGenericTeamId::NoTeam.GetId())
+	{
+		return false;
+	}
+
+	if (const AIFBaseCharacter* const ExplicitHero = Cast<AIFBaseCharacter>(OptionalExplicitHero);
+		IsValid(ExplicitHero)
+		&& ExplicitHero->IsAlive()
+		&& ExplicitHero->GetGenericTeamId().GetId() == TargetTeamRaw
+		&& ContainsPoint2D(ExplicitHero->GetActorLocation()))
+	{
+		return true;
+	}
+
+	const UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return false;
+	}
+
+	for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+	{
+		const AIFBaseCharacter* const Char = *It;
+		if (IsValid(Char)
+			&& Char->IsAlive()
+			&& Char->GetGenericTeamId().GetId() == TargetTeamRaw
+			&& ContainsPoint2D(Char->GetActorLocation()))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 FVector AIFTerritory::GetFlagWorldLocation() const

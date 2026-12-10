@@ -69,7 +69,7 @@ int32 AIFEconomyStructure::GetBaseYieldPerCycle() const
 		default:                         break;
 		}
 	}
-	return FMath::Max(0, BaseYieldPerCycle);
+	return (GeneratedResource == EIFResourceType::Power) ? 12 : 15;
 }
 
 int32 AIFEconomyStructure::GetEffectiveYieldPerCycle() const
@@ -124,11 +124,9 @@ void AIFEconomyStructure::NotifyEconomyNetRatesChanged() const
 AIFFarmStructure::AIFFarmStructure()
 {
 	GeneratedResource = EIFResourceType::Supplies;
-	BaseYieldPerCycle = 15;
 }
 
 AIFGoldMineStructure::AIFGoldMineStructure()
 {
 	GeneratedResource = EIFResourceType::Power;
-	BaseYieldPerCycle = 12;
 }

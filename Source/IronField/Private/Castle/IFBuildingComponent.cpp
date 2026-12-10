@@ -4,6 +4,7 @@
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFPlacementGhost.h"
 #include "Castle/IFStructure.h"
+#include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Castle/IFStructurePlacementService.h"
 #include "Castle/IFTerritory.h"
@@ -153,10 +154,6 @@ void UIFBuildingComponent::EnsureBuildableStructuresLoaded()
 			{
 				StructureClassPaths.AddUnique(LoadedData->StructureClass.ToSoftObjectPath());
 			}
-			if (!LoadedData->PreviewMesh.IsNull() && !IsValid(LoadedData->PreviewMesh.Get()))
-			{
-				StructureClassPaths.AddUnique(LoadedData->PreviewMesh.ToSoftObjectPath());
-			}
 		}
 	}
 
@@ -274,6 +271,31 @@ bool UIFBuildingComponent::DemolishSelectedStructure()
 	ClearSelectedStructure();
 	TargetStructure->DemolishStructure();
 	OnStructureActionCompleted.Broadcast(EIFTacticalOrderType::DemolishStructure, DemolishLocation);
+	return true;
+}
+
+bool UIFBuildingComponent::RepairSelectedStructure()
+{
+	AIFStructure* const TargetStructure = SelectedStructure.Get();
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	const UIFTacticalCommandComponent* const Tactical = IsValid(PC) ? PC->GetTacticalCommandComponent() : nullptr;
+	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
+
+	if (!IsValid(Tactical) || !Tactical->IsTacticalModeActive()
+		|| !IsValid(TargetStructure) || !TargetStructure->IsStructureAlive())
+	{
+		return false;
+	}
+	if (!IsValid(PlayerPawn) || !IFTeamUtils::AreFriendly(PlayerPawn, TargetStructure))
+	{
+		return false;
+	}
+	if (!TargetStructure->StartRepair())
+	{
+		return false;
+	}
+
+	OnStructureActionCompleted.Broadcast(EIFTacticalOrderType::RepairStructure, TargetStructure->GetActorLocation());
 	return true;
 }
 
@@ -469,9 +491,10 @@ void UIFBuildingComponent::RotateBuildPreview(bool bReverse)
 
 	if (bIsCurrentlySnapped)
 	{
-		if (Data->SnappedRotationMode == EIFSnappedRotationMode::ConnectorFlip && Data->Connectors.Num() >= 2)
+		const int32 ConnectorCount = IFStructureBounds::GetConnectorCount(Data);
+		if (ConnectorCount >= 2)
 		{
-			ConnectorFlipIndex = (ConnectorFlipIndex + (bReverse ? Data->Connectors.Num() - 1 : 1)) % Data->Connectors.Num();
+			ConnectorFlipIndex = (ConnectorFlipIndex + (bReverse ? ConnectorCount - 1 : 1)) % ConnectorCount;
 			UpdatePlacementPreview(/*bForceFullRefresh=*/true);
 		}
 		return;

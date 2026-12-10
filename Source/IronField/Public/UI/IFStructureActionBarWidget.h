@@ -33,10 +33,12 @@ public:
 
 	FOnIFStructureActionSimple OnMoveRequested;
 	FOnIFStructureActionSimple OnDemolishRequested;
+	FOnIFStructureActionSimple OnRepairRequested;
 	FOnIFStructureActionSimple OnToggleGateRequested;
 	FOnIFStructureActionSimple OnRecruitCombatUnitRequested;
 
 	void RefreshRecruitmentStatus();
+	void RefreshRepairStatus();
 
 protected:
 	virtual void NativeConstruct() override;
@@ -73,6 +75,12 @@ protected:
 	TObjectPtr<UTextBlock> RecruitCombatUnitLabel;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RepairStructureButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RepairStructureLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RecruitQueueText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -84,6 +92,9 @@ private:
 
 	UFUNCTION()
 	void HandleDemolishClicked();
+
+	UFUNCTION()
+	void HandleRepairClicked();
 
 	UFUNCTION()
 	void HandleToggleGateClicked();

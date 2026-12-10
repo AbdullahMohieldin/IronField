@@ -20,6 +20,7 @@ void UIFResourceBarWidget::NativeConstruct()
 			BoundEconomySubsystem = Economy;
 			Economy->OnResourceBalanceChanged.AddUniqueDynamic(this, &UIFResourceBarWidget::HandleResourceBalanceChanged);
 			Economy->OnResourceNetChanged.AddUniqueDynamic(this, &UIFResourceBarWidget::HandleResourceNetChanged);
+			Economy->OnTeamStarvationChanged.AddUniqueDynamic(this, &UIFResourceBarWidget::HandleTeamStarvationChanged);
 		}
 	}
 
@@ -32,6 +33,7 @@ void UIFResourceBarWidget::NativeDestruct()
 	{
 		Economy->OnResourceBalanceChanged.RemoveDynamic(this, &UIFResourceBarWidget::HandleResourceBalanceChanged);
 		Economy->OnResourceNetChanged.RemoveDynamic(this, &UIFResourceBarWidget::HandleResourceNetChanged);
+		Economy->OnTeamStarvationChanged.RemoveDynamic(this, &UIFResourceBarWidget::HandleTeamStarvationChanged);
 	}
 	BoundEconomySubsystem.Reset();
 
@@ -57,6 +59,7 @@ void UIFResourceBarWidget::RefreshAllResources()
 		ApplyBalanceText(Type, Economy->GetBalance(ObservedTeamId, Type));
 		ApplyNetText(Type, Economy->GetNetPerCycle(ObservedTeamId, Type));
 	}
+	ApplyStarvationVisuals(Economy->IsTeamStarving(ObservedTeamId));
 }
 
 int32 UIFResourceBarWidget::GetDisplayedBalance(EIFResourceType ResourceType) const
@@ -82,6 +85,36 @@ void UIFResourceBarWidget::HandleResourceNetChanged(uint8 TeamId, EIFResourceTyp
 	}
 
 	ApplyNetText(ResourceType, NetPerCycle);
+}
+
+void UIFResourceBarWidget::HandleTeamStarvationChanged(uint8 TeamId, bool bIsStarving)
+{
+	if (TeamId != ObservedTeamId)
+	{
+		return;
+	}
+
+	if (const UIFEconomySubsystem* const Economy = BoundEconomySubsystem.Get(); IsValid(Economy))
+	{
+		ApplyNetText(EIFResourceType::Supplies, Economy->GetNetPerCycle(ObservedTeamId, EIFResourceType::Supplies));
+	}
+	ApplyStarvationVisuals(bIsStarving);
+}
+
+void UIFResourceBarWidget::ApplyStarvationVisuals(bool bIsStarving)
+{
+	if (IsValid(SuppliesNetText))
+	{
+		SuppliesNetText->SetColorAndOpacity(FSlateColor(
+			bIsStarving ? FLinearColor(0.95f, 0.22f, 0.18f, 1.f) : FLinearColor::White));
+	}
+	if (IsValid(StarvationWarningText))
+	{
+		StarvationWarningText->SetText(bIsStarving
+			? FText::FromString(TEXT("STARVING: Healing halted, -20% damage/speed"))
+			: FText::GetEmpty());
+		StarvationWarningText->SetVisibility(bIsStarving ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 }
 
 uint8 UIFResourceBarWidget::ResolveLocalTeamId() const
@@ -130,9 +163,17 @@ void UIFResourceBarWidget::ApplyNetText(EIFResourceType ResourceType, int32 NetV
 
 	if (IsValid(TargetText))
 	{
-		const FString Formatted = (NetValue >= 0)
+		FString Formatted = (NetValue >= 0)
 			? FString::Printf(TEXT("+%d"), NetValue)
 			: FString::Printf(TEXT("%d"), NetValue);
+		if (ResourceType == EIFResourceType::Supplies)
+		{
+			if (const UIFEconomySubsystem* const Economy = BoundEconomySubsystem.Get();
+				IsValid(Economy) && Economy->IsTeamStarving(ObservedTeamId))
+			{
+				Formatted += TEXT(" [STARVING]");
+			}
+		}
 		TargetText->SetText(FText::FromString(Formatted));
 	}
 }

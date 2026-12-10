@@ -41,12 +41,11 @@ protected:
 	virtual void OnStructureRelocated() override;
 	virtual void OnStructureDestroyedFeedback() override;
 
+	/** Resource type generated each economy cycle by this structure (base yield is configured in DA_EconomyConfig). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Structure")
 	EIFResourceType GeneratedResource = EIFResourceType::Supplies;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Structure", meta = (ClampMin = "0"))
-	int32 BaseYieldPerCycle = 15;
-
+	/** Active yield multiplier from an overlapping matching Bonus Pad (1.0 = no bonus pad). */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Economy|Structure")
 	float BonusZoneMultiplier = 1.f;
 

@@ -16,7 +16,6 @@
 namespace
 {
 	const FName TagGateDoorway(TEXT("GateDoorway"));
-	constexpr TCHAR DefaultDoorLeafMeshPath[] = TEXT("/Game/IronField/Structures/Citadel/Meshes/SM_Citadel_GateDoorLeaf.SM_Citadel_GateDoorLeaf");
 }
 
 AIFGateDoor::AIFGateDoor()
@@ -24,10 +23,8 @@ AIFGateDoor::AIFGateDoor()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 
-	DoorLeafMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(DefaultDoorLeafMeshPath));
-
 	InteractionBox = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBox"));
-	InteractionBox->SetupAttachment(BoundsCollision);
+	InteractionBox->SetupAttachment(StructureRoot);
 	InteractionBox->InitBoxExtent(FVector(120.f, 110.f, 130.f));
 	InteractionBox->SetRelativeLocation(FVector(0.f, 0.f, 130.f));
 	InteractionBox->SetCollisionObjectType(ECC_WorldDynamic);
@@ -229,19 +226,14 @@ bool AIFGateDoor::HasBlockingPawnsInDoorway() const
 			QueryParams);
 	};
 
-	if (!FootprintCollisionBoxes.IsEmpty())
+	for (const UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
-		for (const UBoxComponent* const Box : FootprintCollisionBoxes)
+		if (IsDoorwayBlockerBox(Box) && CheckBox(Box))
 		{
-			if (IsDoorwayBlockerBox(Box) && CheckBox(Box))
-			{
-				return true;
-			}
+			return true;
 		}
-		return false;
 	}
-
-	return CheckBox(BoundsCollision);
+	return false;
 }
 
 void AIFGateDoor::ApplyGatePassability(bool bOpen)
@@ -291,19 +283,11 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 	ConfigureDoorLeafVisual(LeftDoorMesh);
 	ConfigureDoorLeafVisual(RightDoorMesh);
 
-	if (!FootprintCollisionBoxes.IsEmpty())
+	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
-		ConfigureGateBlockerBox(BoundsCollision, false);
-		for (UBoxComponent* const Box : FootprintCollisionBoxes)
-		{
-			// Only toggle the center doorway blocker box; side-pillar boxes stay permanently solid while alive.
-			const bool bBlockBox = IsDoorwayBlockerBox(Box) ? bShouldBlockDoorway : bAlive;
-			ConfigureGateBlockerBox(Box, bBlockBox);
-		}
-	}
-	else
-	{
-		ConfigureGateBlockerBox(BoundsCollision, bShouldBlockDoorway);
+		// Only toggle the center doorway blocker box; side-pillar boxes stay permanently solid while alive.
+		const bool bBlockBox = IsDoorwayBlockerBox(Box) ? bShouldBlockDoorway : bAlive;
+		ConfigureGateBlockerBox(Box, bBlockBox);
 	}
 
 	FNavigationSystem::UpdateActorAndComponentData(*this);

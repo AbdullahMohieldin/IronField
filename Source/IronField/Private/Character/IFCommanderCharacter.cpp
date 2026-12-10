@@ -182,23 +182,29 @@ void AIFCommanderCharacter::UpdateMovementSpeed()
 	const bool bIsBlocking = IsValid(Combat) && Combat->IsBlocking();
 	const bool bIsAttacking = IsValid(Combat) && Combat->IsAttacking();
 
+	const float SpeedMult = GetTeamMoveSpeedMultiplier();
 	if (bIsBlocking)
 	{
-		Movement->MaxWalkSpeed = BlockingWalkSpeed;
+		Movement->MaxWalkSpeed = BlockingWalkSpeed * SpeedMult;
 	}
 	else if (bIsAttacking)
 	{
-		Movement->MaxWalkSpeed = AttackMoveSpeed;
+		Movement->MaxWalkSpeed = AttackMoveSpeed * SpeedMult;
 	}
 	else
 	{
-		Movement->MaxWalkSpeed = WalkSpeed;
+		Movement->MaxWalkSpeed = WalkSpeed * SpeedMult;
 	}
 
 	// Natural forward locomotion while running; defer rotation to active combat tasks during swings, block, and LeapSlam.
 	const bool bInActiveCombat = bIsBlocking || bIsAttacking;
 	Movement->bOrientRotationToMovement = !bInActiveCombat;
 	Movement->bUseControllerDesiredRotation = false;
+}
+
+void AIFCommanderCharacter::HandleTeamStarvationStateChanged(bool)
+{
+	UpdateMovementSpeed();
 }
 
 void AIFCommanderCharacter::OnDeathStarted()
@@ -259,10 +265,7 @@ void AIFCommanderCharacter::RespawnAtCastle(const FVector& SpawnLocation, const 
 	UpdateOverheadWidgetVisibility();
 	UpdateMovementSpeed();
 
-	if (AIFCommanderAIController* const CommanderAI = Cast<AIFCommanderAIController>(GetController()))
-	{
-		CommanderAI->HandleCommanderRespawned();
-	}
+	OnCommanderRespawned.Broadcast(this);
 
 	UE_LOG(LogIronField, Log, TEXT("[IF-Commander] Commander respawned at %s."), *SpawnLocation.ToCompactString());
 }

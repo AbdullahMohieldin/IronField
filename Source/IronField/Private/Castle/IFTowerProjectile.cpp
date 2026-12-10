@@ -5,6 +5,7 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/IFGameTypes.h"
+#include "EngineUtils.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -83,9 +84,22 @@ void AIFTowerProjectile::InitializeProjectile(
 	TeamID = InTeamID;
 	Damage = FMath::Max(0.f, InDamage);
 
-	if (IsValid(InOwningTower) && IsValid(CollisionSphere))
+	if (IsValid(CollisionSphere))
 	{
-		CollisionSphere->IgnoreActorWhenMoving(InOwningTower, true);
+		if (IsValid(InOwningTower))
+		{
+			CollisionSphere->IgnoreActorWhenMoving(InOwningTower, true);
+		}
+		if (UWorld* const World = GetWorld())
+		{
+			for (TActorIterator<AIFStructure> It(World); It; ++It)
+			{
+				if (AIFStructure* const Struct = *It; IsValid(Struct) && IFTeamUtils::AreFriendly(this, Struct))
+				{
+					CollisionSphere->IgnoreActorWhenMoving(Struct, true);
+				}
+			}
+		}
 	}
 
 	const FVector Dir = InLaunchDirection.GetSafeNormal();
@@ -111,6 +125,22 @@ void AIFTowerProjectile::BeginPlay()
 		CollisionSphere->OnComponentBeginOverlap.AddUniqueDynamic(this, &AIFTowerProjectile::HandleSphereOverlap);
 		CollisionSphere->OnComponentHit.AddUniqueDynamic(this, &AIFTowerProjectile::HandleSphereHit);
 	}
+}
+
+void AIFTowerProjectile::GatherProjectileAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const
+{
+	auto AddPath = [&OutAssetPaths](const auto& SoftPtr)
+	{
+		if (!SoftPtr.IsNull())
+		{
+			OutAssetPaths.AddUnique(SoftPtr.ToSoftObjectPath());
+		}
+	};
+	AddPath(BoltCoreMaterial);
+	AddPath(TrailVFXSystem);
+	AddPath(TrailVFXSystemTeamB);
+	AddPath(ImpactVFXSystem);
+	AddPath(ImpactVFXSystemTeamB);
 }
 
 FLinearColor AIFTowerProjectile::ResolveTeamBoltColor() const
@@ -210,10 +240,7 @@ void AIFTowerProjectile::SpawnImpactVFX(const FVector& Location, const FVector& 
 	}
 
 	const FRotator SpawnRot = Normal.IsNearlyZero() ? GetActorRotation() : Normal.Rotation();
-	if (UNiagaraComponent* const SpawnedImpact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ImpactAsset, Location, SpawnRot))
-	{
-		SpawnedImpact->SetColorParameter(TEXT("TeamColor"), ResolveTeamBoltColor());
-	}
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ImpactAsset, Location + Normal.GetSafeNormal() * 10.f, SpawnRot);
 }
 
 ETeamAttitude::Type AIFTowerProjectile::GetTeamAttitudeTowards(const AActor& Other) const

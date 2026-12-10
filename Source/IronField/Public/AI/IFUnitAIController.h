@@ -76,9 +76,15 @@ private:
 	void ResumePostCombatState();
 
 	void StartScanTimer(float IntervalSeconds);
+	void StartMoveWatchdog();
 	void StopAllTimers();
 	void OnScanTimer();
+	void OnMoveWatchdogTimer();
 	void OnCombatTimer();
+
+	void ResetMoveProgress(const FVector& CurrentLocation);
+	bool RecoverUnitOntoNavMesh(AIFUnitCharacter* Unit) const;
+	bool IsTemporarilyIgnoredTarget(const AActor* Candidate, double NowSeconds) const;
 
 	void UpdateFollowHeading(const AActor* Leader);
 	FVector ComputeFollowWorldSlot(const AActor* Leader) const;
@@ -106,7 +112,16 @@ private:
 	FVector LastIssuedApproachLocation = FVector::ZeroVector;
 	bool bExplicitAttackOrder = false;
 	bool bInMeleeRange = false;
+	bool bIssuingNewMoveOrder = false;
+	FAIRequestID ActiveMoveRequestId = FAIRequestID::InvalidRequest;
+
+	FVector ProgressSampleLocation = FVector::ZeroVector;
+	double LastProgressTimeSeconds = 0.0;
+	int32 StallRecoveryAttempts = 0;
+	TWeakObjectPtr<AActor> StalledIgnoreTarget;
+	double StalledIgnoreUntilSeconds = -1.0;
 
 	FTimerHandle ScanTimerHandle;
+	FTimerHandle MoveWatchdogTimerHandle;
 	FTimerHandle CombatTimerHandle;
 };

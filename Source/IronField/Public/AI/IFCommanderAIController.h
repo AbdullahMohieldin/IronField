@@ -2,48 +2,24 @@
 
 #include "CoreMinimal.h"
 #include "AIController.h"
-#include "AI/Commander/IFCommanderEconomy.h"
+#include "AI/Commander/IFFortressTemplateDataAsset.h"
 #include "AI/Commander/IFCommanderStrategy.h"
-#include "Castle/IFCastleTypes.h"
-#include "Economy/IFRecruitmentSubsystem.h"
-#include "Tactical/IFTacticalTypes.h"
+#include "Math/RandomStream.h"
 #include "IFCommanderAIController.generated.h"
 
+struct FStreamableHandle;
 class AActor;
-class AIFBaseCharacter;
-class AIFUnitCharacter;
+class AIFCommanderCharacter;
+class AIFGateDoor;
 class AIFStructure;
-class AIFTerritory;
-class UBehaviorTree;
-class UIFHealthComponent;
-class UIFStructureDataAsset;
-
-struct FIFCommanderDispatchedOrder
-{
-	EIFCommanderStrategicPlan PlanType = EIFCommanderStrategicPlan::None;
-	TWeakObjectPtr<AActor> TargetActor;
-	FVector Destination = FVector::ZeroVector;
-	EIFTacticalFormationType Formation = EIFTacticalFormationType::Line;
-	bool bIsBreachRecovery = false;
-	bool bHasOrder = false;
-
-	void Reset()
-	{
-		PlanType = EIFCommanderStrategicPlan::None;
-		TargetActor.Reset();
-		Destination = FVector::ZeroVector;
-		Formation = EIFTacticalFormationType::Line;
-		bIsBreachRecovery = false;
-		bHasOrder = false;
-	}
-};
+class AIFUnitCharacter;
+class UIFCommanderPersonalityDataAsset;
 
 /**
- * Hybrid AI controller for the Enemy Commander:
- * - Personal combat runs via BT_Commander + BB_Commander (UIFBTService_CommanderTactics + lean C++ BTTasks).
- * - Macro strategy runs on a zero-tick timer + throttled event-driven emergency interrupts,
- *   evaluating a BattlefieldSnapshot into a single CurrentPlan dispatched via
- *   UIFSquadCommandSubsystem.
+ * Commander AI controller (Stage 3a Brain + Stage 3b Base Builder + Stage 3c Squad Tactics & Hero Combat):
+ * - Zero idle tick; runs utility scoring on a configurable timer (~3.0s) plus throttled event delegates.
+ * - Executes base building (Barracks, Expand, Fortify), army recruitment, and Escort/Main squad orders
+ *   via UIFSquadCommandSubsystem, plus bounded hero combat with retreat hysteresis and Last Stand.
  */
 UCLASS()
 class IRONFIELD_API AIFCommanderAIController : public AAIController
@@ -54,7 +30,8 @@ public:
 	AIFCommanderAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	void HandleCommanderDied();
-	void HandleCommanderRespawned();
+
+	EIFCommanderIntent GetCommittedIntent() const { return CurrentDecision.Intent; }
 
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
@@ -62,110 +39,133 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual ETeamAttitude::Type GetTeamAttitudeTowards(const AActor& Other) const override;
 
+	/** Enables Commander AI utility brain, base building, recruitment, and tactical squad/hero control. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
-	TObjectPtr<UBehaviorTree> CommanderBehaviorTree;
+	bool bEnableCommanderAI = true;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|AI", meta = (ClampMin = "0.5"))
-	float StrategicDecisionIntervalSeconds = 4.0f;
+	/** Default preset used when no PersonalityAsset is assigned. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
+	EIFCommanderPersonalityPreset DefaultPersonalityPreset = EIFCommanderPersonalityPreset::Balanced;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "0.0"))
-	float MinPlanCommitSeconds = 8.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "0.0"))
-	float OpeningDefensiveDurationSeconds = 30.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "400.0"))
-	float ThreatEngageRadiusCm = 1600.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "400.0"))
-	float KeepDefenseAlertRadiusCm = 1200.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "1.0"))
-	float KeepRecentDamageWindowSeconds = 8.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "0.25"))
-	float EmergencyReevalMinIntervalSeconds = 0.75f;
+	/** Optional personality/tuning asset; DefaultPersonalityPreset C++ defaults apply when unset. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
+	TObjectPtr<UIFCommanderPersonalityDataAsset> PersonalityAsset;
 
 private:
-	void StartCommanderBehaviorTree();
-	void StopCommanderBehaviorTree(const FString& Reason);
-	void ClearTransientBlackboardKeys();
+	struct FCriticalDamageSample
+	{
+		double TimeSeconds = 0.0;
+		float DamageRatio = 0.f;
+	};
+
+	struct FDefensiveSectorSample
+	{
+		double TimeSeconds = 0.0;
+		bool bIsMidfield = false;
+		EIFBaseSector Sector = EIFBaseSector::Front;
+		float Heat = 0.f;
+	};
+
+	struct FIFCommanderTacticalObjective
+	{
+		FVector Location = FVector::ZeroVector;
+		TWeakObjectPtr<AActor> TargetActor;
+		FString TargetLabel = TEXT("Staging");
+		FString ReasonTag = TEXT("BaseFrontStaging");
+		bool bPreferDirectAttack = false;
+		bool bValid = false;
+	};
+
+	struct FIFCommanderTacticalPlan
+	{
+		FIFCommanderTacticalObjective Primary;
+		FIFCommanderTacticalObjective Raid;
+		int32 RaidDesiredUnits = 0;
+	};
 
 	void StartStrategicTimer();
 	void StopStrategicTimer();
+	void StartHeroCombatTimer();
+	void StopHeroCombatTimer();
+
 	void TickStrategicDecision();
-	void EvaluateAndExecuteStrategy(bool bEmergencyTriggered);
-	void RequestEmergencyReevaluation();
+	void TickHeroTactics();
+	void EvaluateAndExecuteStrategy(bool bEventTriggered);
+	void RequestThrottledDamageEvaluation();
 
 	void BindStrategicEvents();
 	void UnbindStrategicEvents();
 
-	UFUNCTION()
-	void HandleKeepDamaged(AActor* InstigatorActor, float DamageAmount);
-
-	UFUNCTION()
-	void HandleTerritoryOwnershipChanged(AIFTerritory* Territory, uint8 PreviousTeamId, uint8 NewTeamId);
-
-	UFUNCTION()
-	void HandleTerritoryCaptureProgressChanged(
-		AIFTerritory* Territory,
-		EIFTerritoryCaptureState NewState,
-		uint8 CapturingTeamId,
-		float Progress);
-
-	UFUNCTION()
-	void HandleUnitRecruited(uint8 TeamId, EIFRecruitUnitType UnitType, AIFBaseCharacter* SpawnedUnit);
-
-	void RequestEconomyReevaluation();
-	void BuildEconomySnapshot(
-		const FIFCommanderBattlefieldSnapshot& MilitarySnapshot,
-		FIFCommanderEconomySnapshot& OutSnapshot) const;
-	void EvaluateAndExecuteEconomy(const FIFCommanderBattlefieldSnapshot& MilitarySnapshot);
-	bool TryBuildEconomicStructure(EIFStructureType StructureType, const FIFCommanderEconomySnapshot& Snapshot);
+	void HandleStructureDamaged(AIFStructure* Structure, AActor* InstigatorActor, float DamageAmount);
+	void HandleCommanderRespawned(AIFCommanderCharacter* RespawnedCommander);
 
 	FIFCommanderStrategyConfig BuildStrategyConfig() const;
-	void BuildBattlefieldSnapshot(FIFCommanderBattlefieldSnapshot& OutSnapshot) const;
+	void BuildBoardSnapshot(FIFCommanderBoardSnapshot& OutSnapshot, const FIFCommanderStrategyConfig& Config) const;
+	bool TryExecuteRecruitment(const FIFCommanderBoardSnapshot& Snapshot, const FIFCommanderStrategyConfig& Config);
 
-	AIFStructure* FindBlockingStructureForMainGroup(
-		const FVector& GroupCentroid,
-		const FVector& GoalLocation,
-		const AIFStructure* ExcludedStructure = nullptr) const;
+	FIFCommanderTacticalPlan ResolveTacticalPlan(
+		const FIFCommanderBoardSnapshot& Snapshot,
+		const FIFCommanderStrategyConfig& Config,
+		int32 AvailableUnitCount,
+		bool bHasAliveCommander) const;
+	void DispatchSquadTactics(
+		const FIFCommanderBoardSnapshot& Snapshot,
+		const FIFCommanderStrategyConfig& Config,
+		const FIFCommanderTacticalPlan& Plan);
 
-	void SyncCommanderBlackboardObjective(const FIFCommanderStrategicPlan& Plan, bool bPlanChanged);
-
-	void ExecuteCurrentPlan(const FIFCommanderBattlefieldSnapshot& Snapshot);
-
-	void DispatchGroupAttackIfNeeded(
-		const FIFCommanderBattlefieldSnapshot& Snapshot,
-		AActor* TargetActor,
-		EIFTacticalFormationType Formation,
-		bool bIsBreachRecovery);
-
-	void DispatchGroupMoveIfNeeded(
-		const FIFCommanderBattlefieldSnapshot& Snapshot,
-		const FVector& Destination,
-		const FVector& ForwardDir,
-		EIFTacticalFormationType Formation);
-
-	void DispatchGroupHoldIfNeeded(const FIFCommanderBattlefieldSnapshot& Snapshot);
+	void PruneDamageSamples(double NowSeconds, float WindowSeconds);
+	float ComputeRecentCriticalDamageRatio(double NowSeconds, float WindowSeconds) const;
+	void LogBuildFailureThrottled(double NowSeconds, const TCHAR* IntentLabel, const FString& FailureReason);
+	int32 CountAliveEnemyFortifications() const;
+	void UpdateAssaultOutcomeTracking(const FIFCommanderBoardSnapshot& Snapshot, const FIFCommanderStrategyConfig& Config);
+	void UpdateDynamicGateControls();
 
 	FTimerHandle StrategicDecisionTimerHandle;
-	FTimerHandle EmergencyReevalTimerHandle;
-	FTimerHandle EconomyReevalTimerHandle;
+	FTimerHandle DamageReevalTimerHandle;
+	FTimerHandle HeroCombatTimerHandle;
 
-	FIFCommanderStrategicPlan CurrentPlan;
-	FIFCommanderDispatchedOrder LastDispatchedOrder;
-	TWeakObjectPtr<AIFStructure> ActiveBreachTarget;
+	FDelegateHandle StructureDamagedDelegateHandle;
+	FDelegateHandle CommanderRespawnedDelegateHandle;
+	TWeakObjectPtr<AIFCommanderCharacter> BoundCommanderCharacter;
+	TSharedPtr<FStreamableHandle> BuilderPreloadHandle;
 
-	TArray<TWeakObjectPtr<AIFTerritory>> BoundTerritories;
-	TArray<TWeakObjectPtr<UIFHealthComponent>> BoundKeepHealthComponents;
+	FIFCommanderDecision CurrentDecision;
+	FRandomStream DecisionRandomStream;
+	TArray<FCriticalDamageSample> RecentCriticalDamageSamples;
+	TArray<FDefensiveSectorSample> RecentSectorDamageSamples;
+	TMap<TWeakObjectPtr<AIFGateDoor>, double> GateLastToggleTimeSeconds;
+
+	// Stage 3c Squad Dispatch & Hero State
+	TArray<TWeakObjectPtr<AIFUnitCharacter>> LastEscortUnits;
+	EIFCommanderIntent LastDispatchedIntent = EIFCommanderIntent::None;
+	FVector LastDispatchedObjectiveLoc = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> LastDispatchedTargetActor;
+	FString LastDispatchedReasonTag;
+	FVector LastDispatchedRaidLoc = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> LastDispatchedRaidActor;
+	int32 LastDispatchedRaidCount = -1;
+	int32 LastDispatchedMainCount = -1;
+	bool bForceEscortRefresh = false;
+
+	FVector CurrentObjectiveLocation = FVector::ZeroVector;
+	bool bHasObjectiveLocation = false;
+	bool bCommanderRetreating = false;
+	bool bCommanderInLastStand = false;
+	FVector LastHeroMoveGoal = FVector::ZeroVector;
+	bool bHasHeroMoveGoal = false;
 
 	double MatchStartTimeSeconds = -1.0;
-	double LastEmergencyEvalTimeSeconds = -1000.0;
-	double LastEconomyEvalTimeSeconds = -1000.0;
-	float CachedEconomicExpansionBonus = 0.f;
-	FVector LastBlackboardObjectiveLocation = FVector::ZeroVector;
-	bool bHasBlackboardObjective = false;
-	bool bBlockedFallbackActive = false;
-	bool bBoundEconomySubsystems = false;
+	double LastDamageEvalTimeSeconds = -1000.0;
+	double LastBuildFailureLogTimeSeconds = -1000.0;
+	double ExpandBackoffUntilSeconds = -1000.0;
+	double FortifyBackoffUntilSeconds = -1000.0;
+
+	// Adaptive siege memory (Issue 3): escalates wave size after repelled assaults against walled bases.
+	int32 ConsecutiveFailedAssaults = 0;
+	int32 ActiveAssaultWavePeakUnits = 0;
+	int32 ActiveAssaultEnemyDefenseCount = 0;
+	bool bActiveAssaultWaveCommitted = false;
+	bool bHoldingInsideWalls = false;
+	double LastAssaultWaveStartSeconds = -1000.0;
+	double LastAssaultFailureTimeSeconds = -1000.0;
 };

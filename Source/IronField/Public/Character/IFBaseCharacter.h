@@ -44,6 +44,9 @@ public:
 	void ApplyLocalHitstop(float DurationSeconds, float TimeDilation = 0.05f);
 	void ClearLocalHitstop();
 
+	float GetTeamMoveSpeedMultiplier() const;
+	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) {}
+
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, class AController* EventInstigator, AActor* DamageCauser) override;
 
 	virtual void SetGenericTeamId(const FGenericTeamId& InTeamID) override;

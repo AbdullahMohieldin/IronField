@@ -1,10 +1,293 @@
 #include "Castle/IFStructureBounds.h"
 
+#include "Castle/IFSnapConnectorComponent.h"
+#include "Castle/IFStructure.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace IFStructureBounds
 {
+	namespace
+	{
+		const FName TagGateDoorway(TEXT("GateDoorway"));
+		const FName NameInteractionBox(TEXT("InteractionBox"));
+		const FName NameSelectionRing(TEXT("SelectionRing"));
+
+		TMap<TWeakObjectPtr<const UClass>, FIFStructureBlueprintLayout> GBlueprintLayoutCache;
+
+#if WITH_EDITOR
+		bool bEditorCacheDelegatesRegistered = false;
+
+		void EnsureEditorCacheInvalidationHooks()
+		{
+			if (bEditorCacheDelegatesRegistered)
+			{
+				return;
+			}
+			bEditorCacheDelegatesRegistered = true;
+
+			FCoreUObjectDelegates::OnObjectsReinstanced.AddLambda(
+				[](const FCoreUObjectDelegates::FReplacementObjectMap&)
+				{
+					InvalidateBlueprintLayoutCache();
+				});
+
+			FWorldDelegates::OnPreWorldInitialization.AddLambda(
+				[](UWorld*, const UWorld::InitializationValues)
+				{
+					InvalidateBlueprintLayoutCache();
+				});
+		}
+#endif
+
+		bool IsFootprintBoxTemplate(const UBoxComponent* Box)
+		{
+			if (!IsValid(Box))
+			{
+				return false;
+			}
+			const FName BoxName = Box->GetFName();
+			if (BoxName == NameInteractionBox)
+			{
+				return false;
+			}
+			return true;
+		}
+
+		void AppendBoxTemplate(const UBoxComponent* Box, FIFStructureBlueprintLayout& OutLayout)
+		{
+			if (!IsFootprintBoxTemplate(Box))
+			{
+				return;
+			}
+
+			FIFCollisionBox Entry;
+			Entry.LocalCenter = Box->GetRelativeLocation();
+			Entry.HalfExtent = Box->GetUnscaledBoxExtent();
+			Entry.LocalRotation = Box->GetRelativeRotation();
+			Entry.Role = Box->ComponentHasTag(TagGateDoorway)
+				? EIFCollisionRole::GateDoorway
+				: EIFCollisionRole::SolidUnwalkable;
+			OutLayout.LocalCollisionBoxes.Add(Entry);
+		}
+
+		void AppendConnectorTemplate(const UIFSnapConnectorComponent* Connector, FIFStructureBlueprintLayout& OutLayout)
+		{
+			if (!IsValid(Connector))
+			{
+				return;
+			}
+
+			FIFModularConnector Entry;
+			Entry.Channel = Connector->Channel;
+			const FVector RelLoc = Connector->GetRelativeLocation();
+			Entry.LocalPosition = FVector2D(RelLoc.X, RelLoc.Y);
+
+			const FVector Forward = Connector->GetRelativeRotation().Vector();
+			FVector2D Normal2D(Forward.X, Forward.Y);
+			if (!Normal2D.Normalize())
+			{
+				Normal2D = FVector2D(1.f, 0.f);
+			}
+			Entry.LocalOutwardNormal = Normal2D;
+			OutLayout.LocalConnectors.Add(Entry);
+		}
+
+		FIFStructureBlueprintLayout ExtractBlueprintLayout(const UClass* StructureClass)
+		{
+			FIFStructureBlueprintLayout Layout;
+			if (!IsValid(StructureClass) || !StructureClass->IsChildOf(AIFStructure::StaticClass()))
+			{
+				return Layout;
+			}
+
+			// 1. Inspect CDO native components (StructureMesh and any native boxes/connectors).
+			if (const AIFStructure* const CDO = Cast<AIFStructure>(StructureClass->GetDefaultObject()))
+			{
+				if (const UStaticMeshComponent* const PrimaryComp = CDO->GetStructureMesh();
+					IsValid(PrimaryComp) && IsValid(PrimaryComp->GetStaticMesh()))
+				{
+					Layout.PrimaryMesh = PrimaryComp->GetStaticMesh();
+					Layout.PrimaryMeshRelativeTransform = PrimaryComp->GetRelativeTransform();
+				}
+
+				TInlineComponentArray<UActorComponent*> DefaultComps;
+				CDO->GetComponents(DefaultComps);
+				for (const UActorComponent* const Comp : DefaultComps)
+				{
+					if (const UBoxComponent* const Box = Cast<UBoxComponent>(Comp))
+					{
+						AppendBoxTemplate(Box, Layout);
+					}
+					else if (const UIFSnapConnectorComponent* const Conn = Cast<UIFSnapConnectorComponent>(Comp))
+					{
+						AppendConnectorTemplate(Conn, Layout);
+					}
+				}
+			}
+
+			// 2. Walk Blueprint SCS hierarchy for Designer-authored FootprintBox_* and SnapConnector_* components.
+			for (const UClass* WalkClass = StructureClass;
+				IsValid(WalkClass) && WalkClass->IsChildOf(AIFStructure::StaticClass());
+				WalkClass = WalkClass->GetSuperClass())
+			{
+				const UBlueprintGeneratedClass* const BPGC = Cast<UBlueprintGeneratedClass>(WalkClass);
+				if (!IsValid(BPGC) || !IsValid(BPGC->SimpleConstructionScript))
+				{
+					continue;
+				}
+
+				for (const USCS_Node* const Node : BPGC->SimpleConstructionScript->GetAllNodes())
+				{
+					if (!IsValid(Node) || !IsValid(Node->ComponentTemplate))
+					{
+						continue;
+					}
+
+					if (const UBoxComponent* const Box = Cast<UBoxComponent>(Node->ComponentTemplate))
+					{
+						AppendBoxTemplate(Box, Layout);
+					}
+					else if (const UIFSnapConnectorComponent* const Conn = Cast<UIFSnapConnectorComponent>(Node->ComponentTemplate))
+					{
+						AppendConnectorTemplate(Conn, Layout);
+					}
+					else if (!Layout.PrimaryMesh.IsValid())
+					{
+						if (const UStaticMeshComponent* const MeshComp = Cast<UStaticMeshComponent>(Node->ComponentTemplate);
+							IsValid(MeshComp) && MeshComp->GetFName() != NameSelectionRing && IsValid(MeshComp->GetStaticMesh()))
+						{
+							Layout.PrimaryMesh = MeshComp->GetStaticMesh();
+							Layout.PrimaryMeshRelativeTransform = MeshComp->GetRelativeTransform();
+						}
+					}
+				}
+			}
+
+			// 3. Derive encompassing FootprintExtent from authored collision boxes.
+			if (!Layout.LocalCollisionBoxes.IsEmpty())
+			{
+				float MaxAbsX = 0.f;
+				float MaxAbsY = 0.f;
+				float MaxZ = 0.f;
+				for (const FIFCollisionBox& Box : Layout.LocalCollisionBoxes)
+				{
+					const FMatrix RotMat = FRotationMatrix(Box.LocalRotation);
+					const float HalfX =
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::X).X) * Box.HalfExtent.X +
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::Y).X) * Box.HalfExtent.Y +
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::Z).X) * Box.HalfExtent.Z;
+					const float HalfY =
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::X).Y) * Box.HalfExtent.X +
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::Y).Y) * Box.HalfExtent.Y +
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::Z).Y) * Box.HalfExtent.Z;
+					const float HalfZ =
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::X).Z) * Box.HalfExtent.X +
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::Y).Z) * Box.HalfExtent.Y +
+						FMath::Abs(RotMat.GetScaledAxis(EAxis::Z).Z) * Box.HalfExtent.Z;
+
+					MaxAbsX = FMath::Max(MaxAbsX, FMath::Abs(Box.LocalCenter.X) + HalfX);
+					MaxAbsY = FMath::Max(MaxAbsY, FMath::Abs(Box.LocalCenter.Y) + HalfY);
+					MaxZ = FMath::Max(MaxZ, Box.LocalCenter.Z + HalfZ);
+				}
+
+				Layout.FootprintExtent = FVector(
+					FMath::Max(20.f, MaxAbsX),
+					FMath::Max(20.f, MaxAbsY),
+					FMath::Max(20.f, MaxZ * 0.5f));
+			}
+			else if (const UStaticMesh* const Mesh = Layout.PrimaryMesh.Get())
+			{
+				const FBoxSphereBounds MeshBounds = Mesh->GetBounds();
+				Layout.FootprintExtent = FVector(
+					FMath::Max(20.f, MeshBounds.BoxExtent.X),
+					FMath::Max(20.f, MeshBounds.BoxExtent.Y),
+					FMath::Max(20.f, MeshBounds.BoxExtent.Z));
+			}
+
+			return Layout;
+		}
+	}
+
+	void InvalidateBlueprintLayoutCache()
+	{
+		GBlueprintLayoutCache.Reset();
+	}
+
+	const FIFStructureBlueprintLayout& GetBlueprintLayoutForClass(const UClass* StructureClass)
+	{
+		static const FIFStructureBlueprintLayout EmptyLayout;
+		if (!IsValid(StructureClass))
+		{
+			return EmptyLayout;
+		}
+
+#if WITH_EDITOR
+		EnsureEditorCacheInvalidationHooks();
+#endif
+
+		const TWeakObjectPtr<const UClass> Key(StructureClass);
+		if (const FIFStructureBlueprintLayout* const Cached = GBlueprintLayoutCache.Find(Key))
+		{
+			return *Cached;
+		}
+
+		return GBlueprintLayoutCache.Add(Key, ExtractBlueprintLayout(StructureClass));
+	}
+
+	const FIFStructureBlueprintLayout& GetBlueprintLayout(const UIFStructureDataAsset* Data)
+	{
+		static const FIFStructureBlueprintLayout EmptyLayout;
+		if (!IsValid(Data) || Data->StructureClass.IsNull())
+		{
+			return EmptyLayout;
+		}
+
+		UClass* StructClass = Data->StructureClass.Get();
+		if (!IsValid(StructClass))
+		{
+			StructClass = Data->StructureClass.LoadSynchronous();
+		}
+		return GetBlueprintLayoutForClass(StructClass);
+	}
+
+	FVector GetFootprintExtent(const UIFStructureDataAsset* Data)
+	{
+		return GetBlueprintLayout(Data).FootprintExtent;
+	}
+
+	UStaticMesh* GetPrimaryMesh(const UIFStructureDataAsset* Data, FTransform* OutRelativeTransform)
+	{
+		const FIFStructureBlueprintLayout& Layout = GetBlueprintLayout(Data);
+		if (OutRelativeTransform)
+		{
+			*OutRelativeTransform = Layout.PrimaryMeshRelativeTransform;
+		}
+		return Layout.PrimaryMesh.Get();
+	}
+
+	int32 GetConnectorCount(const UIFStructureDataAsset* Data)
+	{
+		return GetBlueprintLayout(Data).LocalConnectors.Num();
+	}
+
+	bool HasSnapConnectors(const UIFStructureDataAsset* Data)
+	{
+		return GetConnectorCount(Data) > 0;
+	}
+
+	bool SupportsConnectorFlip(const UIFStructureDataAsset* Data)
+	{
+		return GetConnectorCount(Data) >= 2;
+	}
+
 	void ComputeWorldCollisionBoxes(
 		const UIFStructureDataAsset* Data,
 		const FVector& Location,
@@ -17,11 +300,12 @@ namespace IFStructureBounds
 			return;
 		}
 
+		const FIFStructureBlueprintLayout& Layout = GetBlueprintLayout(Data);
 		const FTransform ActorXf(FRotator(0.f, YawDeg, 0.f), Location);
 
-		if (Data->CollisionBoxes.IsEmpty())
+		if (Layout.LocalCollisionBoxes.IsEmpty())
 		{
-			const FVector Ext = Data->FootprintExtent;
+			const FVector Ext = Layout.FootprintExtent;
 			FIFWorldCollisionBox Box;
 			Box.WorldCenter = Location + FVector(0.f, 0.f, Ext.Z);
 			Box.HalfExtent = Ext;
@@ -33,8 +317,8 @@ namespace IFStructureBounds
 			return;
 		}
 
-		OutBoxes.Reserve(Data->CollisionBoxes.Num());
-		for (const FIFCollisionBox& LocalBox : Data->CollisionBoxes)
+		OutBoxes.Reserve(Layout.LocalCollisionBoxes.Num());
+		for (const FIFCollisionBox& LocalBox : Layout.LocalCollisionBoxes)
 		{
 			const FTransform LocalXf(LocalBox.LocalRotation, LocalBox.LocalCenter);
 			const FTransform WorldXf = LocalXf * ActorXf;
@@ -64,7 +348,13 @@ namespace IFStructureBounds
 		TArray<FIFWorldConnector>& OutWorldConnectors)
 	{
 		OutWorldConnectors.Reset();
-		if (!IsValid(Data) || Data->Connectors.IsEmpty())
+		if (!IsValid(Data))
+		{
+			return;
+		}
+
+		const FIFStructureBlueprintLayout& Layout = GetBlueprintLayout(Data);
+		if (Layout.LocalConnectors.IsEmpty())
 		{
 			return;
 		}
@@ -73,8 +363,8 @@ namespace IFStructureBounds
 		const float CosA = FMath::Cos(Rad);
 		const float SinA = FMath::Sin(Rad);
 
-		OutWorldConnectors.Reserve(Data->Connectors.Num());
-		for (const FIFModularConnector& LocalConn : Data->Connectors)
+		OutWorldConnectors.Reserve(Layout.LocalConnectors.Num());
+		for (const FIFModularConnector& LocalConn : Layout.LocalConnectors)
 		{
 			FIFWorldConnector WorldConn;
 			WorldConn.Channel = LocalConn.Channel;
@@ -217,8 +507,6 @@ namespace IFStructureBounds
 		const FVector Extent = BestBox->GetUnscaledBoxExtent();
 		const bool bIsElevatedBox = (BestBox->GetRelativeLocation().Z - Extent.Z) >= 180.f;
 
-		// Multi-box radial footprints (e.g., GuardTower octagon) have narrow faces that clamp attackers onto one corner;
-		// spread around the outer perimeter circle instead.
 		if (FootprintBoxes.Num() > 1 && !bIsElevatedBox && Extent.Y < CapsuleRadius * 2.5f)
 		{
 			const float BaseRadius = FMath::Max(FootprintExtent.X, FootprintExtent.Y);

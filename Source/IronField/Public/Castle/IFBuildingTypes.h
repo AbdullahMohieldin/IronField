@@ -8,20 +8,6 @@ class AIFStructure;
 class UIFStructureDataAsset;
 
 UENUM(BlueprintType)
-enum class EIFPlacementRule : uint8
-{
-	FreePlace,
-	FreeOrEndSnap
-};
-
-UENUM(BlueprintType)
-enum class EIFSnappedRotationMode : uint8
-{
-	None,
-	ConnectorFlip
-};
-
-UENUM(BlueprintType)
 enum class EIFPlacementSnapState : uint8
 {
 	Free,
@@ -35,6 +21,7 @@ enum class EIFPlacementInvalidReason : uint8
 {
 	None,
 	OutsideOwnedTerritory,
+	NoStandingKeep,
 	HeroNotInTerritory,
 	KeepAlreadyExists,
 	TooCloseToFlag,

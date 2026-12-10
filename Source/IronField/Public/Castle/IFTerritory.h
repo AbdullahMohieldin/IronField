@@ -71,6 +71,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Territory")
 	EIFTerritoryCaptureState GetCaptureState() const { return CaptureState; }
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Territory")
+	bool IsInitiallyNeutralTerritory() const { return InitialTeamID.GetId() == IFTeamIds::Neutral; }
+
+	/** Returns true when CheckTeamId currently has an alive Hero or unit standing inside this territory. */
+	bool HasFriendlyBuildPresence(FGenericTeamId CheckTeamId, const AActor* OptionalExplicitHero = nullptr) const;
+
 	// Idempotent structure registration (safe regardless of BeginPlay order).
 	void RegisterStructure(AIFStructure* Structure);
 	void UnregisterStructure(AIFStructure* Structure);
@@ -117,62 +123,71 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Components")
 	TObjectPtr<UStaticMeshComponent> FlagZoneRingMesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout")
+	/** Half-width and half-length of this square territory zone from its center (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout", meta = (DisplayName = "Territory Half-Extent (cm)"))
 	FVector2D TerritoryHalfExtent = FVector2D(1500.f, 1500.f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout", meta = (ClampMin = "10.0"))
+	/** Visual thickness of the glowing perimeter border bars around the territory edge (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Territory|Layout", meta = (ClampMin = "10.0", DisplayName = "Border Thickness (cm)"))
 	float BorderThickness = 28.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout")
+	/** Local offset of the capture flag pole and capture ring relative to territory center (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout", meta = (DisplayName = "Flag Local Offset (cm)"))
 	FVector FlagLocalOffset = FVector(0.f, 0.f, 0.f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout")
+	/** Local offset where the owning team's Hero or Commander respawns when this territory has an active Keep (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout", meta = (DisplayName = "Hero Respawn Offset (cm)"))
 	FVector HeroRespawnLocalOffset = FVector(-400.f, 0.f, 105.f);
 
+	/** Starting owner team ID (0 = Team A / Dawn, 1 = Team B / Dusk, 255 = Neutral). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Team")
 	FGenericTeamId TeamID = FGenericTeamId(IFTeamIds::Neutral);
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "100.0"))
+	/** Radius around the flag pole within which characters contest or capture this territory (cm). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "100.0", DisplayName = "Flag Capture Radius (cm)"))
 	float FlagCaptureRadius = 220.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "1.0"))
+	/** Time required for an uncontested attacker to peacefully capture the flag from 0% to 100% (seconds). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "1.0", DisplayName = "Capture Duration (s)"))
 	float FlagCaptureDurationSeconds = 12.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "0.05"))
+	/** Progress lost per second when no attackers remain inside the capture ring (fraction/s, e.g., 0.15 = 15%/s). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "0.05", DisplayName = "Decay Rate (%/s)"))
 	float FlagDecayRatePerSecond = 0.15f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "0.02"))
+	/** Timer update interval while capture progress is actively changing (seconds). */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Capture", meta = (ClampMin = "0.02", DisplayName = "Capture Tick Interval (s)"))
 	float CaptureTickIntervalSeconds = 0.05f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> TeamABorderMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> TeamBBorderMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> NeutralBorderMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> TeamAFlagMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> TeamBFlagMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> NeutralFlagMaterial;
 
-	// Radial capture ring material driving CaptureProgress, BaseRingColor, FillRingColor, and IsContested.
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	/** Radial capture ring material driving CaptureProgress, BaseRingColor, FillRingColor, and IsContested. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> FlagCaptureRingMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	FLinearColor TeamARingColor = FLinearColor(0.08f, 0.32f, 0.92f, 1.0f);
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	FLinearColor TeamBRingColor = FLinearColor(0.68f, 0.05f, 0.06f, 1.0f);
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Visuals")
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	FLinearColor NeutralRingColor = FLinearColor(0.75f, 0.78f, 0.82f, 1.0f);
 
 private:
@@ -225,5 +240,6 @@ private:
 	EIFTerritoryCaptureState CaptureState = EIFTerritoryCaptureState::Idle;
 
 	FGenericTeamId CapturingTeamID = FGenericTeamId(IFTeamIds::Neutral);
+	FGenericTeamId InitialTeamID = FGenericTeamId(IFTeamIds::Neutral);
 	bool bIsCollapsingTerritory = false;
 };

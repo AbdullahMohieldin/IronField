@@ -2,6 +2,7 @@
 
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFUnitCrowdSubsystem.h"
+#include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFCombatTypes.h"
@@ -9,6 +10,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
+#include "Economy/IFEconomySubsystem.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -50,9 +52,25 @@ bool AIFBaseCharacter::IsDead() const
 	return IsValid(HealthComponent) && HealthComponent->IsDead();
 }
 
+float AIFBaseCharacter::GetTeamMoveSpeedMultiplier() const
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			return Economy->GetMoveSpeedMultiplier(TeamID.GetId());
+		}
+	}
+	return 1.f;
+}
+
 void AIFBaseCharacter::SetGenericTeamId(const FGenericTeamId& InTeamID)
 {
 	TeamID = InTeamID;
+	if (AAIController* const AIController = Cast<AAIController>(GetController()))
+	{
+		AIController->SetGenericTeamId(InTeamID);
+	}
 	ApplyTeamCollisionResponses();
 	if (HasActorBegunPlay() && IsAlive())
 	{

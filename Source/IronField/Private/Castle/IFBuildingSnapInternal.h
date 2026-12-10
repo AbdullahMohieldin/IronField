@@ -4,6 +4,7 @@
 #include "Castle/IFBuildingSnapSolver.h"
 #include "Castle/IFBuildingTypes.h"
 #include "Castle/IFStructure.h"
+#include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 
 namespace IFBuildingSnapInternal
@@ -35,8 +36,9 @@ namespace IFBuildingSnapInternal
 		{
 			return 220.f;
 		}
-		float MaxRadius = FVector2D(Data->FootprintExtent.X, Data->FootprintExtent.Y).Size();
-		for (const FIFCollisionBox& Box : Data->CollisionBoxes)
+		const FIFStructureBlueprintLayout& Layout = IFStructureBounds::GetBlueprintLayout(Data);
+		float MaxRadius = FVector2D(Layout.FootprintExtent.X, Layout.FootprintExtent.Y).Size();
+		for (const FIFCollisionBox& Box : Layout.LocalCollisionBoxes)
 		{
 			const float BoxReach = FVector2D(Box.LocalCenter.X, Box.LocalCenter.Y).Size()
 				+ FVector2D(Box.HalfExtent.X, Box.HalfExtent.Y).Size();

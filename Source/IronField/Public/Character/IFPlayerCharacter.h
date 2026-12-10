@@ -50,6 +50,7 @@ public:
 	void DebugDamage(float Amount);
 
 	virtual void Jump() override;
+	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override { UpdateMovementSpeed(); }
 
 protected:
 	virtual void BeginPlay() override;

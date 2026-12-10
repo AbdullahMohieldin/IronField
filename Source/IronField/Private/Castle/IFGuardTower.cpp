@@ -2,14 +2,20 @@
 
 #include "Castle/IFTowerProjectile.h"
 #include "Character/IFBaseCharacter.h"
+#include "Components/SceneComponent.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "TimerManager.h"
 
 AIFGuardTower::AIFGuardTower()
 {
+	MuzzlePoint = CreateDefaultSubobject<USceneComponent>(TEXT("MuzzlePoint"));
+	MuzzlePoint->SetupAttachment(VisualRoot);
+	MuzzlePoint->SetRelativeLocation(FVector(0.f, 0.f, 520.f));
+
 	ProjectileClass = AIFTowerProjectile::StaticClass();
 }
 
@@ -17,6 +23,19 @@ void AIFGuardTower::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopFireTimer();
 	Super::EndPlay(EndPlayReason);
+}
+
+void AIFGuardTower::GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const
+{
+	Super::GatherStructureAssetPaths(OutAssetPaths);
+
+	const UClass* const SpawnClass = IsValid(ProjectileClass)
+		? ProjectileClass.Get()
+		: AIFTowerProjectile::StaticClass();
+	if (const AIFTowerProjectile* const DefaultProj = IsValid(SpawnClass) ? Cast<AIFTowerProjectile>(SpawnClass->GetDefaultObject()) : nullptr)
+	{
+		DefaultProj->GatherProjectileAssetPaths(OutAssetPaths);
+	}
 }
 
 void AIFGuardTower::OnStructureActivated()
@@ -126,7 +145,9 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		return A.Key < B.Key;
 	});
 
-	const FVector MuzzleLocation = GetActorTransform().TransformPosition(MuzzleOffset);
+	const FVector MuzzleLocation = IsValid(MuzzlePoint)
+		? MuzzlePoint->GetComponentLocation()
+		: (GetActorLocation() + FVector(0.f, 0.f, 520.f));
 	AIFBaseCharacter* BestTarget = nullptr;
 
 	for (const TPair<float, AIFBaseCharacter*>& Pair : Candidates)
@@ -137,9 +158,23 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFGuardTowerLOS), false);
 		TraceParams.AddIgnoredActor(this);
 		TraceParams.AddIgnoredActor(Candidate);
+		for (TActorIterator<AIFStructure> StructIt(World); StructIt; ++StructIt)
+		{
+			if (const AIFStructure* const Struct = *StructIt; IsValid(Struct) && IFTeamUtils::AreFriendly(this, Struct))
+			{
+				TraceParams.AddIgnoredActor(Struct);
+			}
+		}
 
 		FHitResult Hit;
-		if (!World->LineTraceSingleByChannel(Hit, MuzzleLocation, CandidateChest, ECC_Visibility, TraceParams))
+		if (!World->SweepSingleByChannel(
+			Hit,
+			MuzzleLocation,
+			CandidateChest,
+			FQuat::Identity,
+			ECC_Visibility,
+			FCollisionShape::MakeSphere(14.f),
+			TraceParams))
 		{
 			BestTarget = Candidate;
 			break;

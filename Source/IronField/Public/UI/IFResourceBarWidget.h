@@ -40,12 +40,20 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PowerNetText;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> StarvationWarningText;
+
 private:
 	UFUNCTION()
 	void HandleResourceBalanceChanged(uint8 TeamId, EIFResourceType ResourceType, int32 NewBalance, int32 Delta);
 
 	UFUNCTION()
 	void HandleResourceNetChanged(uint8 TeamId, EIFResourceType ResourceType, int32 NetPerCycle);
+
+	UFUNCTION()
+	void HandleTeamStarvationChanged(uint8 TeamId, bool bIsStarving);
+
+	void ApplyStarvationVisuals(bool bIsStarving);
 
 	uint8 ResolveLocalTeamId() const;
 	void ApplyBalanceText(EIFResourceType ResourceType, int32 Value);

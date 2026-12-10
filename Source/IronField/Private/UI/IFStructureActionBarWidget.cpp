@@ -30,6 +30,7 @@ void UIFStructureActionBarWidget::NativeConstruct()
 
 	InitBtn(MoveStructureButton);
 	InitBtn(DemolishStructureButton);
+	InitBtn(RepairStructureButton);
 	InitBtn(ToggleGateButton);
 	InitBtn(RecruitCombatUnitButton);
 
@@ -40,6 +41,10 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	if (IsValid(DemolishStructureButton))
 	{
 		DemolishStructureButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleDemolishClicked);
+	}
+	if (IsValid(RepairStructureButton))
+	{
+		RepairStructureButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRepairClicked);
 	}
 	if (IsValid(ToggleGateButton))
 	{
@@ -61,6 +66,10 @@ void UIFStructureActionBarWidget::NativeDestruct()
 	if (IsValid(DemolishStructureButton))
 	{
 		DemolishStructureButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleDemolishClicked);
+	}
+	if (IsValid(RepairStructureButton))
+	{
+		RepairStructureButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRepairClicked);
 	}
 	if (IsValid(ToggleGateButton))
 	{
@@ -140,6 +149,7 @@ void UIFStructureActionBarWidget::BindToStructure(AIFStructure* Structure, AIFGa
 	}
 
 	RefreshRecruitmentStatus();
+	RefreshRepairStatus();
 }
 
 void UIFStructureActionBarWidget::ClearStructure()
@@ -149,6 +159,10 @@ void UIFStructureActionBarWidget::ClearStructure()
 	if (IsValid(ToggleGateButton))
 	{
 		ToggleGateButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (IsValid(RepairStructureButton))
+	{
+		RepairStructureButton->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	if (IsValid(RecruitCombatUnitButton))
 	{
@@ -269,6 +283,47 @@ void UIFStructureActionBarWidget::UnbindHealth()
 void UIFStructureActionBarWidget::HandleStructureHealthChanged(float Percent)
 {
 	UpdateHealthDisplay(Percent);
+	RefreshRepairStatus();
+}
+
+void UIFStructureActionBarWidget::RefreshRepairStatus()
+{
+	AIFStructure* const Structure = BoundStructure.Get();
+	const UIFHealthComponent* const Health = BoundHealthComponent.Get();
+	const bool bAlive = IsValid(Structure) && Structure->IsStructureAlive() && IsValid(Health);
+	const bool bDamaged = bAlive && (Health->GetCurrentHealth() < Health->GetMaxHealth() - 1.f);
+	const bool bRepairing = bAlive && Structure->IsRepairing();
+	const bool bShowRepair = bDamaged || bRepairing;
+
+	if (IsValid(RepairStructureButton))
+	{
+		RepairStructureButton->SetVisibility(bShowRepair ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		if (bShowRepair)
+		{
+			RepairStructureButton->SetIsEnabled(!bRepairing && Structure->CanStartRepair());
+		}
+	}
+
+	if (bShowRepair && IsValid(RepairStructureLabel))
+	{
+		if (bRepairing)
+		{
+			const int32 Pct = FMath::RoundToInt(Structure->GetRepairProgress() * 100.f);
+			RepairStructureLabel->SetText(FText::FromString(FString::Printf(TEXT("REPAIRING %d%%"), Pct)));
+		}
+		else
+		{
+			const FIFResourceBundle Cost = Structure->ComputeRepairCost();
+			if (Cost.Power > 0)
+			{
+				RepairStructureLabel->SetText(FText::FromString(FString::Printf(TEXT("REPAIR (%dS / %dP)"), Cost.Supplies, Cost.Power)));
+			}
+			else
+			{
+				RepairStructureLabel->SetText(FText::FromString(FString::Printf(TEXT("REPAIR (%dS)"), Cost.Supplies)));
+			}
+		}
+	}
 }
 
 void UIFStructureActionBarWidget::UpdateHealthDisplay(float Percent)
@@ -299,6 +354,13 @@ void UIFStructureActionBarWidget::HandleMoveClicked()
 void UIFStructureActionBarWidget::HandleDemolishClicked()
 {
 	OnDemolishRequested.ExecuteIfBound();
+	ReturnFocusToViewport();
+}
+
+void UIFStructureActionBarWidget::HandleRepairClicked()
+{
+	OnRepairRequested.ExecuteIfBound();
+	RefreshRepairStatus();
 	ReturnFocusToViewport();
 }
 

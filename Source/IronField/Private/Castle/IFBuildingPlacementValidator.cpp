@@ -105,13 +105,11 @@ namespace IFBuildingSnapInternal
 				}
 			}
 
-			if (Context.bRequireHeroInTerritory)
+			const bool bRequirePresence = Context.bRequireHeroInTerritory || Territory->IsInitiallyNeutralTerritory();
+			if (bRequirePresence && !Territory->HasFriendlyBuildPresence(Context.BuilderTeamId, Context.PlayerPawn))
 			{
-				if (!IsValid(Context.PlayerPawn) || !Territory->ContainsPoint2D(Context.PlayerPawn->GetActorLocation()))
-				{
-					OutReason = EIFPlacementInvalidReason::HeroNotInTerritory;
-					return false;
-				}
+				OutReason = EIFPlacementInvalidReason::HeroNotInTerritory;
+				return false;
 			}
 
 			if (Data->StructureType == EIFStructureType::Keep && Territory->HasActiveKeep())
@@ -350,6 +348,20 @@ namespace IFBuildingSnapInternal
 		if (!ValidateTerritoryAndFlag(Context, GS, Scratch.CandidateBoxes, Territory, OutReason))
 		{
 			return false;
+		}
+
+		if (Context.Data->StructureType != EIFStructureType::Keep)
+		{
+			const uint8 BuilderTeamRaw = Context.BuilderTeamId.GetId();
+			const AIFStructure* const TerrKeep = Territory->GetActiveKeep();
+			const bool bTerritoryHasTeamKeep = IsValid(TerrKeep)
+				&& TerrKeep->IsStructureAlive()
+				&& TerrKeep->GetGenericTeamId().GetId() == BuilderTeamRaw;
+			if (!bTerritoryHasTeamKeep)
+			{
+				OutReason = EIFPlacementInvalidReason::NoStandingKeep;
+				return false;
+			}
 		}
 
 		if (!ValidateStructureOverlap(Context, AllAliveStructures, Scratch.CandidateBoxes, Scratch, OutReason))

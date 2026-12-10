@@ -48,7 +48,7 @@ namespace IFSquadInternal
 		{
 			return true;
 		}
-		return NavSys.ProjectPointToNavigation(Point, OutLocation, FVector(220.f, 220.f, 300.f));
+		return NavSys.ProjectPointToNavigation(Point, OutLocation, FVector(260.f, 260.f, 450.f));
 	}
 
 	bool IsSlotClearOfAccepted(const FVector& Candidate, const TArray<FIFFormationSlot>& AcceptedSlots)

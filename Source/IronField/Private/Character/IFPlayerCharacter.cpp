@@ -547,7 +547,7 @@ float AIFPlayerCharacter::CalculateDesiredMovementSpeed() const
 		BaseSpeed = SprintSpeed;
 	}
 
-	return BaseSpeed;
+	return BaseSpeed * GetTeamMoveSpeedMultiplier();
 }
 
 void AIFPlayerCharacter::OnDeathStarted()

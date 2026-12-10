@@ -25,6 +25,9 @@ public:
 	virtual bool IsCommanderHero() const override { return true; }
 	virtual void RespawnAtCastle(const FVector& SpawnLocation, const FRotator& SpawnRotation) override;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCommanderRespawned, AIFCommanderCharacter* /*Commander*/);
+	FOnCommanderRespawned OnCommanderRespawned;
+
 	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Components")
 	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
 
@@ -32,6 +35,7 @@ public:
 	UIFPlayerCombatComponent* GetCommanderCombatComponent() const;
 
 	void UpdateMovementSpeed();
+	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
 
 protected:
 	virtual void BeginPlay() override;

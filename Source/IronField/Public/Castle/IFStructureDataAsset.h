@@ -1,17 +1,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Castle/IFBuildingTypes.h"
 #include "Castle/IFCastleTypes.h"
+#include "Economy/IFEconomyTypes.h"
 #include "Engine/DataAsset.h"
 #include "UObject/SoftObjectPtr.h"
 #include "IFStructureDataAsset.generated.h"
 
 class AIFStructure;
-class UStaticMesh;
 
 /**
- * Data-driven definition for a buildable or level-placed castle structure.
+ * Gameplay, UI, and economy definition for a buildable or level-placed structure.
+ * Spatial geometry (mesh, FootprintBox_* collision, UIFSnapConnectorComponent seams, and OverheadVitals placement)
+ * is authored directly in the referenced StructureClass Blueprint.
  */
 UCLASS(BlueprintType)
 class IRONFIELD_API UIFStructureDataAsset : public UPrimaryDataAsset
@@ -19,53 +20,27 @@ class IRONFIELD_API UIFStructureDataAsset : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+	/** Gameplay category identifying how this structure behaves (Keep, Guard Tower, Supply Bay, etc.). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure")
 	EIFStructureType StructureType = EIFStructureType::WallSegment;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Production")
-	EIFProductionCapability ProductionCapability = EIFProductionCapability::None;
-
+	/** Human-readable name displayed on HUD build cards and structure inspector bars. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure")
 	FText DisplayName;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|UI")
-	FText RoleTag;
-
+	/** Blueprint actor class spawned when built. Owns the static mesh, collision boxes, snap connectors, and overhead bar placement. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure")
 	TSoftClassPtr<AIFStructure> StructureClass;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Stats", meta = (ClampMin = "1.0"))
+	/** Maximum hit points of the structure when built at full health (HP). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Stats", meta = (ClampMin = "1.0", DisplayName = "Max Health (HP)"))
 	float MaxHealth = 400.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Economy", meta = (ClampMin = "0"))
-	int32 SuppliesCost = 0;
+	/** Single source of truth for Supplies and Power required to construct this structure. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Economy", meta = (DisplayName = "Build Cost"))
+	FIFResourceBundle BuildCost;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Economy", meta = (ClampMin = "0"))
-	int32 PowerCost = 0;
-
-	// Fallback half-extents (cm) for selection ring sizing and native-only spawns without Blueprint boxes.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Footprint")
-	FVector FootprintExtent = FVector(150.f, 150.f, 150.f);
-
-	// World-space Z height of the overhead vital bar above the actor origin.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|UI", meta = (ClampMin = "50.0"))
-	float OverheadBarZOffset = 340.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
+	/** When true, confirming placement keeps build mode active so players can chain segments continuously. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (DisplayName = "Continuous Placement"))
 	bool bContinuousPlacement = false;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	EIFPlacementRule PlacementRule = EIFPlacementRule::FreeOrEndSnap;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	EIFSnappedRotationMode SnappedRotationMode = EIFSnappedRotationMode::None;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Footprint")
-	TArray<FIFCollisionBox> CollisionBoxes;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	TArray<FIFModularConnector> Connectors;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
-	TSoftObjectPtr<UStaticMesh> PreviewMesh;
 };

@@ -12,9 +12,6 @@
 
 namespace
 {
-	constexpr TCHAR DefaultSuppliesPadMeshPath[] = TEXT("/Game/IronField/Economy/Meshes/SM_IF_SuppliesPad.SM_IF_SuppliesPad");
-	constexpr TCHAR DefaultPowerPadMeshPath[] = TEXT("/Game/IronField/Economy/Meshes/SM_IF_PowerPad.SM_IF_PowerPad");
-	constexpr TCHAR DefaultPadGlowMatPath[] = TEXT("/Game/IronField/Economy/Materials/M_IF_PadGlow.M_IF_PadGlow");
 	const FName PadGlowSlotName(TEXT("PadGlow"));
 }
 
@@ -42,10 +39,6 @@ AIFEconomyBonusZone::AIFEconomyBonusZone()
 	PadVisualMesh->SetCanEverAffectNavigation(false);
 	PadVisualMesh->SetCastShadow(false);
 	PadVisualMesh->bReceivesDecals = false;
-
-	SuppliesPadMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(DefaultSuppliesPadMeshPath));
-	PowerPadMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(DefaultPowerPadMeshPath));
-	PadGlowMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(DefaultPadGlowMatPath));
 }
 
 void AIFEconomyBonusZone::OnConstruction(const FTransform& Transform)

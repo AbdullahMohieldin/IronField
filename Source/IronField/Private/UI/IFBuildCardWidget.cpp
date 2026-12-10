@@ -72,14 +72,12 @@ void UIFBuildCardWidget::SetupCard(UIFStructureDataAsset* InStructureData, const
 			}
 			else
 			{
-				ResolvedCost.Supplies = FMath::Max(0, InStructureData->SuppliesCost);
-				ResolvedCost.Power = FMath::Max(0, InStructureData->PowerCost);
+				ResolvedCost = InStructureData->BuildCost;
 			}
 		}
 		else
 		{
-			ResolvedCost.Supplies = FMath::Max(0, InStructureData->SuppliesCost);
-			ResolvedCost.Power = FMath::Max(0, InStructureData->PowerCost);
+			ResolvedCost = InStructureData->BuildCost;
 		}
 	}
 

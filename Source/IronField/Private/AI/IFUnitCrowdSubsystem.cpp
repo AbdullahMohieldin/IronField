@@ -2,6 +2,7 @@
 
 #include "AI/IFUnitAIController.h"
 #include "Algo/Sort.h"
+#include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFUnitCharacter.h"
@@ -9,6 +10,7 @@
 #include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationSystem.h"
 
@@ -19,17 +21,17 @@ namespace IFCrowdInternal
 	constexpr float HeroMaxVerticalDeltaCm = 120.f;
 	constexpr float UnitMaxVerticalDeltaCm = 110.f;
 
-	constexpr float SettledOverlapDistCm = 48.f;
-	constexpr float SettledMaxPushSpeed = 120.f;
+	constexpr float SettledOverlapDistCm = 68.f;
+	constexpr float SettledMaxPushSpeed = 130.f;
 
-	constexpr float AttackingOverlapDistCm = 38.f;
-	constexpr float AttackingMaxPushSpeed = 90.f;
+	constexpr float AttackingOverlapDistCm = 76.f;
+	constexpr float AttackingMaxPushSpeed = 190.f;
 
-	constexpr float MeleeIdleSepDistCm = 60.f;
-	constexpr float MeleeIdleMaxPushSpeed = 140.f;
+	constexpr float MeleeIdleSepDistCm = 86.f;
+	constexpr float MeleeIdleMaxPushSpeed = 220.f;
 
-	constexpr float MarchingSepDistCm = 66.f;
-	constexpr float MarchingMaxPushSpeed = 180.f;
+	constexpr float MarchingSepDistCm = 84.f;
+	constexpr float MarchingMaxPushSpeed = 200.f;
 
 	constexpr float MaxTotalPushSpeed = 420.f;
 
@@ -204,12 +206,18 @@ FVector UIFUnitCrowdSubsystem::ComputeMeleeApproachPoint(const AIFUnitCharacter*
 			}
 		}
 
-		// Alternating tangential offsets (0, +1, -1, +2, -2, ...) centered on closest surface point.
-		const int32 SignedStep = (MyIndex == 0)
+		// Distribute melee attackers cleanly across spaced ranks without collapsing overflow onto the same anchor.
+		constexpr float StepSpacingCm = 88.f;
+		constexpr float RankDepthCm = 84.f;
+		constexpr int32 FrontRowCap = 5;
+		const int32 RankIndex = MyIndex / FrontRowCap;
+		const int32 SlotInRank = MyIndex % FrontRowCap;
+		const int32 SignedStep = (SlotInRank == 0)
 			? 0
-			: (((MyIndex % 2) == 1) ? ((MyIndex + 1) / 2) : -(MyIndex / 2));
-		const float Standoff = SelfRadius + 24.f;
-		const FVector RawCandidate = SurfacePt + Outward2D * Standoff + Tangent2D * (static_cast<float>(SignedStep) * 75.f);
+			: (((SlotInRank % 2) == 1) ? ((SlotInRank + 1) / 2) : -(SlotInRank / 2));
+		const float HalfStepStagger = ((RankIndex & 1) != 0) ? 0.5f : 0.f;
+		const float Standoff = SelfRadius + 26.f + (static_cast<float>(RankIndex) * RankDepthCm);
+		const FVector RawCandidate = SurfacePt + Outward2D * Standoff + Tangent2D * ((static_cast<float>(SignedStep) + HalfStepStagger) * StepSpacingCm);
 		FVector FinalPt = StructTarget->GetClosestSurfacePoint(RawCandidate) + Outward2D * Standoff;
 		FinalPt.Z = UnitLoc.Z;
 
@@ -218,6 +226,18 @@ FVector UIFUnitCrowdSubsystem::ComputeMeleeApproachPoint(const AIFUnitCharacter*
 			FNavLocation Projected;
 			if (NavSys->ProjectPointToNavigation(FinalPt, Projected, FVector(120.f, 120.f, 220.f)))
 			{
+				const FVector DirectAnchor = SurfacePt + Outward2D * Standoff;
+				FNavLocation ProjectedAnchor;
+				if (IsValid(World) && NavSys->ProjectPointToNavigation(DirectAnchor, ProjectedAnchor, FVector(100.f, 100.f, 200.f)))
+				{
+					FVector NavHitLoc = FVector::ZeroVector;
+					if (UNavigationSystemV1::NavigationRaycast(World, ProjectedAnchor.Location, Projected.Location, NavHitLoc))
+					{
+						return (NavHitLoc - ProjectedAnchor.Location).SizeSquared2D() > FMath::Square(SelfRadius * 2.f)
+							? NavHitLoc
+							: ProjectedAnchor.Location;
+					}
+				}
 				return Projected.Location;
 			}
 		}
@@ -282,15 +302,34 @@ FVector UIFUnitCrowdSubsystem::ComputeMeleeApproachPoint(const AIFUnitCharacter*
 	}
 
 	const float BaseAngle = Group[0].SortKey;
-	const float StepAngle = (2.f * PI) / static_cast<float>(Group.Num());
-	const float AssignedAngle = BaseAngle + static_cast<float>(MyIndex) * StepAngle;
-	const FVector Candidate = TargetLoc + FVector(FMath::Cos(AssignedAngle) * RingRadius, FMath::Sin(AssignedAngle) * RingRadius, 0.f);
+	const int32 FirstRingCapacity = FMath::Max(5, FMath::FloorToInt((2.f * PI * RingRadius) / 84.f));
+	const int32 RingTier = MyIndex / FirstRingCapacity;
+	const int32 RingSlot = MyIndex % FirstRingCapacity;
+	const int32 RingCount = FMath::Clamp(Group.Num() - (RingTier * FirstRingCapacity), 1, FirstRingCapacity);
+	const float StepAngle = (2.f * PI) / static_cast<float>(RingCount);
+	const float TierAngleOffset = (RingTier & 1) ? (0.5f * StepAngle) : 0.f;
+	const float TierRadius = RingRadius + (static_cast<float>(RingTier) * 84.f);
+	const float AssignedAngle = BaseAngle + (static_cast<float>(RingSlot) * StepAngle) + TierAngleOffset;
+	const FVector Candidate = TargetLoc + FVector(FMath::Cos(AssignedAngle) * TierRadius, FMath::Sin(AssignedAngle) * TierRadius, 0.f);
 
 	if (IsValid(NavSys))
 	{
 		FNavLocation Projected;
 		if (NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(100.f, 100.f, 200.f)))
 		{
+			FVector NavHitLoc = FVector::ZeroVector;
+			if (IsValid(World) && UNavigationSystemV1::NavigationRaycast(World, TargetLoc, Projected.Location, NavHitLoc))
+			{
+				const FVector FallbackDir = (Unit->GetActorLocation() - TargetLoc).GetSafeNormal2D();
+				if (!FallbackDir.IsNearlyZero())
+				{
+					FNavLocation FallbackProj;
+					if (NavSys->ProjectPointToNavigation(TargetLoc + FallbackDir * RingRadius, FallbackProj, FVector(100.f, 100.f, 200.f)))
+					{
+						return FallbackProj.Location;
+					}
+				}
+			}
 			return Projected.Location;
 		}
 	}
@@ -326,6 +365,16 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 	}
 
 	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+
+	FrameGateLocations.Reset();
+	for (TActorIterator<AIFGateDoor> GateIt(World); GateIt; ++GateIt)
+	{
+		const AIFGateDoor* const Gate = *GateIt;
+		if (IsValid(Gate) && Gate->IsStructureAlive())
+		{
+			FrameGateLocations.Add(Gate->GetActorLocation());
+		}
+	}
 
 	FrameSnapshots.Reset();
 	FrameSnapshots.Reserve(RegisteredUnits.Num());
@@ -464,6 +513,23 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 		}
 
 		// 2. Friendly Soft Separation (state-aware so settled formations hold rock-solid).
+		// Suppress lateral crowd separation while traversing slopes (FloorNormal.Z < 0.985) or passing within 260 cm of a GateDoor.
+		const bool bOnSlope = Movement->CurrentFloor.bBlockingHit
+			&& Movement->CurrentFloor.HitResult.ImpactNormal.Z < 0.985f;
+		bool bNearGate = false;
+		if (!bOnSlope && !FrameGateLocations.IsEmpty())
+		{
+			constexpr float GateSuppressionRadiusSq = 260.f * 260.f;
+			for (const FVector& GateLoc : FrameGateLocations)
+			{
+				if (FVector::DistSquared2D(Self.Location, GateLoc) <= GateSuppressionRadiusSq)
+				{
+					bNearGate = true;
+					break;
+				}
+			}
+		}
+
 		float DesiredSepRadius = IFCrowdInternal::MarchingSepDistCm;
 		float MaxUnitPushSpeed = IFCrowdInternal::MarchingMaxPushSpeed;
 		bool bProjectTangentialToTarget = false;
@@ -492,6 +558,8 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 		const FIntPoint CenterCell = IFCrowdInternal::ToGridCell(Self.Location);
 		FVector2D UnitSepVel = FVector2D::ZeroVector;
 
+		if (!bOnSlope && !bNearGate)
+		{
 		for (int32 dx = -1; dx <= 1; ++dx)
 		{
 			for (int32 dy = -1; dy <= 1; ++dy)
@@ -543,12 +611,28 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 				}
 			}
 		}
+		}
 
 		if (bProjectTangentialToTarget && !UnitSepVel.IsNearlyZero())
 		{
-			// Never push melee fighters backward out of swing reach.
+			// Keep tangential spread full-strength and dampen (not erase) radial push so stacked ranks still separate cleanly.
 			const float ForwardComp = FVector2D::DotProduct(UnitSepVel, Self.TargetDir2D);
-			UnitSepVel -= Self.TargetDir2D * ForwardComp;
+			const float RadialDampen = Self.bAttacking ? 0.72f : 0.45f;
+			UnitSepVel -= Self.TargetDir2D * (ForwardComp * RadialDampen);
+		}
+		else if (!Self.bSettled && !Self.bInMelee && !bNearHero && !UnitSepVel.IsNearlyZero())
+		{
+			// While marching, damp opposing separation so crowd push never stalls forward MoveTo paths.
+			const FVector UnitVel3D = Unit->GetVelocity();
+			const FVector2D MoveDir2D = FVector2D(UnitVel3D.X, UnitVel3D.Y).GetSafeNormal();
+			if (!MoveDir2D.IsNearlyZero())
+			{
+				const float AlongMove = FVector2D::DotProduct(UnitSepVel, MoveDir2D);
+				if (AlongMove < 0.f)
+				{
+					UnitSepVel -= MoveDir2D * (AlongMove * 0.75f);
+				}
+			}
 		}
 
 		TotalPushVel += UnitSepVel.GetClampedToMaxSize(MaxUnitPushSpeed);
@@ -565,14 +649,25 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 		if (IsValid(NavSys))
 		{
 			FNavLocation Projected;
-			if (!NavSys->ProjectPointToNavigation(DesiredFeet, Projected, FVector(32.f, 32.f, 90.f)))
+			if (!NavSys->ProjectPointToNavigation(DesiredFeet, Projected, FVector(28.f, 28.f, 110.f)))
 			{
-				// Reject push off NavMesh (walls, closed gates, cliff edges, elevated walkways).
+				// Reject push off NavMesh (walls, closed gates, cliff edges, unwalkable slopes).
+				continue;
+			}
+			// Reject if NavMesh projection snaps sideways/backward away from the intended step (prevents edge jitter).
+			if (FVector::DistSquared2D(Projected.Location, DesiredFeet) > FMath::Square(14.f))
+			{
+				continue;
+			}
+			const float NavZDelta = Projected.Location.Z - CurrentFeet.Z;
+			if (FMath::Abs(NavZDelta) > 36.f)
+			{
 				continue;
 			}
 			MoveDelta.X = Projected.Location.X - CurrentFeet.X;
 			MoveDelta.Y = Projected.Location.Y - CurrentFeet.Y;
-			MoveDelta.Z = FMath::Clamp(Projected.Location.Z - CurrentFeet.Z, -18.f, 18.f);
+			// Only lift gently uphill; never shove the capsule downward into Landscape slopes (MOVE_NavWalking handles floor snapping).
+			MoveDelta.Z = FMath::Clamp(NavZDelta, 0.f, 8.f);
 		}
 
 		FHitResult Hit(1.f);

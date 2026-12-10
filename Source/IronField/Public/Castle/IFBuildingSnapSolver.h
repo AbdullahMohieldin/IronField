@@ -77,4 +77,13 @@ public:
 		FIFSnapSolverScratch& Scratch,
 		AIFTerritory*& OutTerritory,
 		EIFPlacementInvalidReason& OutReason);
+
+	static bool DoFootprintsOverlap2D(
+		const UIFStructureDataAsset* DataA,
+		const FVector& LocA,
+		float YawA,
+		const UIFStructureDataAsset* DataB,
+		const FVector& LocB,
+		float YawB,
+		float MarginCm = 25.f);
 };

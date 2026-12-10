@@ -5,12 +5,37 @@
 
 class UBoxComponent;
 class UIFStructureDataAsset;
+class UStaticMesh;
+
+/**
+ * Spatial and visual layout extracted from a structure Blueprint's authored components
+ * (FootprintBox_* boxes, UIFSnapConnectorComponent arrows, and StructureMesh).
+ */
+struct IRONFIELD_API FIFStructureBlueprintLayout
+{
+	TArray<FIFCollisionBox> LocalCollisionBoxes;
+	TArray<FIFModularConnector> LocalConnectors;
+	FVector FootprintExtent = FVector(150.f, 150.f, 150.f);
+	TWeakObjectPtr<UStaticMesh> PrimaryMesh;
+	FTransform PrimaryMeshRelativeTransform = FTransform::Identity;
+};
 
 /**
  * Pure geometry helpers for structure world-space bounds, modular connectors, and combat approach projection.
+ * Reads spatial truth directly from Blueprint-authored components with editor-safe cache invalidation.
  */
 namespace IFStructureBounds
 {
+	IRONFIELD_API const FIFStructureBlueprintLayout& GetBlueprintLayout(const UIFStructureDataAsset* Data);
+	IRONFIELD_API const FIFStructureBlueprintLayout& GetBlueprintLayoutForClass(const UClass* StructureClass);
+	IRONFIELD_API void InvalidateBlueprintLayoutCache();
+
+	IRONFIELD_API FVector GetFootprintExtent(const UIFStructureDataAsset* Data);
+	IRONFIELD_API UStaticMesh* GetPrimaryMesh(const UIFStructureDataAsset* Data, FTransform* OutRelativeTransform = nullptr);
+	IRONFIELD_API int32 GetConnectorCount(const UIFStructureDataAsset* Data);
+	IRONFIELD_API bool HasSnapConnectors(const UIFStructureDataAsset* Data);
+	IRONFIELD_API bool SupportsConnectorFlip(const UIFStructureDataAsset* Data);
+
 	IRONFIELD_API void ComputeWorldCollisionBoxes(
 		const UIFStructureDataAsset* Data,
 		const FVector& Location,

@@ -12,6 +12,8 @@
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
 #include "Economy/IFEconomySubsystem.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
@@ -30,8 +32,46 @@ void UIFRecruitmentSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	BoundProducers.Reset();
 }
 
+void UIFRecruitmentSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+
+	const UIFEconomySubsystem* const Economy = InWorld.GetSubsystem<UIFEconomySubsystem>();
+	const UIFEconomyConfig* const Config = IsValid(Economy) ? Economy->GetEconomyConfig() : GetDefault<UIFEconomyConfig>();
+	if (!IsValid(Config))
+	{
+		return;
+	}
+
+	TArray<FIFUnitProductionDefinition> AllDefs;
+	Config->GetAllUnitProductionDefinitions(AllDefs);
+
+	TArray<FSoftObjectPath> UnitPaths;
+	for (const FIFUnitProductionDefinition& Def : AllDefs)
+	{
+		if (!Def.TeamAUnitClass.IsNull() && !IsValid(Def.TeamAUnitClass.Get()))
+		{
+			UnitPaths.AddUnique(Def.TeamAUnitClass.ToSoftObjectPath());
+		}
+		if (!Def.TeamBUnitClass.IsNull() && !IsValid(Def.TeamBUnitClass.Get()))
+		{
+			UnitPaths.AddUnique(Def.TeamBUnitClass.ToSoftObjectPath());
+		}
+	}
+
+	if (!UnitPaths.IsEmpty())
+	{
+		UnitClassPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(UnitPaths);
+	}
+}
+
 void UIFRecruitmentSubsystem::Deinitialize()
 {
+	if (UnitClassPreloadHandle.IsValid())
+	{
+		UnitClassPreloadHandle->CancelHandle();
+		UnitClassPreloadHandle.Reset();
+	}
 	StopProductionTimer();
 	for (const TWeakObjectPtr<AIFStructure>& ProducerPtr : BoundProducers)
 	{
@@ -101,10 +141,12 @@ FIFResourceBundle UIFRecruitmentSubsystem::GetRecruitCost(EIFRecruitUnitType Uni
 
 float UIFRecruitmentSubsystem::GetRecruitDurationSeconds() const
 {
-	const UWorld* const World = GetWorld();
-	const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
-	const UIFEconomyConfig* const Config = IsValid(Economy) ? Economy->GetEconomyConfig() : GetDefault<UIFEconomyConfig>();
-	return IsValid(Config) ? FMath::Max(0.5f, Config->RecruitDurationSeconds) : 5.f;
+	FIFUnitProductionDefinition Def;
+	if (ResolveUnitDefinition(UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType::CombatUnit), Def))
+	{
+		return FMath::Max(0.5f, Def.ProductionDurationSeconds);
+	}
+	return 5.f;
 }
 
 bool UIFRecruitmentSubsystem::IsValidProducerForCapability(

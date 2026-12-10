@@ -82,6 +82,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Economy")
 	bool IsTeamStarving(uint8 TeamId) const;
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Economy")
+	float GetCombatDamageMultiplier(uint8 TeamId) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Economy")
+	float GetMoveSpeedMultiplier(uint8 TeamId) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Economy")
+	int32 GetConsecutiveStarvingCycles(uint8 TeamId) const;
+
 	FIFResourceBundle ResolveStructureCost(EIFStructureType StructureType, const UIFStructureDataAsset* StructureData = nullptr) const;
 	FIFResourceBundle ComputeDemolishRefund(EIFStructureType StructureType, const UIFStructureDataAsset* StructureData = nullptr) const;
 
@@ -110,6 +119,7 @@ private:
 
 	TMap<uint8, FIFResourceBundle> TeamBalances;
 	TMap<uint8, FIFResourceBundle> TeamNetPerCycle;
+	TMap<uint8, int32> TeamStarvationCycles;
 	TSet<uint8> StarvingTeams;
 
 	FTimerHandle EconomyCycleTimerHandle;

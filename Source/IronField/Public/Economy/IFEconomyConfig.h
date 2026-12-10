@@ -12,54 +12,63 @@ class UIFStructureDataAsset;
 UENUM(BlueprintType)
 enum class EIFRecruitUnitType : uint8
 {
-	CombatUnit,
-	Custom
+	CombatUnit UMETA(DisplayName = "Combat Soldier"),
+	Custom     UMETA(DisplayName = "Custom Unit")
 };
 
 /**
- * Data-driven unit production entry owned by Barracks (Military).
- * Adding future military unit types requires only registering another definition here
- * with RequiredCapability = Military — no RecruitmentSubsystem rewrite needed.
+ * Single source of truth for a recruitable unit type produced by Barracks.
  */
 USTRUCT(BlueprintType)
 struct IRONFIELD_API FIFUnitProductionDefinition
 {
 	GENERATED_BODY()
 
+	/** Stable internal identifier used by recruitment queues (e.g., "Soldier"). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	FName UnitId = NAME_None;
 
+	/** High-level role category used by AI and HUD shortcuts. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	EIFRecruitUnitType UnitType = EIFRecruitUnitType::Custom;
 
+	/** Player-facing unit name shown on Barracks recruitment buttons. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	FText DisplayName;
 
+	/** Blueprint class spawned when Team A (Player) recruits this unit. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	TSoftClassPtr<AIFBaseCharacter> TeamAUnitClass;
 
+	/** Blueprint class spawned when Team B (Enemy Commander) recruits this unit. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	TSoftClassPtr<AIFBaseCharacter> TeamBUnitClass;
 
+	/** Supplies and Power spent immediately when queuing this unit. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	FIFResourceBundle Cost;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment", meta = (ClampMin = "0.5"))
+	/** Training time from queue start to unit spawn (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment", meta = (ClampMin = "0.5", DisplayName = "Production Duration (s)"))
 	float ProductionDurationSeconds = 5.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
+	/** Structure capability required to train this unit (Military = Barracks). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Recruitment")
 	EIFProductionCapability RequiredCapability = EIFProductionCapability::Military;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment", meta = (ClampMin = "40.0"))
+	/** Extra horizontal standoff outside the producer footprint when spawning a trained unit (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Recruitment", meta = (ClampMin = "40.0", DisplayName = "Spawn Clearance Bonus (cm)"))
 	float SpawnClearanceBonusCm = 120.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment", meta = (ClampMin = "0.0"))
+	/** Vertical capsule center offset above ground when spawning a trained unit (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Recruitment", meta = (ClampMin = "0.0", DisplayName = "Spawn Z Offset (cm)"))
 	float SpawnZOffsetCm = 98.f;
 };
 
 /**
- * Single source of truth for IronField 2-resource territory economy, building cost, and upkeep tunables.
- * Referenced by AIFGameMode (BP_GameMode) and passed into UIFEconomySubsystem::InitializeConfig on BeginPlay.
+ * Central economy balance DataAsset for IronField's 2-resource (Supplies / Power) territory economy,
+ * upkeep/starvation rules, and Barracks unit recruitment definitions.
+ * Per-structure build costs live on each structure's UIFStructureDataAsset.
  */
 UCLASS(BlueprintType)
 class IRONFIELD_API UIFEconomyConfig : public UPrimaryDataAsset
@@ -69,60 +78,73 @@ class IRONFIELD_API UIFEconomyConfig : public UPrimaryDataAsset
 public:
 	UIFEconomyConfig();
 
-	// Equal starting balances for TeamA and TeamB.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting", meta = (ClampMin = "0"))
+	/** Starting Supplies granted equally to Team A and Team B at match start. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting Resources", meta = (ClampMin = "0"))
 	int32 StartingSupplies = 250;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting", meta = (ClampMin = "0"))
+	/** Starting Power granted equally to Team A and Team B at match start. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting Resources", meta = (ClampMin = "0"))
 	int32 StartingPower = 50;
 
-	// Economy cycle timer and passive territory/Keep/structure income rates.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "1.0"))
+	/** Interval between economy income and unit upkeep ticks (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1.0", DisplayName = "Economy Cycle Interval (s)"))
 	float EconomyCycleIntervalSeconds = 5.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "0"))
+	/** Passive Supplies generated each cycle by a standing Keep. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "0"))
 	int32 KeepBaseSuppliesPerCycle = 15;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "0"))
+	/** Passive Power generated each cycle by a standing Keep. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "0"))
 	int32 KeepBasePowerPerCycle = 5;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "0"))
+	/** Passive Supplies generated each cycle per owned territory. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "0"))
 	int32 TerritorySuppliesPerCycle = 10;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "1"))
+	/** Base Supplies generated each cycle by a Supply Bay before any Bonus Pad multiplier. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1"))
 	int32 SupplyBayBaseSuppliesPerCycle = 15;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "1"))
+	/** Base Power generated each cycle by a Power Extractor before any Bonus Pad multiplier. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1"))
 	int32 PowerExtractorBasePowerPerCycle = 12;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Cycle", meta = (ClampMin = "1.0"))
+	/** Default yield multiplier applied when an economy structure sits on a matching Bonus Pad (e.g., 1.75 = +75%). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1.0", DisplayName = "Default Bonus Pad Multiplier"))
 	float DefaultBonusZoneMultiplier = 1.75f;
 
-	// Building costs and demolish refund ratio.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Buildings", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	/** Fraction of a structure's BuildCost refunded when demolished (0.5 = 50% refund). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Buildings", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "Demolish Refund Ratio (0-1)"))
 	float DemolishRefundRatio = 0.5f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Buildings")
-	TMap<EIFStructureType, FIFResourceBundle> StructureCosts;
-
-	// Recruitment costs and combat unit Supplies upkeep per cycle.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0"))
-	int32 CombatUnitRecruitSuppliesCost = 60;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0"))
-	int32 CombatUnitRecruitPowerCost = 0;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0.5"))
-	float RecruitDurationSeconds = 5.f;
-
+	/** Single source of truth for all recruitable units, their costs, training times, and team Blueprints. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment")
 	TArray<FIFUnitProductionDefinition> UnitProductionDefinitions;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep", meta = (ClampMin = "0"))
-	int32 CombatUnitSuppliesUpkeepPerCycle = 2;
+	/** Supplies consumed per economy cycle by each living combat soldier. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep & Starvation", meta = (ClampMin = "0"))
+	int32 CombatUnitSuppliesUpkeepPerCycle = 3;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep", meta = (ClampMin = "0.1", ClampMax = "1.0"))
+	/** Max-health cap multiplier applied to starving units (0.7 = 70% max HP). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep & Starvation", meta = (ClampMin = "0.1", ClampMax = "1.0", DisplayName = "Starvation Max HP Multiplier"))
 	float StarvationMaxHealthMultiplier = 0.7f;
+
+	/** Melee damage multiplier applied to starving units (0.8 = 80% damage). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep & Starvation", meta = (ClampMin = "0.3", ClampMax = "1.0", DisplayName = "Starvation Damage Multiplier"))
+	float StarvationDamageMultiplier = 0.80f;
+
+	/** Movement speed multiplier applied to starving units (0.82 = 82% speed). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep & Starvation", meta = (ClampMin = "0.3", ClampMax = "1.0", DisplayName = "Starvation Move Speed Multiplier"))
+	float StarvationMoveSpeedMultiplier = 0.82f;
+
+	/** Consecutive deficit cycles before starving units begin taking attrition damage. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep & Starvation", meta = (ClampMin = "0", ClampMax = "10"))
+	int32 StarvationGraceCycles = 2;
+
+	/** Fraction of max health lost per cycle by starving units after grace cycles expire (0.08 = 8% HP/cycle). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep & Starvation", meta = (ClampMin = "0.0", ClampMax = "0.5", DisplayName = "Starvation Attrition Per Cycle (0-0.5)"))
+	float StarvationAttritionPercentPerCycle = 0.08f;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Economy")
 	FIFResourceBundle GetStartingBundle() const;

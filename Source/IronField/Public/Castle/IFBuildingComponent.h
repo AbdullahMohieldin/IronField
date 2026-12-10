@@ -114,6 +114,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "IronField|Build")
 	bool DemolishSelectedStructure();
 
+	UFUNCTION(BlueprintCallable, Category = "IronField|Build")
+	bool RepairSelectedStructure();
+
 	UFUNCTION(BlueprintPure, Category = "IronField|Build|Selection")
 	class AIFGateDoor* ResolveGateDoorForStructure(AIFStructure* TargetStructure) const;
 

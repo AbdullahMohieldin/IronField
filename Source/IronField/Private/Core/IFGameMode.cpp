@@ -1,10 +1,12 @@
 #include "Core/IFGameMode.h"
 
+#include "AI/Commander/IFCommanderBaseBuilder.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFPlayerCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFGameState.h"
+#include "Core/IFLog.h"
 #include "Core/IFPlayerController.h"
 #include "Economy/IFEconomyConfig.h"
 #include "Economy/IFEconomySubsystem.h"
@@ -125,6 +127,29 @@ void AIFGameMode::EvaluateTerritoryMatchOutcome()
 	}
 }
 
+float AIFGameMode::ComputeScaledHeroRespawnDelay(bool bIsTeamBHero)
+{
+	const UWorld* const World = GetWorld();
+	const double Now = IsValid(World) ? World->GetTimeSeconds() : 0.0;
+
+	int32& Streak = bIsTeamBHero ? TeamBRespawnStreak : TeamARespawnStreak;
+	const double LastRespawnTime = bIsTeamBHero ? TeamBLastRespawnTimeSeconds : TeamALastRespawnTimeSeconds;
+
+	if (LastRespawnTime >= 0.0 && (Now - LastRespawnTime) <= static_cast<double>(HeroRespawnEscalationWindowSeconds))
+	{
+		++Streak;
+	}
+	else
+	{
+		Streak = 0;
+	}
+
+	const float ClampedBase = FMath::Max(1.f, BaseHeroRespawnDelaySeconds);
+	const float ClampedMax = FMath::Max(ClampedBase, MaxHeroRespawnDelaySeconds);
+	const float ClampedStep = FMath::Max(0.f, HeroRespawnEscalationStepSeconds);
+	return FMath::Clamp(ClampedBase + static_cast<float>(Streak) * ClampedStep, ClampedBase, ClampedMax);
+}
+
 void AIFGameMode::RequestHeroRespawn(AIFBaseCharacter* DeadHero)
 {
 	AIFGameState* const GS = GetGameState<AIFGameState>();
@@ -141,12 +166,14 @@ void AIFGameMode::RequestHeroRespawn(AIFBaseCharacter* DeadHero)
 		return;
 	}
 
+	const float RespawnDelay = ComputeScaledHeroRespawnDelay(bIsTeamBHero);
+
 	if (!bIsTeamBHero)
 	{
 		const bool bHasStandingTeamAKeep = IsValid(GS->FindNearestOwnedTerritoryWithKeep(DeadHero->GetGenericTeamId(), DeadHero->GetActorLocation()));
 		if (bHasStandingTeamAKeep)
 		{
-			TeamAHeroRespawnSecondsRemaining = FMath::Max(1, FMath::CeilToInt(HeroRespawnDelaySeconds));
+			TeamAHeroRespawnSecondsRemaining = FMath::Max(1, FMath::CeilToInt(RespawnDelay));
 			GS->SetPlayerRespawnCountdownSeconds(TeamAHeroRespawnSecondsRemaining);
 			World->GetTimerManager().SetTimer(
 				TeamAHeroRespawnCountdownTimerHandle,
@@ -165,7 +192,7 @@ void AIFGameMode::RequestHeroRespawn(AIFBaseCharacter* DeadHero)
 	World->GetTimerManager().SetTimer(
 		TeamTimerHandle,
 		FTimerDelegate::CreateUObject(this, &AIFGameMode::ExecuteHeroRespawn, HeroWeak),
-		HeroRespawnDelaySeconds,
+		RespawnDelay,
 		false);
 }
 
@@ -213,6 +240,17 @@ void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
 	{
 		const FTransform SpawnXf = RespawnTerritory->GetHeroRespawnTransform();
 		Hero->RespawnAtCastle(SpawnXf.GetLocation(), SpawnXf.Rotator());
+		if (const UWorld* const World = GetWorld())
+		{
+			if (bIsTeamBHero)
+			{
+				TeamBLastRespawnTimeSeconds = World->GetTimeSeconds();
+			}
+			else
+			{
+				TeamALastRespawnTimeSeconds = World->GetTimeSeconds();
+			}
+		}
 		return;
 	}
 
@@ -266,6 +304,11 @@ void AIFGameMode::TickTerritoryHealing()
 		const AIFTerritory* const Territory = GS->FindTerritoryAtLocation(Character->GetActorLocation());
 		if (IsValid(Territory) && Territory->GetGenericTeamId() == CharTeam && Territory->HasActiveKeep())
 		{
+			const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>();
+			if (IsValid(Economy) && Economy->IsTeamStarving(CharTeam.GetId()))
+			{
+				continue;
+			}
 			Health->ApplyHealing(Health->GetMaxHealth() * HealFractionPerTick);
 		}
 	}
@@ -282,5 +325,21 @@ void AIFGameMode::DebugDefeat()
 {
 #if !UE_BUILD_SHIPPING
 	EndMatch(EIFGameResult::Defeat);
+#endif
+}
+
+void AIFGameMode::DebugBuildDuskTemplate(int32 TemplateIndex)
+{
+#if !UE_BUILD_SHIPPING
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			Economy->Add(IFTeamIds::TeamB, EIFResourceType::Supplies, 3000);
+			Economy->Add(IFTeamIds::TeamB, EIFResourceType::Power, 1000);
+		}
+		const int32 Built = FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(World, TemplateIndex);
+		UE_LOG(LogIronField, Log, TEXT("[IF-Debug] DebugBuildDuskTemplate(%d) built %d structures."), TemplateIndex, Built);
+	}
 #endif
 }

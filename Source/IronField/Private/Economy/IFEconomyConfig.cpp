@@ -8,7 +8,7 @@ namespace
 	constexpr TCHAR DefaultTeamAUnitClassPath[] = TEXT("/Game/IronField/Characters/Units/BP_Unit_TeamA.BP_Unit_TeamA_C");
 	constexpr TCHAR DefaultTeamBUnitClassPath[] = TEXT("/Game/IronField/Characters/Units/BP_Unit_TeamB.BP_Unit_TeamB_C");
 
-	FIFUnitProductionDefinition MakeDefaultCombatUnitDefinition(const UIFEconomyConfig& Config)
+	FIFUnitProductionDefinition MakeDefaultCombatUnitDefinition()
 	{
 		FIFUnitProductionDefinition Def;
 		Def.UnitId = FName(TEXT("Soldier"));
@@ -16,37 +16,37 @@ namespace
 		Def.DisplayName = NSLOCTEXT("IronFieldRecruit", "SoldierDisplayName", "Soldier");
 		Def.TeamAUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultTeamAUnitClassPath));
 		Def.TeamBUnitClass = TSoftClassPtr<AIFBaseCharacter>(FSoftObjectPath(DefaultTeamBUnitClassPath));
-		Def.Cost.Supplies = FMath::Max(0, Config.CombatUnitRecruitSuppliesCost);
-		Def.Cost.Power = FMath::Max(0, Config.CombatUnitRecruitPowerCost);
-		Def.ProductionDurationSeconds = FMath::Max(0.5f, Config.RecruitDurationSeconds);
+		Def.Cost.Supplies = 60;
+		Def.Cost.Power = 0;
+		Def.ProductionDurationSeconds = 5.f;
 		Def.RequiredCapability = EIFProductionCapability::Military;
 		Def.SpawnClearanceBonusCm = 120.f;
 		Def.SpawnZOffsetCm = 98.f;
 		return Def;
 	}
+
+	FIFResourceBundle GetFallbackStructureCost(EIFStructureType StructureType)
+	{
+		FIFResourceBundle Cost;
+		switch (StructureType)
+		{
+		case EIFStructureType::WallSegment: Cost.Supplies = 20;  Cost.Power = 0;  break;
+		case EIFStructureType::WallCorner:  Cost.Supplies = 25;  Cost.Power = 0;  break;
+		case EIFStructureType::Gate:        Cost.Supplies = 40;  Cost.Power = 0;  break;
+		case EIFStructureType::GuardTower:  Cost.Supplies = 60;  Cost.Power = 25; break;
+		case EIFStructureType::Keep:        Cost.Supplies = 200; Cost.Power = 50; break;
+		case EIFStructureType::Farm:        Cost.Supplies = 70;  Cost.Power = 0;  break;
+		case EIFStructureType::GoldMine:    Cost.Supplies = 80;  Cost.Power = 0;  break;
+		case EIFStructureType::Barracks:    Cost.Supplies = 100; Cost.Power = 20; break;
+		default:                            break;
+		}
+		return Cost;
+	}
 }
 
 UIFEconomyConfig::UIFEconomyConfig()
 {
-	auto AddCost = [this](EIFStructureType Type, int32 Supplies, int32 Power)
-	{
-		FIFResourceBundle Cost;
-		Cost.Supplies = Supplies;
-		Cost.Power = Power;
-		StructureCosts.Add(Type, Cost);
-	};
-
-	// Default Supplies/Power costs for all buildable structures.
-	AddCost(EIFStructureType::WallSegment, 20, 0);
-	AddCost(EIFStructureType::WallCorner, 25, 0);
-	AddCost(EIFStructureType::Gate, 40, 0);
-	AddCost(EIFStructureType::GuardTower, 60, 25);
-	AddCost(EIFStructureType::Keep, 200, 50);
-	AddCost(EIFStructureType::Farm, 70, 0);
-	AddCost(EIFStructureType::GoldMine, 80, 0);
-	AddCost(EIFStructureType::Barracks, 100, 20);
-
-	UnitProductionDefinitions.Add(MakeDefaultCombatUnitDefinition(*this));
+	UnitProductionDefinitions.Add(MakeDefaultCombatUnitDefinition());
 }
 
 FIFResourceBundle UIFEconomyConfig::GetStartingBundle() const
@@ -59,18 +59,18 @@ FIFResourceBundle UIFEconomyConfig::GetStartingBundle() const
 
 FIFResourceBundle UIFEconomyConfig::GetStructureCost(EIFStructureType StructureType, const UIFStructureDataAsset* StructureData) const
 {
-	if (const FIFResourceBundle* const ConfiguredCost = StructureCosts.Find(StructureType))
-	{
-		return *ConfiguredCost;
-	}
-
-	FIFResourceBundle FallbackCost;
 	if (IsValid(StructureData))
 	{
-		FallbackCost.Supplies = FMath::Max(0, StructureData->SuppliesCost);
-		FallbackCost.Power = FMath::Max(0, StructureData->PowerCost);
+		FIFResourceBundle Cost;
+		Cost.Supplies = FMath::Max(0, StructureData->BuildCost.Supplies);
+		Cost.Power = FMath::Max(0, StructureData->BuildCost.Power);
+		if (!Cost.IsZero())
+		{
+			return Cost;
+		}
 	}
-	return FallbackCost;
+
+	return GetFallbackStructureCost(StructureType);
 }
 
 FName UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType UnitType)
@@ -91,7 +91,7 @@ void UIFEconomyConfig::GetAllUnitProductionDefinitions(TArray<FIFUnitProductionD
 		return;
 	}
 
-	OutDefinitions.Add(MakeDefaultCombatUnitDefinition(*this));
+	OutDefinitions.Add(MakeDefaultCombatUnitDefinition());
 }
 
 bool UIFEconomyConfig::FindUnitProductionDefinition(FName UnitId, FIFUnitProductionDefinition& OutDefinition) const
@@ -112,7 +112,7 @@ bool UIFEconomyConfig::FindUnitProductionDefinition(FName UnitId, FIFUnitProduct
 
 	if (UnitProductionDefinitions.IsEmpty() && UnitId == FName(TEXT("Soldier")))
 	{
-		OutDefinition = MakeDefaultCombatUnitDefinition(*this);
+		OutDefinition = MakeDefaultCombatUnitDefinition();
 		return true;
 	}
 

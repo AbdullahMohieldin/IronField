@@ -46,6 +46,7 @@ void UIFTacticalHUDWidget::NativeConstruct()
 		StructureActionBarWidget->SetStyleAsset(StyleAsset);
 		StructureActionBarWidget->OnMoveRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleMoveStructureRequested);
 		StructureActionBarWidget->OnDemolishRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleDemolishStructureRequested);
+		StructureActionBarWidget->OnRepairRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRepairStructureRequested);
 		StructureActionBarWidget->OnToggleGateRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleToggleGateRequested);
 		StructureActionBarWidget->OnRecruitCombatUnitRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRecruitCombatUnitRequested);
 	}
@@ -318,7 +319,8 @@ void UIFTacticalHUDWidget::HandleBuildPlacementValidityChanged(bool bIsValidPlac
 		switch (Building->GetLastInvalidReason())
 		{
 		case EIFPlacementInvalidReason::OutsideOwnedTerritory:    StatusText = NSLOCTEXT("IronFieldTactical", "BuildOutsideTerr", "OUTSIDE TERRITORY"); break;
-		case EIFPlacementInvalidReason::HeroNotInTerritory:       StatusText = NSLOCTEXT("IronFieldTactical", "BuildHeroOut", "MOVE COMMANDER INTO TERRITORY"); break;
+		case EIFPlacementInvalidReason::NoStandingKeep:           StatusText = NSLOCTEXT("IronFieldTactical", "BuildNoKeep", "REQUIRES STANDING KEEP"); break;
+		case EIFPlacementInvalidReason::HeroNotInTerritory:       StatusText = NSLOCTEXT("IronFieldTactical", "BuildHeroOut", "KEEP COMMANDER OR UNITS IN TERRITORY"); break;
 		case EIFPlacementInvalidReason::KeepAlreadyExists:        StatusText = NSLOCTEXT("IronFieldTactical", "BuildKeepExists", "TERRITORY ALREADY HAS A KEEP"); break;
 		case EIFPlacementInvalidReason::TooCloseToFlag:           StatusText = NSLOCTEXT("IronFieldTactical", "BuildFlag", "TOO CLOSE TO FLAG"); break;
 		case EIFPlacementInvalidReason::SlopeTooSteep:            StatusText = NSLOCTEXT("IronFieldTactical", "BuildSlopeSteep", "TERRAIN TOO STEEP"); break;
@@ -417,6 +419,14 @@ void UIFTacticalHUDWidget::HandleDemolishStructureRequested()
 	}
 }
 
+void UIFTacticalHUDWidget::HandleRepairStructureRequested()
+{
+	if (UIFBuildingComponent* const Building = BoundBuildingComponent.Get())
+	{
+		Building->RepairSelectedStructure();
+	}
+}
+
 void UIFTacticalHUDWidget::HandleToggleGateRequested()
 {
 	if (const UIFBuildingComponent* const Building = BoundBuildingComponent.Get())
@@ -467,6 +477,7 @@ void UIFTacticalHUDWidget::HandleResourceBalanceChanged(uint8 TeamId, EIFResourc
 	if (TeamId == IFTeamIds::TeamA && IsValid(StructureActionBarWidget))
 	{
 		StructureActionBarWidget->RefreshRecruitmentStatus();
+		StructureActionBarWidget->RefreshRepairStatus();
 	}
 }
 
@@ -563,6 +574,7 @@ void UIFTacticalHUDWidget::ShowOrderToast(EIFTacticalOrderType OrderType)
 	case EIFTacticalOrderType::BuildStructure:    Label = NSLOCTEXT("IronFieldTactical", "OrderBuild", "Structure Constructed"); break;
 	case EIFTacticalOrderType::RelocateStructure: Label = NSLOCTEXT("IronFieldTactical", "OrderRelocate", "Structure Relocated"); break;
 	case EIFTacticalOrderType::DemolishStructure: Label = NSLOCTEXT("IronFieldTactical", "OrderDemolish", "Structure Demolished"); break;
+	case EIFTacticalOrderType::RepairStructure:   Label = NSLOCTEXT("IronFieldTactical", "OrderRepair", "Repairing Structure"); break;
 	default:                                      HideOrderToast(); return;
 	}
 

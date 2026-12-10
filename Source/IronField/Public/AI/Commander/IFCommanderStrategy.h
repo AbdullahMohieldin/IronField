@@ -1,140 +1,194 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/Commander/IFCommanderPersonalityDataAsset.h"
+#include "AI/Commander/IFFortressTemplateDataAsset.h"
+#include "Economy/IFEconomyTypes.h"
+#include "Math/RandomStream.h"
 
-class AActor;
-class AIFBaseCharacter;
-class AIFUnitCharacter;
-class AIFStructure;
-class AIFTerritory;
-
-enum class EIFCommanderStrategicPlan : uint8
+/**
+ * High-level strategic intents evaluated by the Commander AI utility brain.
+ */
+enum class EIFCommanderIntent : uint8
 {
 	None,
-	DefendKeep,
-	DefendTerritory,
-	Regroup,
-	CaptureTerritory,
-	EngageArmy,
-	AttackKeep
+	Expand,
+	Fortify,
+	Recruit,
+	Defend,
+	Escort,
+	Assault
 };
 
-struct FIFCommanderStrategyConfig
+struct IRONFIELD_API FIFCommanderStrategyConfig
 {
-	float OpeningDefensiveDurationSeconds = 30.f;
-	float MinPlanCommitSeconds = 8.f;
-	float SwitchHysteresisMargin = 0.15f;
-	float ThreatEngageRadiusCm = 1600.f;
-	float KeepDefenseAlertRadiusCm = 1200.f;
-	float KeepRecentDamageWindowSeconds = 8.f;
-	float RegroupSpreadThresholdCm = 750.f;
-	float OutnumberedRegroupRatio = 0.60f;
-	float SiegeKeepOpportunityRadiusCm = 2000.f;
+	FString PersonalityLabel = TEXT("Balanced");
+
+	float ExpandWeight = 1.0f;
+	float FortifyWeight = 1.0f;
+	float RecruitWeight = 1.15f;
+	float DefendWeight = 1.25f;
+	float EscortWeight = 0.85f;
+	float AssaultWeight = 1.0f;
+
+	int32 MaxArmySize = 40;
+	int32 TargetArmySize = 14;
+	int32 MinEscortArmySize = 3;
+	int32 MinAssaultArmySize = 6;
+	int32 MaxSimultaneousRecruitQueue = 3;
+	int32 TargetEconomyStructureCount = 5;
+	int32 TargetDefenseStructureCount = 30;
+	int32 MaxBarracksCount = 2;
+	TArray<TObjectPtr<UIFFortressTemplateDataAsset>> FortressTemplates;
+
+	int32 SuppliesReserve = 20;
+	int32 PowerReserve = 15;
+
+	float DecisionIntervalSeconds = 3.0f;
+	float MinHoldSeconds = 4.0f;
+	float CommitmentDurationSeconds = 10.0f;
+	float UrgentOverrideMultiplier = 1.4f;
+	float UrgentOverrideDelta = 0.35f;
+	float OpeningGracePeriodSeconds = 20.0f;
+	float StructureDamageCooldownSeconds = 2.0f;
+
+	float LocalThreatRadiusCm = 1600.f;
+	float CriticalStructureHealthThreshold = 0.80f;
+	float RapidDamageWindowSeconds = 4.0f;
+	float RapidDamageThresholdRatio = 0.12f;
+
+	float ScoreRandomJitter = 0.06f;
+	bool bUseFixedRandomSeed = true;
+	int32 RandomSeed = 1337;
+
+	int32 EscortUnitCount = 2;
+	EIFTacticalFormationType PreferredMainFormation = EIFTacticalFormationType::Line;
+	EIFTacticalFormationType PreferredEscortFormation = EIFTacticalFormationType::Line;
+	float RetreatHealthPercent = 0.30f;
+	float ResumeHealthPercent = 0.70f;
+	float LastStandKeepHealthPercent = 0.35f;
+	float HeroEngageRadiusCm = 900.f;
+	float HeroCombatTickIntervalSeconds = 0.40f;
+
+	static FIFCommanderStrategyConfig FromPersonality(const UIFCommanderPersonalityDataAsset* Personality);
+	static FIFCommanderStrategyConfig FromPreset(EIFCommanderPersonalityPreset Preset);
+	float GetWeightForIntent(EIFCommanderIntent Intent) const;
 };
 
-struct FIFCommanderStrategicPlan
+struct IRONFIELD_API FIFCommanderBoardSnapshot
 {
-	EIFCommanderStrategicPlan Type = EIFCommanderStrategicPlan::None;
-	TWeakObjectPtr<AIFTerritory> TargetTerritory;
-	TWeakObjectPtr<AActor> TargetActor;
-	FVector ObjectiveLocation = FVector::ZeroVector;
+	double WorldTimeSeconds = 0.0;
+	double MatchElapsedSeconds = 0.0;
+
+	// TeamB Economy
+	int32 Supplies = 0;
+	int32 Power = 0;
+	int32 NetSuppliesPerCycle = 0;
+	int32 NetPowerPerCycle = 0;
+	FIFResourceBundle CombatUnitRecruitCost;
+
+	// TeamB Structures & Territory
+	int32 FriendlyKeepCount = 0;
+	int32 FriendlyBarracksCount = 0;
+	int32 FriendlyHomeBarracksCount = 0;
+	int32 FriendlyMidBarracksCount = 0;
+	int32 FriendlySupplyBayCount = 0;
+	int32 FriendlyPowerExtractorCount = 0;
+	int32 FriendlyDefenseStructureCount = 0;
+	int32 FriendlyOwnedTerritories = 0;
+	int32 NeutralTerritoryCount = 0;
+	int32 UnitSuppliesUpkeepPerCycle = 3;
+	bool bIsTeamStarving = false;
+	bool bHasAvailableEconomyPad = false;
+	float HomeFrontThreatHeat = 0.f;
+	float HomeLeftThreatHeat = 0.f;
+	float HomeRightThreatHeat = 0.f;
+	float HomeRearThreatHeat = 0.f;
+	float MidThreatHeat = 0.f;
+	bool bHasCapturedMidTerritory = false;
+	bool bHasCapturedMidTerritoryNeedingKeep = false;
+	bool bHasFriendlyPresenceInMidTerritory = false;
+	bool bMidTerritoryNeedsBuildOrFortify = false;
+	bool bFortressHasGateAndTowers = false;
+	EIFCommanderPersonalityPreset ActivePersonalityPreset = EIFCommanderPersonalityPreset::Balanced;
+
+	// Adaptive siege scaling from assault history
+	int32 ConsecutiveFailedAssaults = 0;
+	int32 EffectiveMinAssaultArmySize = 6;
+	int32 AdaptiveTargetArmySize = 14;
+	bool bEnemyPerimeterFortified = false;
+
+	// Forces
+	int32 FriendlyCombatUnits = 0;
+	int32 QueuedCombatUnits = 0;
+	int32 EnemyCombatants = 0;
+	bool bCommanderAlive = false;
+	float CommanderHealthPercent = 1.f;
+	bool bHasEnemyKeep = false;
+
+	// Local Threat Around TeamB Territory / Keep / Structures
+	int32 LocalAttackerCount = 0;
+	int32 LocalDefenderCount = 0;
+	float FriendlyKeepHealthPercent = 1.f;
+	float LowestCriticalStructureHealthPercent = 1.f;
+	float CriticalStructureRecentDamageRatio = 0.f;
+	bool bAnyFriendlyTerritoryContested = false;
+
+	// Build-site backoff flags (prevents Expand/Fortify from looping when no valid site is available)
+	bool bExpandOnBackoff = false;
+	bool bFortifyOnBackoff = false;
+};
+
+struct IRONFIELD_API FIFCommanderIntentScore
+{
+	EIFCommanderIntent Intent = EIFCommanderIntent::None;
+	float RawScore = 0.f;
+	float WeightedScore = 0.f;
+	FString Reason;
+};
+
+struct IRONFIELD_API FIFCommanderDecision
+{
+	EIFCommanderIntent Intent = EIFCommanderIntent::None;
 	float Score = 0.f;
 	double StartedTimeSeconds = -1000.0;
+	double WindowStartTimeSeconds = -1000.0;
+	FString Reason;
+	bool bIntentChanged = false;
+	bool bWasUrgentOverride = false;
 
 	void Reset()
 	{
-		Type = EIFCommanderStrategicPlan::None;
-		TargetTerritory.Reset();
-		TargetActor.Reset();
-		ObjectiveLocation = FVector::ZeroVector;
+		Intent = EIFCommanderIntent::None;
 		Score = 0.f;
 		StartedTimeSeconds = -1000.0;
+		WindowStartTimeSeconds = -1000.0;
+		Reason.Reset();
+		bIntentChanged = false;
+		bWasUrgentOverride = false;
 	}
 
-	bool IsValidPlan() const
+	bool IsValid() const
 	{
-		return Type != EIFCommanderStrategicPlan::None;
+		return Intent != EIFCommanderIntent::None;
 	}
-
-	bool MatchesObjective(const FIFCommanderStrategicPlan& Other) const
-	{
-		if (Type != Other.Type)
-		{
-			return false;
-		}
-		if (TargetTerritory.Get() != Other.TargetTerritory.Get())
-		{
-			return false;
-		}
-		if (Type == EIFCommanderStrategicPlan::EngageArmy || Type == EIFCommanderStrategicPlan::AttackKeep)
-		{
-			return TargetActor.Get() == Other.TargetActor.Get();
-		}
-		return true;
-	}
-};
-
-struct FIFCommanderBattlefieldSnapshot
-{
-	double WorldTimeSeconds = 0.0;
-	bool bInOpeningPhase = false;
-
-	bool bCommanderAlive = false;
-	bool bCommanderRetreating = false;
-	FVector CommanderLocation = FVector::ZeroVector;
-
-	TArray<AIFUnitCharacter*> AliveFriendlyUnits;
-	TArray<AIFBaseCharacter*> AliveEnemyCombatants;
-	FVector ArmyCentroid = FVector::ZeroVector;
-	float ArmyAverageSpreadCm = 0.f;
-
-	TWeakObjectPtr<AIFTerritory> PrimaryFriendlyKeepTerritory;
-	TWeakObjectPtr<AIFStructure> PrimaryFriendlyKeep;
-	float FriendlyKeepHealthPercent = 1.f;
-	float SecondsSinceFriendlyKeepDamaged = TNumericLimits<float>::Max();
-
-	TWeakObjectPtr<AIFTerritory> ThreatenedKeepTerritory;
-	TWeakObjectPtr<AIFBaseCharacter> NearestKeepInvader;
-	int32 KeepInvaderCount = 0;
-	bool bKeepRecentlyDamaged = false;
-	bool bKeepFlagThreatened = false;
-
-	TWeakObjectPtr<AIFTerritory> ThreatenedNonKeepTerritory;
-	TWeakObjectPtr<AIFBaseCharacter> NearestTerritoryInvader;
-	int32 TerritoryInvaderCount = 0;
-	bool bNonKeepFlagThreatened = false;
-
-	TWeakObjectPtr<AIFTerritory> BestNeutralTerritory;
-	float BestNeutralDistCm = 0.f;
-
-	TWeakObjectPtr<AIFTerritory> BestUnfortifiedEnemyTerritory;
-	float BestUnfortifiedEnemyDistCm = 0.f;
-
-	TWeakObjectPtr<AIFTerritory> BestEnemyKeepTerritory;
-	TWeakObjectPtr<AIFStructure> BestEnemyKeep;
-	float BestEnemyKeepDistCm = 0.f;
-
-	TWeakObjectPtr<AIFBaseCharacter> NearestLocalEnemyThreat;
-	float NearestLocalEnemyThreatDistCm = 0.f;
-	int32 LocalEnemyThreatCount = 0;
-
-	float EconomicExpansionBonus = 0.f;
 };
 
 class IRONFIELD_API FIFCommanderStrategicEvaluator
 {
 public:
-	static const TCHAR* PlanToString(EIFCommanderStrategicPlan PlanType);
-	static bool IsEmergencyPlan(EIFCommanderStrategicPlan PlanType);
+	static const TCHAR* IntentToString(EIFCommanderIntent Intent);
 
-	static bool IsPlanStillValid(
-		const FIFCommanderStrategicPlan& Plan,
-		const FIFCommanderBattlefieldSnapshot& Snapshot,
-		const FIFCommanderStrategyConfig& Config);
-
-	static FIFCommanderStrategicPlan Evaluate(
-		const FIFCommanderBattlefieldSnapshot& Snapshot,
-		const FIFCommanderStrategicPlan& CurrentPlan,
+	static FIFCommanderIntentScore ScoreIntent(
+		EIFCommanderIntent Intent,
+		const FIFCommanderBoardSnapshot& Snapshot,
 		const FIFCommanderStrategyConfig& Config,
-		bool bEmergencyTriggered = false);
+		FRandomStream& RandStream);
+
+	static FIFCommanderDecision Evaluate(
+		const FIFCommanderBoardSnapshot& Snapshot,
+		const FIFCommanderDecision& CurrentDecision,
+		const FIFCommanderStrategyConfig& Config,
+		FRandomStream& RandStream,
+		bool bEventTriggered = false);
 };

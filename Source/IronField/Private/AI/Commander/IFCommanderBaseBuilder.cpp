@@ -1,0 +1,1740 @@
+#include "AI/Commander/IFCommanderBaseBuilder.h"
+
+#include "AI/Commander/IFFortressTemplateDataAsset.h"
+#include "Castle/IFBuildingSnapSolver.h"
+#include "Castle/IFGateDoor.h"
+#include "Castle/IFStructure.h"
+#include "Castle/IFStructureBounds.h"
+#include "Castle/IFStructureDataAsset.h"
+#include "Castle/IFStructurePlacementService.h"
+#include "Castle/IFTerritory.h"
+#include "Character/IFBaseCharacter.h"
+#include "Combat/IFTeamTypes.h"
+#include "Components/BoxComponent.h"
+#include "Core/IFGameState.h"
+#include "Core/IFLog.h"
+#include "Economy/IFEconomyBonusZone.h"
+#include "Economy/IFEconomySubsystem.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Stats/IFHealthComponent.h"
+
+namespace
+{
+	constexpr TCHAR KeepAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Keep.DA_Structure_Keep");
+	constexpr TCHAR BarracksAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Barracks.DA_Structure_Barracks");
+	constexpr TCHAR SupplyBayAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Farm.DA_Structure_Farm");
+	constexpr TCHAR PowerExtractorAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_GoldMine.DA_Structure_GoldMine");
+	constexpr TCHAR GuardTowerAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_GuardTower.DA_Structure_GuardTower");
+	constexpr TCHAR WallSegmentAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_WallSegment.DA_Structure_WallSegment");
+	constexpr TCHAR WallCornerAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_WallCorner.DA_Structure_WallCorner");
+	constexpr TCHAR GateAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Gate.DA_Structure_Gate");
+
+	constexpr TCHAR CitadelTemplatePath[] = TEXT("/Game/IronField/AI/Commander/Templates/DA_Fortress_CitadelBox.DA_Fortress_CitadelBox");
+	constexpr TCHAR ForwardBastionTemplatePath[] = TEXT("/Game/IronField/AI/Commander/Templates/DA_Fortress_ForwardBastion.DA_Fortress_ForwardBastion");
+	constexpr TCHAR MidfieldStrongholdTemplatePath[] = TEXT("/Game/IronField/AI/Commander/Templates/DA_Fortress_MidfieldStronghold.DA_Fortress_MidfieldStronghold");
+
+	constexpr float BonusPadSnapRadiusCm = 110.f;
+	constexpr float ConnectorSnapRadiusCm = 110.f;
+
+	// Deterministic Keep & Barracks keep-out geometry (cm).
+	constexpr float KeepKeepOutRadiusCm = 420.f;
+	constexpr float PerimeterKeepKeepOutRadiusCm = 270.f;
+	constexpr float PerimeterRespawnKeepOutRadiusCm = 180.f;
+	constexpr float PerimeterBarracksKeepOutRadiusCm = 230.f;
+	constexpr float KeepRespawnKeepOutRadiusCm = 300.f;
+	constexpr float BarracksKeepOutRadiusCm = 350.f;
+	constexpr float BarracksRallyBackwardMarginCm = 110.f;
+	constexpr float BarracksRallyForwardLengthCm = 620.f;
+	constexpr float BarracksRallyHalfWidthCm = 230.f;
+
+	struct FIFReservedTemplateSlot
+	{
+		FVector WorldLocation = FVector::ZeroVector;
+		float WorldYawDegrees = 0.f;
+		float ReservedRadiusCm = 180.f;
+		EIFStructureType StructureType = EIFStructureType::WallSegment;
+		const UIFStructureDataAsset* StructureData = nullptr;
+	};
+
+	UIFStructureDataAsset* LoadStructureDataAsset(EIFStructureType Type)
+	{
+		const TCHAR* Path = nullptr;
+		switch (Type)
+		{
+		case EIFStructureType::Keep:        Path = KeepAssetPath; break;
+		case EIFStructureType::Barracks:    Path = BarracksAssetPath; break;
+		case EIFStructureType::Farm:        Path = SupplyBayAssetPath; break;
+		case EIFStructureType::GoldMine:    Path = PowerExtractorAssetPath; break;
+		case EIFStructureType::GuardTower:  Path = GuardTowerAssetPath; break;
+		case EIFStructureType::WallSegment: Path = WallSegmentAssetPath; break;
+		case EIFStructureType::WallCorner:  Path = WallCornerAssetPath; break;
+		case EIFStructureType::Gate:        Path = GateAssetPath; break;
+		default: return nullptr;
+		}
+		return LoadObject<UIFStructureDataAsset>(nullptr, Path);
+	}
+
+	const UIFFortressTemplateDataAsset* LoadDefaultTemplateAsset(int32 Index)
+	{
+		const TCHAR* Path = nullptr;
+		switch (Index)
+		{
+		case 1:  Path = ForwardBastionTemplatePath; break;
+		case 2:  Path = MidfieldStrongholdTemplatePath; break;
+		case 0:
+		default: Path = CitadelTemplatePath; break;
+		}
+		return LoadObject<UIFFortressTemplateDataAsset>(nullptr, Path);
+	}
+
+	/** Canonical +X template forward direction for a territory anchored at its center (faces TeamA / battlefield front). */
+	FVector ComputeTerritoryForwardDir(const AIFTerritory* Territory)
+	{
+		if (IsValid(Territory) && Territory->IsInitiallyNeutralTerritory())
+		{
+			return FVector(-1.f, 0.f, 0.f);
+		}
+		const FVector AnchorLoc = IsValid(Territory) ? Territory->GetActorLocation() : FVector(3350.f, 0.f, 0.f);
+		FVector Dir = (FVector::ZeroVector - AnchorLoc).GetSafeNormal2D();
+		if (Dir.IsNearlyZero())
+		{
+			Dir = FVector(-1.f, 0.f, 0.f);
+		}
+		return Dir;
+	}
+
+	FVector ComputeBattlefieldForwardDir(const FVector& FromLocation)
+	{
+		if (FromLocation.IsNearlyZero(10.f))
+		{
+			return FVector(-1.f, 0.f, 0.f);
+		}
+		FVector Dir = (FVector::ZeroVector - FromLocation).GetSafeNormal2D();
+		if (Dir.IsNearlyZero())
+		{
+			Dir = FVector(-1.f, 0.f, 0.f);
+		}
+		return Dir;
+	}
+
+	bool TraceGroundAtLocation(
+		const UWorld* World,
+		const FVector& InLocation,
+		FVector& OutGroundedLocation,
+		const AActor*& OutGroundActor,
+		FVector& OutGroundNormal)
+	{
+		OutGroundedLocation = InLocation;
+		OutGroundActor = nullptr;
+		OutGroundNormal = FVector::UpVector;
+
+		if (!IsValid(World))
+		{
+			return false;
+		}
+
+		FCollisionObjectQueryParams GroundParams;
+		GroundParams.AddObjectTypesToQuery(ECC_WorldStatic);
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFCommanderBaseBuildGround), false);
+
+		FHitResult Hit;
+		const FVector Start(InLocation.X, InLocation.Y, InLocation.Z + 450.f);
+		const FVector End(InLocation.X, InLocation.Y, InLocation.Z - 650.f);
+		if (!World->LineTraceSingleByObjectType(Hit, Start, End, GroundParams, QueryParams))
+		{
+			return false;
+		}
+
+		OutGroundedLocation = Hit.ImpactPoint;
+		OutGroundActor = Hit.GetActor();
+		OutGroundNormal = Hit.ImpactNormal;
+		return true;
+	}
+
+	bool FindTeamBHomeTerritory(
+		const UWorld* World,
+		const AIFTerritory*& OutTerritory,
+		const AIFStructure*& OutKeep)
+	{
+		OutTerritory = nullptr;
+		OutKeep = nullptr;
+		if (!IsValid(World))
+		{
+			return false;
+		}
+
+		if (const AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
+		{
+			for (int32 Pass = 0; Pass < 3; ++Pass)
+			{
+				const bool bRequireDuskSide = (Pass == 0);
+				const bool bRequireNonNeutral = (Pass <= 1);
+				for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
+				{
+					const AIFTerritory* const Terr = TerrWeak.Get();
+					if (!IsValid(Terr) || Terr->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+					{
+						continue;
+					}
+					if (bRequireDuskSide && Terr->GetActorLocation().X <= 0.f)
+					{
+						continue;
+					}
+					if (bRequireNonNeutral && Terr->IsInitiallyNeutralTerritory())
+					{
+						continue;
+					}
+					if (const AIFStructure* const Keep = Terr->GetActiveKeep(); IsValid(Keep) && Keep->IsStructureAlive())
+					{
+						OutTerritory = Terr;
+						OutKeep = Keep;
+						return true;
+					}
+				}
+			}
+		}
+
+		return false;
+	}
+
+	bool IsFortificationSlotOccupied(const UWorld* World, const FVector& SlotLocation)
+	{
+		if (!IsValid(World))
+		{
+			return true;
+		}
+		constexpr float OccupiedRadiusSq = 185.f * 185.f;
+		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		{
+			const AIFStructure* const Struct = *It;
+			if (IsValid(Struct)
+				&& Struct->IsStructureAlive()
+				&& Struct->GetGenericTeamId().GetId() == IFTeamIds::TeamB
+				&& FVector::DistSquared2D(Struct->GetActorLocation(), SlotLocation) <= OccupiedRadiusSq)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	FVector TransformTemplateOffsetToWorld(
+		const AIFTerritory* Territory,
+		const FVector& CanonicalRelLoc)
+	{
+		const FVector AnchorLoc = Territory->GetActorLocation();
+		const FVector ForwardDir = ComputeTerritoryForwardDir(Territory);
+		const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+		return AnchorLoc + ForwardDir * CanonicalRelLoc.X + RightDir * CanonicalRelLoc.Y;
+	}
+
+	void GatherReservedTemplateSlotsForTerritory(
+		const UWorld* World,
+		const AIFTerritory* Territory,
+		const UIFFortressTemplateDataAsset* Template,
+		TArray<FIFReservedTemplateSlot>& OutReserved)
+	{
+		if (!IsValid(World) || !IsValid(Territory) || !IsValid(Template))
+		{
+			return;
+		}
+
+		const FVector ForwardDir = ComputeTerritoryForwardDir(Territory);
+		const float BaseYaw = ForwardDir.Rotation().Yaw;
+
+		for (const FIFFortressTemplatePiece& Piece : Template->Pieces)
+		{
+			const FVector SlotWorld = TransformTemplateOffsetToWorld(Territory, Piece.RelativeLocationCm);
+			if (IsFortificationSlotOccupied(World, SlotWorld))
+			{
+				continue;
+			}
+			const UIFStructureDataAsset* const StructData = LoadStructureDataAsset(Piece.StructureType);
+			const float Radius = UIFFortressTemplateDataAsset::ResolveDefaultReservedRadius(Piece, StructData);
+			const float WorldYaw = FRotator::NormalizeAxis(BaseYaw + Piece.RelativeYawDegrees);
+			OutReserved.Add({ SlotWorld, WorldYaw, Radius, Piece.StructureType, StructData });
+		}
+	}
+
+	void GatherAllUnbuiltTemplateReservations(
+		const UWorld* World,
+		const FIFCommanderBoardSnapshot& Snapshot,
+		const FIFCommanderStrategyConfig& Config,
+		TArray<FIFReservedTemplateSlot>& OutReserved)
+	{
+		OutReserved.Reset();
+		const AIFGameState* const GS = IsValid(World) ? World->GetGameState<AIFGameState>() : nullptr;
+		if (!IsValid(GS))
+		{
+			return;
+		}
+
+		for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
+		{
+			const AIFTerritory* const Terr = TerrWeak.Get();
+			if (!IsValid(Terr) || Terr->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+			{
+				continue;
+			}
+			if (const UIFFortressTemplateDataAsset* const Template =
+				FIFCommanderBaseBuilder::ResolveTemplateForTerritory(Terr, Snapshot, Config))
+			{
+				GatherReservedTemplateSlotsForTerritory(World, Terr, Template, OutReserved);
+			}
+		}
+	}
+
+	bool OverlapsReservedTemplateSlot(
+		const UIFStructureDataAsset* CandidateData,
+		const FVector& CandidateLocation,
+		float CandidateYawDegrees,
+		float CandidateFootprintRadiusCm,
+		TArrayView<const FIFReservedTemplateSlot> ReservedSlots,
+		float MarginCm = 30.f)
+	{
+		for (const FIFReservedTemplateSlot& Reserved : ReservedSlots)
+		{
+			const float Broadphase = Reserved.ReservedRadiusCm + CandidateFootprintRadiusCm + MarginCm;
+			if (FVector::DistSquared2D(CandidateLocation, Reserved.WorldLocation) > FMath::Square(Broadphase))
+			{
+				continue;
+			}
+			if (IsValid(CandidateData) && IsValid(Reserved.StructureData))
+			{
+				if (FIFBuildingSnapSolver::DoFootprintsOverlap2D(
+					CandidateData, CandidateLocation, CandidateYawDegrees,
+					Reserved.StructureData, Reserved.WorldLocation, Reserved.WorldYawDegrees, MarginCm))
+				{
+					return true;
+				}
+			}
+			else
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool IsPointInsideBarracksRallyCorridor(const FVector& BarracksLoc, const FVector& TestPoint)
+	{
+		const FVector ForwardDir = ComputeBattlefieldForwardDir(BarracksLoc);
+		const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+		const FVector Delta = TestPoint - BarracksLoc;
+		const float Fwd = FVector::DotProduct(Delta, ForwardDir);
+		const float Right = FVector::DotProduct(Delta, RightDir);
+		return Fwd >= -BarracksRallyBackwardMarginCm
+			&& Fwd <= BarracksRallyForwardLengthCm
+			&& FMath::Abs(Right) <= BarracksRallyHalfWidthCm;
+	}
+
+	bool IsInsideKeepOrBarracksKeepOut(
+		const UWorld* World,
+		const FVector& CandidateLocation,
+		bool bCheckBarracksRallyCorridor,
+		bool bIsPerimeterFortification = false)
+	{
+		if (!IsValid(World))
+		{
+			return true;
+		}
+
+		const float EffectiveKeepRadiusSq = FMath::Square(bIsPerimeterFortification ? PerimeterKeepKeepOutRadiusCm : KeepKeepOutRadiusCm);
+		const float EffectiveRespawnRadiusSq = FMath::Square(bIsPerimeterFortification ? PerimeterRespawnKeepOutRadiusCm : KeepRespawnKeepOutRadiusCm);
+		const float EffectiveBarracksRadiusSq = FMath::Square(bIsPerimeterFortification ? PerimeterBarracksKeepOutRadiusCm : BarracksKeepOutRadiusCm);
+
+		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		{
+			const AIFStructure* const Struct = *It;
+			if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+			{
+				continue;
+			}
+
+			const FVector StructLoc = Struct->GetActorLocation();
+			if (Struct->IsKeep())
+			{
+				if (FVector::DistSquared2D(CandidateLocation, StructLoc) < EffectiveKeepRadiusSq)
+				{
+					return true;
+				}
+				if (const AIFTerritory* const Terr = Struct->GetOwningTerritory(); IsValid(Terr))
+				{
+					const FVector RespawnLoc = Terr->GetHeroRespawnTransform().GetLocation();
+					if (FVector::DistSquared2D(CandidateLocation, RespawnLoc) < EffectiveRespawnRadiusSq)
+					{
+						return true;
+					}
+				}
+			}
+			else if (Struct->IsBarracks())
+			{
+				if (FVector::DistSquared2D(CandidateLocation, StructLoc) < EffectiveBarracksRadiusSq)
+				{
+					return true;
+				}
+				if (bCheckBarracksRallyCorridor && IsPointInsideBarracksRallyCorridor(StructLoc, CandidateLocation))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	bool IsTooCloseToBonusZones(const UWorld* World, const FVector& CandidateLocation, float ExtraMarginCm = 140.f)
+	{
+		if (!IsValid(World))
+		{
+			return false;
+		}
+		for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
+		{
+			const AIFEconomyBonusZone* const Pad = *It;
+			if (!IsValid(Pad))
+			{
+				continue;
+			}
+			const UBoxComponent* const Bounds = Pad->GetZoneBounds();
+			const float PadRadius = IsValid(Bounds)
+				? FMath::Max(Bounds->GetScaledBoxExtent().X, Bounds->GetScaledBoxExtent().Y)
+				: 160.f;
+			const float MinDist = PadRadius + ExtraMarginCm;
+			if (FVector::DistSquared2D(CandidateLocation, Pad->GetActorLocation()) < FMath::Square(MinDist))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool DoesProspectiveBarracksHaveClearRally(
+		const UWorld* World,
+		const FVector& CandidateBarracksLoc,
+		TArrayView<const FIFReservedTemplateSlot> ReservedSlots)
+	{
+		if (!IsValid(World))
+		{
+			return false;
+		}
+
+		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		{
+			const AIFStructure* const Existing = *It;
+			if (!IsValid(Existing) || !Existing->IsStructureAlive())
+			{
+				continue;
+			}
+			if (Existing->GetStructureType() == EIFStructureType::Gate)
+			{
+				continue;
+			}
+			if (IsPointInsideBarracksRallyCorridor(CandidateBarracksLoc, Existing->GetActorLocation()))
+			{
+				return false;
+			}
+		}
+
+		// Also guarantee future unbuilt template Walls/Towers never wall off this Barracks rally lane.
+		for (const FIFReservedTemplateSlot& Reserved : ReservedSlots)
+		{
+			if (Reserved.StructureType == EIFStructureType::Gate)
+			{
+				continue;
+			}
+			if (IsPointInsideBarracksRallyCorridor(CandidateBarracksLoc, Reserved.WorldLocation))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	bool CanAffordWithReservePolicy(
+		const UIFEconomySubsystem* Economy,
+		EIFStructureType StructureType,
+		const UIFStructureDataAsset* StructureData,
+		int32 ReserveSupplies,
+		int32 ReservePower)
+	{
+		if (!IsValid(Economy) || !IsValid(StructureData))
+		{
+			return false;
+		}
+		const FIFResourceBundle Cost = Economy->ResolveStructureCost(StructureType, StructureData);
+		const FIFResourceBundle Balances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+		return (Balances.Supplies - Cost.Supplies) >= ReserveSupplies
+			&& (Balances.Power - Cost.Power) >= ReservePower;
+	}
+
+	void LogBuiltStructure(const UWorld* World, const AIFStructure* BuiltStructure)
+	{
+		if (!IsValid(World) || !IsValid(BuiltStructure))
+		{
+			return;
+		}
+
+		FIFResourceBundle PostBalances;
+		if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			PostBalances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+		}
+
+		const FVector Loc = BuiltStructure->GetActorLocation();
+		UE_LOG(LogIFCommander, Log,
+			TEXT("[%.1fs] Action: Built %s at (%.0f, %.0f, %.0f) | Supplies: %d, Power: %d"),
+			World->GetTimeSeconds(),
+			FIFCommanderBaseBuilder::StructureTypeToLabel(BuiltStructure->GetStructureType()),
+			Loc.X, Loc.Y, Loc.Z,
+			PostBalances.Supplies,
+			PostBalances.Power);
+	}
+
+	AIFStructure* TryPlaceSnappedCandidate(
+		UWorld* World,
+		UIFStructureDataAsset* StructureData,
+		const FVector& RawLocation,
+		float DesiredYawDegrees,
+		bool bEnforceKeepOutAfterSnap,
+		bool bCheckBarracksRallyCorridor,
+		EIFPlacementInvalidReason& OutInvalidReason)
+	{
+		OutInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
+		if (!IsValid(World) || !IsValid(StructureData))
+		{
+			return nullptr;
+		}
+
+		FVector GroundLoc = RawLocation;
+		const AActor* GroundActor = nullptr;
+		FVector GroundNormal = FVector::UpVector;
+		if (!TraceGroundAtLocation(World, RawLocation, GroundLoc, GroundActor, GroundNormal))
+		{
+			OutInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
+			return nullptr;
+		}
+
+		const FGenericTeamId TeamBId(IFTeamIds::TeamB);
+		FIFSnapSolverScratch Scratch;
+		FIFBuildingSnapSolver::GatherAliveStructures(
+			World, TeamBId, nullptr, Scratch.AllAliveStructures, Scratch.FriendlyStructures);
+
+		FIFSnapQuery Query;
+		Query.World = World;
+		Query.Data = StructureData;
+		Query.CursorGroundLocation = GroundLoc;
+		Query.FreeYawIndex = FMath::RoundToInt(FRotator::NormalizeAxis(DesiredYawDegrees) / 90.f);
+		Query.SnapRadiusCm = ConnectorSnapRadiusCm;
+		Query.BonusPadSnapRadiusCm = BonusPadSnapRadiusCm;
+		Query.BuilderTeamId = TeamBId;
+
+		FIFSnapResult Snap = FIFBuildingSnapSolver::SolvePlacementTransform(
+			Query, Scratch.FriendlyStructures, Scratch);
+		if (!Snap.bSnapped)
+		{
+			Snap.YawDegrees = DesiredYawDegrees;
+		}
+
+		const bool bIsPerimeterPiece = (StructureData->StructureType != EIFStructureType::Barracks
+			&& StructureData->StructureType != EIFStructureType::Farm
+			&& StructureData->StructureType != EIFStructureType::GoldMine
+			&& StructureData->StructureType != EIFStructureType::Keep);
+
+		if (bEnforceKeepOutAfterSnap && IsInsideKeepOrBarracksKeepOut(World, Snap.Location, bCheckBarracksRallyCorridor, bIsPerimeterPiece))
+		{
+			OutInvalidReason = EIFPlacementInvalidReason::BlockedByObstacle;
+			return nullptr;
+		}
+
+		AIFStructure* const HostStruct = const_cast<AIFStructure*>(Snap.HostStructure.Get());
+		OutInvalidReason = EIFPlacementInvalidReason::None;
+		AIFStructure* const Built = FIFStructurePlacementService::TryPlaceStructureForTeam(
+			World,
+			TeamBId,
+			StructureData,
+			Snap.Location,
+			Snap.YawDegrees,
+			OutInvalidReason,
+			HostStruct,
+			&Snap,
+			GroundActor,
+			GroundNormal);
+
+		if (IsValid(Built))
+		{
+			LogBuiltStructure(World, Built);
+		}
+		return Built;
+	}
+
+	float ComputeSectorThreatHeat(
+		const FIFCommanderBoardSnapshot& Snapshot,
+		bool bIsMidfieldTerritory,
+		EIFBaseSector Sector)
+	{
+		if (bIsMidfieldTerritory)
+		{
+			return Snapshot.MidThreatHeat;
+		}
+
+		switch (Sector)
+		{
+		case EIFBaseSector::Front:      return Snapshot.HomeFrontThreatHeat;
+		case EIFBaseSector::LeftFlank:  return Snapshot.HomeLeftThreatHeat;
+		case EIFBaseSector::RightFlank: return Snapshot.HomeRightThreatHeat;
+		case EIFBaseSector::Rear:       return Snapshot.HomeRearThreatHeat;
+		case EIFBaseSector::Core:
+		default:                        return Snapshot.HomeFrontThreatHeat;
+		}
+	}
+
+	float EstimateStructureFootprintRadius(const UIFStructureDataAsset* Data)
+	{
+		if (!IsValid(Data))
+		{
+			return 180.f;
+		}
+		const FVector Ext = IFStructureBounds::GetFootprintExtent(Data);
+		return FMath::Max(140.f, FMath::Max(Ext.X, Ext.Y));
+	}
+
+	/**
+	 * Generates candidate XY ground coordinates inside a territory on a regular spatial lattice,
+	 * plus tight ring samples around Keep/center for high-coverage fallback scoring.
+	 */
+	void GenerateTerritorySpatialCandidates(
+		const UWorld* World,
+		const AIFTerritory* Territory,
+		float MarginFromBorderCm,
+		float GridStepCm,
+		TArray<FVector>& OutCandidates)
+	{
+		OutCandidates.Reset();
+		if (!IsValid(World) || !IsValid(Territory))
+		{
+			return;
+		}
+
+		const FVector Center = Territory->GetActorLocation();
+		// Anchor floor reference Z by tracing the ground at the territory flag (actor root Z may sit offset below the playable courtyard floor).
+		float RefFloorZ = Center.Z;
+		{
+			FVector FlagGround = Center;
+			const AActor* FlagGroundActor = nullptr;
+			FVector FlagGroundNormal = FVector::UpVector;
+			if (TraceGroundAtLocation(World, Territory->GetFlagWorldLocation(), FlagGround, FlagGroundActor, FlagGroundNormal))
+			{
+				RefFloorZ = FlagGround.Z;
+			}
+		}
+
+		const FVector ForwardDir = ComputeTerritoryForwardDir(Territory);
+		const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+		const FVector2D HalfExt = Territory->GetTerritoryHalfExtent();
+		const float MaxFwd = FMath::Max(200.f, HalfExt.X - MarginFromBorderCm);
+		const float MaxRight = FMath::Max(200.f, HalfExt.Y - MarginFromBorderCm);
+		const float Step = FMath::Max(40.f, GridStepCm);
+
+		for (float Fwd = MaxFwd; Fwd >= -MaxFwd; Fwd -= Step)
+		{
+			for (float Right = -MaxRight; Right <= MaxRight; Right += Step)
+			{
+				FVector Cand = Center + ForwardDir * Fwd + RightDir * Right;
+				Cand.Z = RefFloorZ;
+				if (!Territory->ContainsPoint2D(Cand))
+				{
+					continue;
+				}
+				FVector GroundLoc = Cand;
+				const AActor* GroundActor = nullptr;
+				FVector GroundNormal = FVector::UpVector;
+				// Reject elevated perimeter parapets/cliffs above the playable courtyard floor.
+				if (!TraceGroundAtLocation(World, Cand, GroundLoc, GroundActor, GroundNormal)
+					|| FMath::Abs(GroundLoc.Z - RefFloorZ) > 90.f)
+				{
+					continue;
+				}
+				OutCandidates.Add(GroundLoc);
+			}
+		}
+	}
+
+	AIFStructure* TryBuildResourceOnPad(
+		UWorld* World,
+		EIFStructureType StructureType,
+		EIFResourceType DesiredResource,
+		const FIFCommanderBoardSnapshot& Snapshot,
+		const FIFCommanderStrategyConfig& Config,
+		int32 ReserveSupplies,
+		int32 ReservePower,
+		TArrayView<const FIFReservedTemplateSlot> ReservedSlots,
+		FString* OutFailureReason)
+	{
+		UIFStructureDataAsset* const Data = LoadStructureDataAsset(StructureType);
+		const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
+		const AIFGameState* const GS = IsValid(World) ? World->GetGameState<AIFGameState>() : nullptr;
+		if (!IsValid(World) || !IsValid(Data) || !IsValid(Economy) || !IsValid(GS))
+		{
+			return nullptr;
+		}
+
+		if (!CanAffordWithReservePolicy(Economy, StructureType, Data, ReserveSupplies, ReservePower))
+		{
+			if (OutFailureReason && OutFailureReason->IsEmpty())
+			{
+				*OutFailureReason = FString::Printf(TEXT("%s(Pad): InsufficientResources"),
+					FIFCommanderBaseBuilder::StructureTypeToLabel(StructureType));
+			}
+			return nullptr;
+		}
+
+		TArray<const AIFEconomyBonusZone*> HomeTeamBPads;
+		TArray<const AIFEconomyBonusZone*> MidTeamBPads;
+
+		for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
+		{
+			const AIFEconomyBonusZone* const Pad = *It;
+			if (!IsValid(Pad)
+				|| Pad->GetResourceType() != DesiredResource
+				|| Pad->IsOccupiedByEconomyStructure(World))
+			{
+				continue;
+			}
+
+			const FVector PadLoc = Pad->GetActorLocation();
+			const AIFTerritory* const PadTerr = GS->FindTerritoryAtLocation(PadLoc);
+			if (!IsValid(PadTerr) || PadTerr->GetGenericTeamId().GetId() != IFTeamIds::TeamB || !PadTerr->HasActiveKeep())
+			{
+				continue;
+			}
+
+			if (PadTerr->IsInitiallyNeutralTerritory())
+			{
+				if (PadTerr->HasFriendlyBuildPresence(FGenericTeamId(IFTeamIds::TeamB)))
+				{
+					MidTeamBPads.Add(Pad);
+				}
+			}
+			else
+			{
+				HomeTeamBPads.Add(Pad);
+			}
+		}
+
+		auto TryPadList = [&](const TArray<const AIFEconomyBonusZone*>& Pads) -> AIFStructure*
+		{
+			for (const AIFEconomyBonusZone* const Pad : Pads)
+			{
+				const FVector PadLoc = Pad->GetActorLocation();
+				if (IsInsideKeepOrBarracksKeepOut(World, PadLoc, false))
+				{
+					continue;
+				}
+				const float FacingYaw = ComputeBattlefieldForwardDir(PadLoc).Rotation().Yaw;
+				EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
+				if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, Data, PadLoc, FacingYaw, true, false, InvalidReason))
+				{
+					return Built;
+				}
+				if (OutFailureReason && OutFailureReason->IsEmpty())
+				{
+					*OutFailureReason = FString::Printf(TEXT("%s(Pad): %s"),
+						FIFCommanderBaseBuilder::StructureTypeToLabel(StructureType),
+						FIFCommanderBaseBuilder::InvalidReasonToLabel(InvalidReason));
+				}
+			}
+			return nullptr;
+		};
+
+		// Prefer midfield Bonus Pads when captured & unlocked; fallback to Home pads.
+		if (AIFStructure* const BuiltMid = TryPadList(MidTeamBPads))
+		{
+			return BuiltMid;
+		}
+		return TryPadList(HomeTeamBPads);
+	}
+
+	AIFStructure* TryBuildResourceNonPadSpatial(
+		UWorld* World,
+		EIFStructureType StructureType,
+		const AIFTerritory* TargetTerritory,
+		const AIFStructure* Keep,
+		const FIFCommanderBoardSnapshot& Snapshot,
+		const FIFCommanderStrategyConfig& Config,
+		TArrayView<const FIFReservedTemplateSlot> ReservedSlots,
+		FString* OutFailureReason)
+	{
+		UIFStructureDataAsset* const Data = LoadStructureDataAsset(StructureType);
+		const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
+		if (!IsValid(World) || !IsValid(Data) || !IsValid(Economy) || !IsValid(TargetTerritory) || !TargetTerritory->HasActiveKeep())
+		{
+			return nullptr;
+		}
+
+		if (!CanAffordWithReservePolicy(Economy, StructureType, Data, Config.SuppliesReserve, Config.PowerReserve))
+		{
+			if (OutFailureReason && OutFailureReason->IsEmpty())
+			{
+				*OutFailureReason = FString::Printf(TEXT("%s(Spatial): InsufficientResources"),
+					FIFCommanderBaseBuilder::StructureTypeToLabel(StructureType));
+			}
+			return nullptr;
+		}
+
+		const FVector TerrCenter = TargetTerritory->GetActorLocation();
+		const FVector KeepLoc = IsValid(Keep) ? Keep->GetActorLocation() : TerrCenter;
+		const FVector ForwardDir = ComputeTerritoryForwardDir(TargetTerritory);
+		const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+		const float FacingYaw = ForwardDir.Rotation().Yaw;
+		const float StructRadius = EstimateStructureFootprintRadius(Data);
+		const float FlagClearRadiusSq = FMath::Square(TargetTerritory->GetFlagCaptureRadius() + StructRadius + 60.f);
+
+		TArray<FVector> Candidates;
+		GenerateTerritorySpatialCandidates(World, TargetTerritory, 200.f, 140.f, Candidates);
+
+		struct FScoredSite
+		{
+			FVector Location;
+			float Score;
+		};
+		TArray<FScoredSite> ScoredSites;
+		ScoredSites.Reserve(Candidates.Num());
+
+		for (const FVector& Cand : Candidates)
+		{
+			if (FVector::DistSquared2D(Cand, TargetTerritory->GetFlagWorldLocation()) < FlagClearRadiusSq)
+			{
+				continue;
+			}
+			if (IsInsideKeepOrBarracksKeepOut(World, Cand, true))
+			{
+				continue;
+			}
+			if (IsTooCloseToBonusZones(World, Cand, 150.f))
+			{
+				continue;
+			}
+			if (OverlapsReservedTemplateSlot(Data, Cand, FacingYaw, StructRadius, ReservedSlots, 30.f))
+			{
+				continue;
+			}
+
+			const FVector DeltaFromCenter = Cand - TerrCenter;
+			const float FwdOffset = FVector::DotProduct(DeltaFromCenter, ForwardDir);
+			const float RightOffset = FVector::DotProduct(DeltaFromCenter, RightDir);
+			const float DistToKeep = FVector::Dist2D(Cand, KeepLoc);
+
+			// Economy buildings score higher behind the front curtain, safely flanking the Keep.
+			float Score = 1.0f;
+			Score -= FwdOffset * 0.0007f;
+			Score -= FMath::Abs(DistToKeep - 640.f) * 0.0005f;
+			if (RightOffset < -200.f && Snapshot.HomeLeftThreatHeat > 0.2f)
+			{
+				Score -= Snapshot.HomeLeftThreatHeat * 0.45f;
+			}
+			if (RightOffset > 200.f && Snapshot.HomeRightThreatHeat > 0.2f)
+			{
+				Score -= Snapshot.HomeRightThreatHeat * 0.45f;
+			}
+
+			ScoredSites.Add({ Cand, Score });
+		}
+
+		ScoredSites.Sort([](const FScoredSite& A, const FScoredSite& B) { return A.Score > B.Score; });
+
+		EIFPlacementInvalidReason LastReason = EIFPlacementInvalidReason::InvalidLocation;
+		for (const FScoredSite& Site : ScoredSites)
+		{
+			EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
+			if (AIFStructure* const Built = TryPlaceSnappedCandidate(
+				World, Data, Site.Location, FacingYaw, true, true, InvalidReason))
+			{
+				return Built;
+			}
+			LastReason = InvalidReason;
+		}
+
+		if (OutFailureReason && OutFailureReason->IsEmpty())
+		{
+			*OutFailureReason = FString::Printf(TEXT("%s(Spatial): %s"),
+				FIFCommanderBaseBuilder::StructureTypeToLabel(StructureType),
+				FIFCommanderBaseBuilder::InvalidReasonToLabel(LastReason));
+		}
+		return nullptr;
+	}
+}
+
+void FIFCommanderBaseBuilder::GatherPreloadAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths)
+{
+	OutAssetPaths.AddUnique(FSoftObjectPath(KeepAssetPath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(BarracksAssetPath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(SupplyBayAssetPath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(PowerExtractorAssetPath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(GuardTowerAssetPath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(WallSegmentAssetPath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(WallCornerAssetPath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(GateAssetPath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(CitadelTemplatePath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(ForwardBastionTemplatePath));
+	OutAssetPaths.AddUnique(FSoftObjectPath(MidfieldStrongholdTemplatePath));
+}
+
+const TCHAR* FIFCommanderBaseBuilder::StructureTypeToLabel(EIFStructureType StructureType)
+{
+	switch (StructureType)
+	{
+	case EIFStructureType::Keep:        return TEXT("Keep");
+	case EIFStructureType::Barracks:    return TEXT("Barracks");
+	case EIFStructureType::Farm:        return TEXT("SupplyBay");
+	case EIFStructureType::GoldMine:    return TEXT("PowerExtractor");
+	case EIFStructureType::GuardTower:  return TEXT("GuardTower");
+	case EIFStructureType::WallSegment: return TEXT("WallSegment");
+	case EIFStructureType::WallCorner:  return TEXT("WallCorner");
+	case EIFStructureType::Gate:        return TEXT("Gate");
+	default:                            return TEXT("Structure");
+	}
+}
+
+const TCHAR* FIFCommanderBaseBuilder::InvalidReasonToLabel(EIFPlacementInvalidReason Reason)
+{
+	switch (Reason)
+	{
+	case EIFPlacementInvalidReason::None:                  return TEXT("None");
+	case EIFPlacementInvalidReason::OutsideOwnedTerritory: return TEXT("OutsideOwnedTerritory");
+	case EIFPlacementInvalidReason::NoStandingKeep:        return TEXT("NoStandingKeep");
+	case EIFPlacementInvalidReason::HeroNotInTerritory:    return TEXT("HeroNotInTerritory");
+	case EIFPlacementInvalidReason::KeepAlreadyExists:     return TEXT("KeepAlreadyExists");
+	case EIFPlacementInvalidReason::TooCloseToFlag:        return TEXT("TooCloseToFlag");
+	case EIFPlacementInvalidReason::SlopeTooSteep:         return TEXT("SlopeTooSteep");
+	case EIFPlacementInvalidReason::BlockedByObstacle:     return TEXT("BlockedByObstacle");
+	case EIFPlacementInvalidReason::BlockedByUnit:         return TEXT("BlockedByUnit");
+	case EIFPlacementInvalidReason::InsufficientResources: return TEXT("InsufficientResources");
+	case EIFPlacementInvalidReason::InvalidLocation:       return TEXT("InvalidLocation");
+	default:                                               return TEXT("Unknown");
+	}
+}
+
+const UIFFortressTemplateDataAsset* FIFCommanderBaseBuilder::ResolveTemplateForTerritory(
+	const AIFTerritory* Territory,
+	const FIFCommanderBoardSnapshot& Snapshot,
+	const FIFCommanderStrategyConfig& Config)
+{
+	const bool bIsMidfield = IsValid(Territory) && Territory->IsInitiallyNeutralTerritory();
+	const EIFTemplateTerritoryRole DesiredRole = bIsMidfield
+		? EIFTemplateTerritoryRole::Midfield
+		: EIFTemplateTerritoryRole::Home;
+
+	const bool bUnderThreatEscalation = (Snapshot.ConsecutiveFailedAssaults > 0)
+		|| (Snapshot.LocalAttackerCount > 0)
+		|| (Snapshot.HomeFrontThreatHeat > 0.1f)
+		|| (Snapshot.HomeLeftThreatHeat > 0.1f)
+		|| (Snapshot.HomeRightThreatHeat > 0.1f)
+		|| (Snapshot.HomeRearThreatHeat > 0.1f);
+
+	TArray<const UIFFortressTemplateDataAsset*, TInlineAllocator<8>> Pool;
+	for (const TObjectPtr<UIFFortressTemplateDataAsset>& Asset : Config.FortressTemplates)
+	{
+		if (IsValid(Asset))
+		{
+			Pool.Add(Asset.Get());
+		}
+	}
+	if (Pool.IsEmpty())
+	{
+		for (int32 Idx = 0; Idx < 3; ++Idx)
+		{
+			if (const UIFFortressTemplateDataAsset* const Loaded = LoadDefaultTemplateAsset(Idx))
+			{
+				Pool.Add(Loaded);
+			}
+		}
+	}
+
+	const UIFFortressTemplateDataAsset* FallbackCandidate = nullptr;
+	for (const UIFFortressTemplateDataAsset* const Template : Pool)
+	{
+		if (Template->TerritoryRole != DesiredRole && Template->TerritoryRole != EIFTemplateTerritoryRole::Any)
+		{
+			continue;
+		}
+		if (!IsValid(FallbackCandidate))
+		{
+			FallbackCandidate = Template;
+		}
+		if (!Template->SupportsPreset(Snapshot.ActivePersonalityPreset))
+		{
+			continue;
+		}
+		if (!bIsMidfield && bUnderThreatEscalation && Template->bEscalateToEnclosedUnderSiege)
+		{
+			// Skip lightweight aggressive template when Home is pressured or an assault failed; escalate to full CitadelBox.
+			continue;
+		}
+		return Template;
+	}
+
+	// Second pass if escalation skipped the only preset-matching template: pick the first non-escalating Home template (CitadelBox).
+	for (const UIFFortressTemplateDataAsset* const Template : Pool)
+	{
+		if ((Template->TerritoryRole == DesiredRole || Template->TerritoryRole == EIFTemplateTerritoryRole::Any)
+			&& !Template->bEscalateToEnclosedUnderSiege)
+		{
+			return Template;
+		}
+	}
+
+	return FallbackCandidate;
+}
+
+AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
+	UWorld* World,
+	const FIFCommanderBoardSnapshot& Snapshot,
+	const FIFCommanderStrategyConfig& Config,
+	bool bRequireReserves,
+	FString* OutFailureReason,
+	const AIFTerritory* PreferredTerritory)
+{
+	if (!IsValid(World))
+	{
+		return nullptr;
+	}
+	if (Snapshot.FriendlyKeepCount <= 0)
+	{
+		if (OutFailureReason && OutFailureReason->IsEmpty())
+		{
+			*OutFailureReason = TEXT("Barracks: NoStandingKeep");
+		}
+		return nullptr;
+	}
+
+	const AIFTerritory* TargetTerritory = PreferredTerritory;
+	const AIFStructure* Keep = nullptr;
+	if (IsValid(TargetTerritory))
+	{
+		if (TargetTerritory->GetGenericTeamId().GetId() != IFTeamIds::TeamB || !TargetTerritory->HasActiveKeep())
+		{
+			if (OutFailureReason && OutFailureReason->IsEmpty())
+			{
+				*OutFailureReason = TEXT("Barracks: NoStandingKeep");
+			}
+			return nullptr;
+		}
+		Keep = TargetTerritory->GetActiveKeep();
+	}
+	else if (!FindTeamBHomeTerritory(World, TargetTerritory, Keep))
+	{
+		return nullptr;
+	}
+
+	if (TargetTerritory->IsInitiallyNeutralTerritory()
+		&& !TargetTerritory->HasFriendlyBuildPresence(FGenericTeamId(IFTeamIds::TeamB)))
+	{
+		if (OutFailureReason && OutFailureReason->IsEmpty())
+		{
+			*OutFailureReason = TEXT("Barracks: HeroNotInTerritory");
+		}
+		return nullptr;
+	}
+
+	UIFStructureDataAsset* const BarracksData = LoadStructureDataAsset(EIFStructureType::Barracks);
+	const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>();
+	if (!IsValid(BarracksData) || !IsValid(Economy))
+	{
+		return nullptr;
+	}
+
+	const int32 ReserveS = bRequireReserves ? (Config.SuppliesReserve * 2) : 0;
+	const int32 ReserveP = bRequireReserves ? (Config.PowerReserve * 2) : 0;
+	if (!CanAffordWithReservePolicy(Economy, EIFStructureType::Barracks, BarracksData, ReserveS, ReserveP))
+	{
+		if (OutFailureReason && OutFailureReason->IsEmpty())
+		{
+			*OutFailureReason = TEXT("Barracks: InsufficientResources");
+		}
+		return nullptr;
+	}
+
+	TArray<FIFReservedTemplateSlot> ReservedSlots;
+	GatherAllUnbuiltTemplateReservations(World, Snapshot, Config, ReservedSlots);
+
+	const FVector TerrCenter = TargetTerritory->GetActorLocation();
+	const FVector KeepLoc = IsValid(Keep) ? Keep->GetActorLocation() : TerrCenter;
+	const FVector ForwardDir = ComputeTerritoryForwardDir(TargetTerritory);
+	const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+	const float BaseYaw = ForwardDir.Rotation().Yaw;
+	const float BarracksRadius = EstimateStructureFootprintRadius(BarracksData);
+	const float FlagClearRadiusSq = FMath::Square(TargetTerritory->GetFlagCaptureRadius() + BarracksRadius + 65.f);
+
+	TArray<FVector> Candidates;
+	GenerateTerritorySpatialCandidates(World, TargetTerritory, 180.f, 120.f, Candidates);
+
+	struct FScoredSite
+	{
+		FVector Location;
+		float Score;
+	};
+	TArray<FScoredSite> ScoredSites;
+	ScoredSites.Reserve(Candidates.Num());
+
+	for (const FVector& Cand : Candidates)
+	{
+		if (FVector::DistSquared2D(Cand, TargetTerritory->GetFlagWorldLocation()) < FlagClearRadiusSq)
+		{
+			continue;
+		}
+		if (IsInsideKeepOrBarracksKeepOut(World, Cand, true))
+		{
+			continue;
+		}
+		if (IsTooCloseToBonusZones(World, Cand, 140.f))
+		{
+			continue;
+		}
+		if (OverlapsReservedTemplateSlot(BarracksData, Cand, BaseYaw, BarracksRadius, ReservedSlots, 30.f))
+		{
+			continue;
+		}
+		if (!DoesProspectiveBarracksHaveClearRally(World, Cand, ReservedSlots))
+		{
+			continue;
+		}
+
+		const FVector Delta = Cand - TerrCenter;
+		const float FwdOffset = FVector::DotProduct(Delta, ForwardDir);
+		const float RightOffset = FVector::DotProduct(Delta, RightDir);
+		const float DistToKeep = FVector::Dist2D(Cand, KeepLoc);
+
+		// Score: favor flanked courtyard placement behind front walls, close enough to Gate/Keep with safe cover.
+		float Score = 1.0f;
+		Score -= FMath::Abs(DistToKeep - 620.f) * 0.0007f;
+		Score -= FMath::Abs(RightOffset) * 0.00025f;
+		if (!TargetTerritory->IsInitiallyNeutralTerritory())
+		{
+			// Keep Home Barracks inside interior courtyard rather than exposed against outer edge.
+			if (FwdOffset > 520.f)
+			{
+				Score -= 0.40f;
+			}
+		}
+		ScoredSites.Add({ Cand, Score });
+	}
+
+	ScoredSites.Sort([](const FScoredSite& A, const FScoredSite& B) { return A.Score > B.Score; });
+
+	EIFPlacementInvalidReason LastReason = EIFPlacementInvalidReason::InvalidLocation;
+	for (const FScoredSite& Site : ScoredSites)
+	{
+		EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
+		if (AIFStructure* const Built = TryPlaceSnappedCandidate(
+			World, BarracksData, Site.Location, BaseYaw, true, true, InvalidReason))
+		{
+			return Built;
+		}
+		LastReason = InvalidReason;
+	}
+
+	if (OutFailureReason && OutFailureReason->IsEmpty())
+	{
+		*OutFailureReason = FString::Printf(TEXT("Barracks: %s"), InvalidReasonToLabel(LastReason));
+	}
+	return nullptr;
+}
+
+AIFStructure* FIFCommanderBaseBuilder::TryBuildMidfieldKeep(
+	UWorld* World,
+	const FIFCommanderBoardSnapshot& Snapshot,
+	const FIFCommanderStrategyConfig& Config,
+	FString* OutFailureReason)
+{
+	const AIFGameState* const GS = IsValid(World) ? World->GetGameState<AIFGameState>() : nullptr;
+	UIFStructureDataAsset* const KeepData = LoadStructureDataAsset(EIFStructureType::Keep);
+	const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
+	if (!IsValid(World) || !IsValid(GS) || !IsValid(KeepData) || !IsValid(Economy))
+	{
+		return nullptr;
+	}
+
+	if (!CanAffordWithReservePolicy(Economy, EIFStructureType::Keep, KeepData, 0, 0))
+	{
+		if (OutFailureReason && OutFailureReason->IsEmpty())
+		{
+			*OutFailureReason = TEXT("MidfieldKeep: InsufficientResources");
+		}
+		return nullptr;
+	}
+
+	TArray<FIFReservedTemplateSlot> ReservedSlots;
+	GatherAllUnbuiltTemplateReservations(World, Snapshot, Config, ReservedSlots);
+
+	const float KeepRadius = EstimateStructureFootprintRadius(KeepData);
+
+	for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
+	{
+		const AIFTerritory* const Terr = TerrWeak.Get();
+		if (!IsValid(Terr)
+			|| Terr->GetGenericTeamId().GetId() != IFTeamIds::TeamB
+			|| !Terr->IsInitiallyNeutralTerritory()
+			|| Terr->HasActiveKeep())
+		{
+			continue;
+		}
+		if (!Terr->HasFriendlyBuildPresence(FGenericTeamId(IFTeamIds::TeamB)))
+		{
+			if (OutFailureReason && OutFailureReason->IsEmpty())
+			{
+				*OutFailureReason = TEXT("MidfieldKeep: HeroNotInTerritory");
+			}
+			continue;
+		}
+
+		const FVector TerrCenter = Terr->GetActorLocation();
+		const FVector ForwardDir = ComputeTerritoryForwardDir(Terr);
+		const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+		const float KeepYaw = ForwardDir.Rotation().Yaw;
+		const float FlagClearRadiusSq = FMath::Square(Terr->GetFlagCaptureRadius() + KeepRadius + 5.f);
+
+		TArray<FVector> Candidates;
+		GenerateTerritorySpatialCandidates(World, Terr, 240.f, 45.f, Candidates);
+
+		struct FScoredKeepSite
+		{
+			FVector Location;
+			float Score;
+		};
+		TArray<FScoredKeepSite> ScoredSites;
+
+		for (const FVector& Cand : Candidates)
+		{
+			if (FVector::DistSquared2D(Cand, Terr->GetFlagWorldLocation()) < FlagClearRadiusSq)
+			{
+				continue;
+			}
+			if (IsTooCloseToBonusZones(World, Cand, 120.f))
+			{
+				continue;
+			}
+			if (OverlapsReservedTemplateSlot(KeepData, Cand, KeepYaw, KeepRadius, ReservedSlots, 5.f))
+			{
+				continue;
+			}
+
+			const FVector Delta = Cand - TerrCenter;
+			const float FwdOffset = FVector::DotProduct(Delta, ForwardDir);
+			const float RightOffset = FVector::DotProduct(Delta, RightDir);
+
+			// Anchor Keep safely inside rear stronghold interior (negative Forward = behind Flag toward friendly Home).
+			if (FwdOffset > -260.f)
+			{
+				continue;
+			}
+
+			float MinWallDist = 2000.f;
+			for (const FIFReservedTemplateSlot& Reserved : ReservedSlots)
+			{
+				MinWallDist = FMath::Min(MinWallDist, FVector::Dist2D(Cand, Reserved.WorldLocation) - Reserved.ReservedRadiusCm);
+			}
+
+			const float Score = 1.0f
+				+ (MinWallDist * 0.002f)
+				- (FMath::Abs(RightOffset) * 0.003f)
+				- (FMath::Abs(FwdOffset + 540.f) * 0.001f);
+			ScoredSites.Add({ Cand, Score });
+		}
+
+		ScoredSites.Sort([](const FScoredKeepSite& A, const FScoredKeepSite& B) { return A.Score > B.Score; });
+
+		for (const FScoredKeepSite& Site : ScoredSites)
+		{
+			EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
+			if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, KeepData, Site.Location, KeepYaw, false, false, InvalidReason))
+			{
+				return Built;
+			}
+			if (OutFailureReason && OutFailureReason->IsEmpty())
+			{
+				*OutFailureReason = FString::Printf(TEXT("MidfieldKeep: %s"), InvalidReasonToLabel(InvalidReason));
+			}
+		}
+		if (OutFailureReason && OutFailureReason->IsEmpty())
+		{
+			*OutFailureReason = FString::Printf(TEXT("MidfieldKeep: NoValidSpatialSite (Candidates=%d, Scored=%d)"), Candidates.Num(), ScoredSites.Num());
+		}
+	}
+
+	return nullptr;
+}
+
+AIFStructure* FIFCommanderBaseBuilder::TryExecuteExpand(
+	UWorld* World,
+	const FIFCommanderBoardSnapshot& Snapshot,
+	const FIFCommanderStrategyConfig& Config,
+	FString* OutFailureReason)
+{
+	if (!IsValid(World))
+	{
+		return nullptr;
+	}
+	if (Snapshot.FriendlyKeepCount <= 0)
+	{
+		if (OutFailureReason && OutFailureReason->IsEmpty())
+		{
+			*OutFailureReason = TEXT("Expand: NoStandingKeep");
+		}
+		return nullptr;
+	}
+
+	const AIFTerritory* HomeTerritory = nullptr;
+	const AIFStructure* HomeKeep = nullptr;
+	if (!FindTeamBHomeTerritory(World, HomeTerritory, HomeKeep))
+	{
+		return nullptr;
+	}
+
+	const int32 TotalEcoStructures = Snapshot.FriendlySupplyBayCount + Snapshot.FriendlyPowerExtractorCount;
+	const bool bNeedSuppliesUrgently = Snapshot.bIsTeamStarving || (Snapshot.NetSuppliesPerCycle <= 3);
+	const bool bPreferSupplies = bNeedSuppliesUrgently
+		|| (Snapshot.NetSuppliesPerCycle <= Snapshot.NetPowerPerCycle)
+		|| (Snapshot.FriendlySupplyBayCount <= Snapshot.FriendlyPowerExtractorCount);
+
+	const EIFStructureType FirstType = bPreferSupplies ? EIFStructureType::Farm : EIFStructureType::GoldMine;
+	const EIFResourceType FirstRes = bPreferSupplies ? EIFResourceType::Supplies : EIFResourceType::Power;
+	const EIFStructureType SecondType = bPreferSupplies ? EIFStructureType::GoldMine : EIFStructureType::Farm;
+	const EIFResourceType SecondRes = bPreferSupplies ? EIFResourceType::Power : EIFResourceType::Supplies;
+
+	const int32 PadReserveS = bNeedSuppliesUrgently ? 0 : ((TotalEcoStructures >= 2) ? (Config.SuppliesReserve / 2) : 0);
+	const int32 PadReserveP = (TotalEcoStructures >= 2) ? (Config.PowerReserve / 2) : 0;
+
+	TArray<FIFReservedTemplateSlot> ReservedSlots;
+	GatherAllUnbuiltTemplateReservations(World, Snapshot, Config, ReservedSlots);
+
+	// 1. Captured neutral territory must build its Keep first to unlock Midfield buildings & walls.
+	if (Snapshot.bHasCapturedMidTerritoryNeedingKeep)
+	{
+		if (AIFStructure* const MidKeep = TryBuildMidfieldKeep(World, Snapshot, Config, OutFailureReason))
+		{
+			return MidKeep;
+		}
+		if (TotalEcoStructures >= 2 && !bNeedSuppliesUrgently)
+		{
+			return nullptr;
+		}
+	}
+
+	// 2. Claim unoccupied Bonus Pads (110 cm snap) across Keep-enabled territories.
+	if (AIFStructure* const Built = TryBuildResourceOnPad(World, FirstType, FirstRes, Snapshot, Config, PadReserveS, PadReserveP, ReservedSlots, OutFailureReason))
+	{
+		return Built;
+	}
+	if (!bNeedSuppliesUrgently)
+	{
+		if (AIFStructure* const Built = TryBuildResourceOnPad(World, SecondType, SecondRes, Snapshot, Config, PadReserveS, PadReserveP, ReservedSlots, OutFailureReason))
+		{
+			return Built;
+		}
+	}
+
+	// 3. Restrained Barracks: max 1 forward Midfield Barracks (near MidKeep) OR extra Home Barracks only if genuinely behind & queue-clogged.
+	if (Snapshot.FriendlyBarracksCount > 0 && Snapshot.FriendlyBarracksCount < Config.MaxBarracksCount && !Snapshot.bIsTeamStarving)
+	{
+		if (const AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
+		{
+			for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
+			{
+				const AIFTerritory* const Terr = TerrWeak.Get();
+				if (IsValid(Terr)
+					&& Terr->GetGenericTeamId().GetId() == IFTeamIds::TeamB
+					&& Terr->IsInitiallyNeutralTerritory()
+					&& Terr->HasActiveKeep()
+					&& Snapshot.FriendlyMidBarracksCount == 0
+					&& Snapshot.Supplies >= 180)
+				{
+					if (AIFStructure* const ForwardBarracks = TryBuildBarracks(World, Snapshot, Config, true, OutFailureReason, Terr))
+					{
+						return ForwardBarracks;
+					}
+				}
+			}
+		}
+
+		const bool bBehindAndQueueCapped = (Snapshot.EnemyCombatants >= Snapshot.FriendlyCombatUnits + 5)
+			&& (Snapshot.QueuedCombatUnits >= 2)
+			&& (Snapshot.NetSuppliesPerCycle >= Snapshot.UnitSuppliesUpkeepPerCycle * 2);
+		if (bBehindAndQueueCapped && Snapshot.FriendlyHomeBarracksCount < 2)
+		{
+			if (AIFStructure* const HomeExtraBarracks = TryBuildBarracks(World, Snapshot, Config, true, OutFailureReason, HomeTerritory))
+			{
+				return HomeExtraBarracks;
+			}
+		}
+	}
+
+	// 4. Spatial-scored non-pad economy fallback in Keep-enabled territory if income/economy is below target.
+	const int32 DesiredEcoCount = Config.TargetEconomyStructureCount + (Snapshot.bHasCapturedMidTerritory ? 2 : 0);
+	if (TotalEcoStructures < DesiredEcoCount || bNeedSuppliesUrgently)
+	{
+		if (AIFStructure* const Built = TryBuildResourceNonPadSpatial(World, FirstType, HomeTerritory, HomeKeep, Snapshot, Config, ReservedSlots, OutFailureReason))
+		{
+			return Built;
+		}
+		if (!bNeedSuppliesUrgently)
+		{
+			if (AIFStructure* const Built = TryBuildResourceNonPadSpatial(World, SecondType, HomeTerritory, HomeKeep, Snapshot, Config, ReservedSlots, OutFailureReason))
+			{
+				return Built;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
+	UWorld* World,
+	const FIFCommanderBoardSnapshot& Snapshot,
+	const FIFCommanderStrategyConfig& Config,
+	FString* OutFailureReason)
+{
+	if (!IsValid(World) || Snapshot.FriendlyDefenseStructureCount >= Config.TargetDefenseStructureCount)
+	{
+		return nullptr;
+	}
+	if (Snapshot.FriendlyKeepCount <= 0)
+	{
+		if (OutFailureReason && OutFailureReason->IsEmpty())
+		{
+			*OutFailureReason = TEXT("Fortify: NoStandingKeep");
+		}
+		return nullptr;
+	}
+
+	const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>();
+	const AIFGameState* const GS = World->GetGameState<AIFGameState>();
+	if (!IsValid(Economy) || !IsValid(GS))
+	{
+		return nullptr;
+	}
+
+	const AIFTerritory* HomeTerritory = nullptr;
+	const AIFStructure* HomeKeep = nullptr;
+	if (!FindTeamBHomeTerritory(World, HomeTerritory, HomeKeep))
+	{
+		return nullptr;
+	}
+
+	AIFStructure* FirstBuilt = nullptr;
+	int32 BuiltThisCall = 0;
+	constexpr int32 MaxBuiltPerFortifyCall = 3;
+
+	auto TryBuildTemplateInTerritory = [&](const AIFTerritory* Territory)
+	{
+		if (!IsValid(Territory) || !Territory->HasActiveKeep())
+		{
+			return;
+		}
+		const UIFFortressTemplateDataAsset* const Template = ResolveTemplateForTerritory(Territory, Snapshot, Config);
+		if (!IsValid(Template) || Template->Pieces.IsEmpty())
+		{
+			return;
+		}
+
+		const bool bIsMidfield = Territory->IsInitiallyNeutralTerritory();
+		const FVector AnchorLoc = Territory->GetActorLocation();
+		const FVector ForwardDir = ComputeTerritoryForwardDir(Territory);
+		const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+		const float BaseYaw = ForwardDir.Rotation().Yaw;
+
+		// Sort pieces: Priority 1 (Gate & core cover towers) always build first, then highest live Sector Threat Heat, then BuildPriority.
+		TArray<const FIFFortressTemplatePiece*> SortedPieces;
+		SortedPieces.Reserve(Template->Pieces.Num());
+		for (const FIFFortressTemplatePiece& Piece : Template->Pieces)
+		{
+			SortedPieces.Add(&Piece);
+		}
+		SortedPieces.Sort([&](const FIFFortressTemplatePiece& A, const FIFFortressTemplatePiece& B)
+		{
+			const bool bACorePrio = (A.BuildPriority <= 1);
+			const bool bBCorePrio = (B.BuildPriority <= 1);
+			if (bACorePrio != bBCorePrio)
+			{
+				return bACorePrio;
+			}
+			const float HeatA = ComputeSectorThreatHeat(Snapshot, bIsMidfield, A.Sector);
+			const float HeatB = ComputeSectorThreatHeat(Snapshot, bIsMidfield, B.Sector);
+			if (!FMath::IsNearlyEqual(HeatA, HeatB, 0.05f))
+			{
+				return HeatA > HeatB;
+			}
+			return A.BuildPriority < B.BuildPriority;
+		});
+
+		for (const FIFFortressTemplatePiece* const Piece : SortedPieces)
+		{
+			if (BuiltThisCall >= MaxBuiltPerFortifyCall
+				|| (Snapshot.FriendlyDefenseStructureCount + BuiltThisCall) >= Config.TargetDefenseStructureCount)
+			{
+				break;
+			}
+
+			UIFStructureDataAsset* const StructData = LoadStructureDataAsset(Piece->StructureType);
+			if (!IsValid(StructData))
+			{
+				continue;
+			}
+
+			const FVector Candidate = AnchorLoc + ForwardDir * Piece->RelativeLocationCm.X + RightDir * Piece->RelativeLocationCm.Y;
+			if (IsFortificationSlotOccupied(World, Candidate))
+			{
+				continue;
+			}
+
+			if (IsInsideKeepOrBarracksKeepOut(World, Candidate, false, true))
+			{
+				if (OutFailureReason && OutFailureReason->IsEmpty())
+				{
+					*OutFailureReason = FString::Printf(TEXT("%s: KeepOutZone"), StructureTypeToLabel(Piece->StructureType));
+				}
+				continue;
+			}
+
+			if (!CanAffordWithReservePolicy(Economy, Piece->StructureType, StructData, Config.SuppliesReserve, Config.PowerReserve))
+			{
+				if (OutFailureReason && OutFailureReason->IsEmpty())
+				{
+					*OutFailureReason = FString::Printf(TEXT("%s: InsufficientResources"), StructureTypeToLabel(Piece->StructureType));
+				}
+				return;
+			}
+
+			const float DesiredYaw = FRotator::NormalizeAxis(BaseYaw + Piece->RelativeYawDegrees);
+			EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
+			if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, StructData, Candidate, DesiredYaw, true, false, InvalidReason))
+			{
+				// New Gates start closed; AIFCommanderAIController::UpdateDynamicGateControls opens them on demand.
+				if (AIFGateDoor* const Gate = Cast<AIFGateDoor>(Built))
+				{
+					Gate->SetGateOpen(false);
+				}
+				if (!IsValid(FirstBuilt))
+				{
+					FirstBuilt = Built;
+				}
+				++BuiltThisCall;
+				continue;
+			}
+			if (OutFailureReason && OutFailureReason->IsEmpty())
+			{
+				*OutFailureReason = FString::Printf(TEXT("%s: %s"),
+					StructureTypeToLabel(Piece->StructureType),
+					InvalidReasonToLabel(InvalidReason));
+			}
+		}
+	};
+
+	// Fortify held captured Midfield territory first (only once Keep & friendly presence exist), then Home Territory.
+	const FGenericTeamId TeamBId(IFTeamIds::TeamB);
+	for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
+	{
+		const AIFTerritory* const Terr = TerrWeak.Get();
+		if (IsValid(Terr)
+			&& Terr->GetGenericTeamId().GetId() == IFTeamIds::TeamB
+			&& Terr->IsInitiallyNeutralTerritory()
+			&& Terr->HasActiveKeep()
+			&& Terr->HasFriendlyBuildPresence(TeamBId))
+		{
+			TryBuildTemplateInTerritory(Terr);
+			if (BuiltThisCall >= MaxBuiltPerFortifyCall)
+			{
+				break;
+			}
+		}
+	}
+
+	if (BuiltThisCall < MaxBuiltPerFortifyCall)
+	{
+		TryBuildTemplateInTerritory(HomeTerritory);
+	}
+
+	return FirstBuilt;
+}
+
+int32 FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(UWorld* World, int32 TemplateIndex)
+{
+	if (!IsValid(World))
+	{
+		return 0;
+	}
+
+	const UIFFortressTemplateDataAsset* const Template = LoadDefaultTemplateAsset(TemplateIndex);
+	if (!IsValid(Template) || Template->Pieces.IsEmpty())
+	{
+		return 0;
+	}
+
+	const AIFTerritory* TargetTerr = nullptr;
+	if (TemplateIndex == 2)
+	{
+		if (const AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
+		{
+			for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
+			{
+				const AIFTerritory* const Terr = TerrWeak.Get();
+				if (IsValid(Terr) && Terr->IsInitiallyNeutralTerritory())
+				{
+					TargetTerr = Terr;
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		const AIFStructure* DummyKeep = nullptr;
+		FindTeamBHomeTerritory(World, TargetTerr, DummyKeep);
+	}
+
+	if (!IsValid(TargetTerr))
+	{
+		return 0;
+	}
+
+	const FVector AnchorLoc = TargetTerr->GetActorLocation();
+	const FVector ForwardDir = ComputeTerritoryForwardDir(TargetTerr);
+	const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
+	const float BaseYaw = ForwardDir.Rotation().Yaw;
+	int32 BuiltCount = 0;
+
+	for (const FIFFortressTemplatePiece& Piece : Template->Pieces)
+	{
+		UIFStructureDataAsset* const StructData = LoadStructureDataAsset(Piece.StructureType);
+		if (!IsValid(StructData))
+		{
+			continue;
+		}
+		const FVector Candidate = AnchorLoc + ForwardDir * Piece.RelativeLocationCm.X + RightDir * Piece.RelativeLocationCm.Y;
+		if (IsFortificationSlotOccupied(World, Candidate) || IsInsideKeepOrBarracksKeepOut(World, Candidate, false, true))
+		{
+			continue;
+		}
+		EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
+		if (AIFStructure* const Built = TryPlaceSnappedCandidate(
+			World, StructData, Candidate, FRotator::NormalizeAxis(BaseYaw + Piece.RelativeYawDegrees), true, false, InvalidReason))
+		{
+			if (AIFGateDoor* const Gate = Cast<AIFGateDoor>(Built))
+			{
+				Gate->SetGateOpen(false);
+			}
+			++BuiltCount;
+		}
+	}
+	return BuiltCount;
+}
+
+AIFStructure* FIFCommanderBaseBuilder::TryRepairDamagedStructure(
+	UWorld* World,
+	const FIFCommanderBoardSnapshot& Snapshot,
+	const FIFCommanderStrategyConfig& Config)
+{
+	if (!IsValid(World) || Snapshot.FriendlyKeepCount <= 0)
+	{
+		return nullptr;
+	}
+
+	const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>();
+	if (!IsValid(Economy))
+	{
+		return nullptr;
+	}
+
+	auto GetRepairPriority = [](EIFStructureType Type) -> int32
+	{
+		switch (Type)
+		{
+		case EIFStructureType::Keep:        return 4;
+		case EIFStructureType::Barracks:    return 3;
+		case EIFStructureType::GuardTower:  return 2;
+		case EIFStructureType::Gate:
+		case EIFStructureType::WallSegment:
+		case EIFStructureType::WallCorner:  return 1;
+		default:                            return 0;
+		}
+	};
+
+	AIFStructure* BestTarget = nullptr;
+	int32 BestPriority = 0;
+	float BestLowestHpPct = 1.f;
+
+	for (TActorIterator<AIFStructure> It(World); It; ++It)
+	{
+		AIFStructure* const Struct = *It;
+		if (!IsValid(Struct)
+			|| !Struct->IsStructureAlive()
+			|| Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamB
+			|| Struct->IsRepairing())
+		{
+			continue;
+		}
+
+		const int32 Priority = GetRepairPriority(Struct->GetStructureType());
+		if (Priority <= 0)
+		{
+			continue;
+		}
+
+		const UIFHealthComponent* const HP = Struct->GetHealthComponent();
+		if (!IsValid(HP))
+		{
+			continue;
+		}
+		const float HpPct = HP->GetHealthPercent();
+		if (HpPct >= 0.95f)
+		{
+			continue;
+		}
+
+		const FIFResourceBundle RepairCost = Struct->ComputeRepairCost();
+		const FIFResourceBundle Balances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+		const int32 ReserveS = Struct->IsKeep() ? 0 : (Config.SuppliesReserve / 2);
+		const int32 ReserveP = Struct->IsKeep() ? 0 : (Config.PowerReserve / 2);
+		if ((Balances.Supplies - RepairCost.Supplies) < ReserveS
+			|| (Balances.Power - RepairCost.Power) < ReserveP)
+		{
+			continue;
+		}
+
+		if (!Struct->CanStartRepair())
+		{
+			continue;
+		}
+
+		if (Priority > BestPriority || (Priority == BestPriority && HpPct < BestLowestHpPct))
+		{
+			BestTarget = Struct;
+			BestPriority = Priority;
+			BestLowestHpPct = HpPct;
+		}
+	}
+
+	if (!IsValid(BestTarget))
+	{
+		return nullptr;
+	}
+
+	const FIFResourceBundle Cost = BestTarget->ComputeRepairCost();
+	const float PreHpPct = BestTarget->GetHealthComponent() ? BestTarget->GetHealthComponent()->GetHealthPercent() : 1.f;
+	if (!BestTarget->StartRepair())
+	{
+		return nullptr;
+	}
+
+	UE_LOG(LogIFCommander, Log,
+		TEXT("[%.1fs] Action: Repairing %s (HP %.0f%% | Cost: %dS/%dP)"),
+		Snapshot.WorldTimeSeconds,
+		StructureTypeToLabel(BestTarget->GetStructureType()),
+		PreHpPct * 100.f,
+		Cost.Supplies,
+		Cost.Power);
+	return BestTarget;
+}

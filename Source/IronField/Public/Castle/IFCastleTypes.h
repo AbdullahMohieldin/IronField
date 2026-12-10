@@ -10,14 +10,14 @@ class AIFTerritory;
 UENUM(BlueprintType)
 enum class EIFStructureType : uint8
 {
-	Keep,
-	GuardTower,
-	WallSegment,
-	WallCorner,
-	Gate,
-	Farm,
-	GoldMine,
-	Barracks
+	Keep        UMETA(DisplayName = "Keep"),
+	GuardTower  UMETA(DisplayName = "Guard Tower"),
+	WallSegment UMETA(DisplayName = "Wall Segment"),
+	WallCorner  UMETA(DisplayName = "Bastion Corner"),
+	Gate        UMETA(DisplayName = "Gate"),
+	Farm        UMETA(DisplayName = "Supply Bay"),
+	GoldMine    UMETA(DisplayName = "Power Extractor"),
+	Barracks    UMETA(DisplayName = "Barracks")
 };
 
 UENUM(BlueprintType)

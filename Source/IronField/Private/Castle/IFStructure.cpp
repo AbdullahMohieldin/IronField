@@ -1,5 +1,7 @@
 #include "Castle/IFStructure.h"
 
+AIFStructure::FOnAnyStructureDamaged AIFStructure::OnAnyStructureDamaged;
+
 #include "AI/IFCombatantRegistrySubsystem.h"
 
 #include "AI/NavigationSystemBase.h"
@@ -18,6 +20,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -56,36 +59,25 @@ AIFStructure::AIFStructure()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
-	// BoundsCollision acts as a non-colliding, non-nav root anchor; Blueprint-authored FootprintBox_* components own runtime collision.
-	BoundsCollision = CreateDefaultSubobject<UBoxComponent>(TEXT("BoundsCollision"));
-	BoundsCollision->InitBoxExtent(FVector(150.f, 150.f, 150.f));
-	BoundsCollision->SetCollisionObjectType(IFCollision::Damageable);
-	BoundsCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	BoundsCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
-	BoundsCollision->SetCanEverAffectNavigation(false);
-	BoundsCollision->bDynamicObstacle = false;
-	BoundsCollision->CanCharacterStepUpOn = ECB_No;
-	BoundsCollision->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
-	BoundsCollision->SetGenerateOverlapEvents(false);
-	SetRootComponent(BoundsCollision);
+	StructureRoot = CreateDefaultSubobject<USceneComponent>(TEXT("StructureRoot"));
+	SetRootComponent(StructureRoot);
 
 	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualRoot"));
-	VisualRoot->SetupAttachment(BoundsCollision);
+	VisualRoot->SetupAttachment(StructureRoot);
 
-	DataDrivenVisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DataDrivenVisualMesh"));
-	DataDrivenVisualMesh->SetupAttachment(VisualRoot);
-	DataDrivenVisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	DataDrivenVisualMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-	DataDrivenVisualMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-	DataDrivenVisualMesh->SetCanEverAffectNavigation(false);
-	DataDrivenVisualMesh->SetGenerateOverlapEvents(false);
-	DataDrivenVisualMesh->bReceivesDecals = false;
-	DataDrivenVisualMesh->SetVisibility(false);
+	StructureMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StructureMesh"));
+	StructureMesh->SetupAttachment(VisualRoot);
+	StructureMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	StructureMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	StructureMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	StructureMesh->SetCanEverAffectNavigation(false);
+	StructureMesh->SetGenerateOverlapEvents(false);
+	StructureMesh->bReceivesDecals = false;
 
 	HealthComponent = CreateDefaultSubobject<UIFHealthComponent>(TEXT("Health"));
 
 	OverheadWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("OverheadVitals"));
-	OverheadWidgetComponent->SetupAttachment(BoundsCollision);
+	OverheadWidgetComponent->SetupAttachment(StructureRoot);
 	OverheadWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
 	OverheadWidgetComponent->SetDrawSize(FVector2D(76.f, 7.f));
 	OverheadWidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, 340.f));
@@ -103,7 +95,7 @@ AIFStructure::AIFStructure()
 	PerceptionStimuliSource->RegisterForSense(UAISense_Sight::StaticClass());
 
 	SelectionRingComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SelectionRing"));
-	SelectionRingComponent->SetupAttachment(BoundsCollision);
+	SelectionRingComponent->SetupAttachment(StructureRoot);
 	SelectionRingComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SelectionRingComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
 	SelectionRingComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
@@ -127,19 +119,19 @@ AIFStructure::AIFStructure()
 	TeamAPalette.GlowColor = FLinearColor(0.04f, 0.55f, 1.0f, 1.0f);
 	TeamAPalette.GlowEmissiveIntensity = 2.6f;
 
-	// TeamB: Dark obsidian/charcoal gunmetal armor, blackened iron/dark copper trim, crimson emissive glow.
-	TeamBPalette.ArmorBaseColor = FLinearColor(0.045f, 0.048f, 0.055f, 1.0f);
-	TeamBPalette.ArmorGroundTint = FLinearColor(0.024f, 0.020f, 0.024f, 1.0f);
-	TeamBPalette.ArmorMetallic = 0.58f;
+	// TeamB: Dark iron-slate gunmetal armor (readable silhouette & bevels), burnished copper trim, scarlet emissive glow.
+	TeamBPalette.ArmorBaseColor = FLinearColor(0.17f, 0.185f, 0.21f, 1.0f);
+	TeamBPalette.ArmorGroundTint = FLinearColor(0.07f, 0.075f, 0.085f, 1.0f);
+	TeamBPalette.ArmorMetallic = 0.52f;
 	TeamBPalette.ArmorRoughnessMin = 0.34f;
-	TeamBPalette.ArmorRoughnessMax = 0.56f;
-	TeamBPalette.PlinthBaseColor = FLinearColor(0.032f, 0.030f, 0.035f, 1.0f);
-	TeamBPalette.PlinthGroundTint = FLinearColor(0.018f, 0.016f, 0.020f, 1.0f);
-	TeamBPalette.TrimBaseColor = FLinearColor(0.14f, 0.06f, 0.045f, 1.0f);
-	TeamBPalette.TrimGroundTint = FLinearColor(0.05f, 0.025f, 0.02f, 1.0f);
-	TeamBPalette.TrimMetallic = 0.84f;
-	TeamBPalette.GlowColor = FLinearColor(1.0f, 0.07f, 0.04f, 1.0f);
-	TeamBPalette.GlowEmissiveIntensity = 3.2f;
+	TeamBPalette.ArmorRoughnessMax = 0.52f;
+	TeamBPalette.PlinthBaseColor = FLinearColor(0.09f, 0.09f, 0.10f, 1.0f);
+	TeamBPalette.PlinthGroundTint = FLinearColor(0.045f, 0.045f, 0.05f, 1.0f);
+	TeamBPalette.TrimBaseColor = FLinearColor(0.40f, 0.19f, 0.095f, 1.0f);
+	TeamBPalette.TrimGroundTint = FLinearColor(0.16f, 0.075f, 0.04f, 1.0f);
+	TeamBPalette.TrimMetallic = 0.88f;
+	TeamBPalette.GlowColor = FLinearColor(0.95f, 0.12f, 0.07f, 1.0f);
+	TeamBPalette.GlowEmissiveIntensity = 2.2f;
 
 	// Neutral: Weathered neutral slate gray armor, dark iron trim, muted amber glow.
 	NeutralPalette.ArmorBaseColor = FLinearColor(0.18f, 0.195f, 0.21f, 1.0f);
@@ -182,7 +174,6 @@ void AIFStructure::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
-	EnsureDataDrivenVisualMesh();
 	ApplyTeamMaterialPalette();
 }
 
@@ -190,7 +181,6 @@ void AIFStructure::BeginPlay()
 {
 	Super::BeginPlay();
 
-	EnsureDataDrivenVisualMesh();
 	ApplyTeamMaterialPalette();
 	ApplyFootprintConfiguration();
 	EnforceCameraIgnoreOnVisuals();
@@ -248,6 +238,7 @@ void AIFStructure::BeginPlay()
 
 void AIFStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CancelRepair();
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(HostCollapseTimerHandle);
@@ -299,11 +290,6 @@ EIFStructureType AIFStructure::GetStructureType() const
 
 EIFProductionCapability AIFStructure::GetProductionCapability() const
 {
-	if (IsValid(StructureData) && StructureData->ProductionCapability != EIFProductionCapability::None)
-	{
-		return StructureData->ProductionCapability;
-	}
-
 	switch (GetStructureType())
 	{
 	case EIFStructureType::Barracks: return EIFProductionCapability::Military;
@@ -318,11 +304,7 @@ void AIFStructure::SetOwningTerritory(AIFTerritory* InTerritory)
 
 FVector AIFStructure::GetFootprintExtent() const
 {
-	if (IsValid(StructureData))
-	{
-		return StructureData->FootprintExtent;
-	}
-	return IsValid(BoundsCollision) ? BoundsCollision->GetUnscaledBoxExtent() : FVector(150.f, 150.f, 150.f);
+	return IFStructureBounds::GetBlueprintLayoutForClass(GetClass()).FootprintExtent;
 }
 
 FVector AIFStructure::GetClosestSurfacePoint2D(const FVector& FromLocation) const
@@ -334,14 +316,14 @@ FVector AIFStructure::GetClosestSurfacePoint2D(const FVector& FromLocation) cons
 
 FVector AIFStructure::GetClosestSurfacePoint(const FVector& FromLocation) const
 {
-	return IFStructureBounds::FindClosestSurfacePoint(FootprintCollisionBoxes, BoundsCollision, GetActorLocation(), FromLocation);
+	return IFStructureBounds::FindClosestSurfacePoint(FootprintCollisionBoxes, nullptr, GetActorLocation(), FromLocation);
 }
 
 FVector AIFStructure::GetSpreadCombatApproachPoint(const FVector& FromLocation, float CapsuleRadius, float LateralOffset) const
 {
 	return IFStructureBounds::ComputeSpreadCombatApproachPoint(
 		FootprintCollisionBoxes,
-		BoundsCollision,
+		nullptr,
 		GetActorLocation(),
 		GetFootprintExtent(),
 		FromLocation,
@@ -547,7 +529,7 @@ void AIFStructure::RelocateStructure(const FVector& NewLocation, float NewYaw, A
 		}
 	};
 
-	SetBoxesNavEnabled(FootprintCollisionBoxes, BoundsCollision, false);
+	SetBoxesNavEnabled(FootprintCollisionBoxes, nullptr, false);
 
 	SetActorLocationAndRotation(
 		NewLocation,
@@ -566,7 +548,7 @@ void AIFStructure::RelocateStructure(const FVector& NewLocation, float NewYaw, A
 	}
 
 	RebuildWorldBoundsCache();
-	SetBoxesNavEnabled(FootprintCollisionBoxes, BoundsCollision, ShouldBlockNavigation());
+	SetBoxesNavEnabled(FootprintCollisionBoxes, nullptr, ShouldBlockNavigation());
 	OnStructureRelocated();
 }
 
@@ -590,6 +572,167 @@ void AIFStructure::DemolishStructure()
 	}
 
 	HandleStructureDestroyedInternal(nullptr);
+}
+
+float AIFStructure::GetRepairProgress() const
+{
+	if (!bIsRepairing || RepairDurationSeconds <= KINDA_SMALL_NUMBER)
+	{
+		return 0.f;
+	}
+	return FMath::Clamp(RepairElapsedSeconds / RepairDurationSeconds, 0.f, 1.f);
+}
+
+bool AIFStructure::HasStandingFriendlyKeep() const
+{
+	const UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return false;
+	}
+	if (IsKeep() && IsStructureAlive())
+	{
+		return true;
+	}
+	const uint8 MyTeam = TeamID.GetId();
+	for (TActorIterator<AIFStructure> It(World); It; ++It)
+	{
+		const AIFStructure* const Struct = *It;
+		if (IsValid(Struct)
+			&& Struct->IsStructureAlive()
+			&& Struct->IsKeep()
+			&& Struct->GetGenericTeamId().GetId() == MyTeam)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+FIFResourceBundle AIFStructure::ComputeRepairCost() const
+{
+	FIFResourceBundle OutCost;
+	if (!IsStructureAlive() || !IsValid(HealthComponent))
+	{
+		return OutCost;
+	}
+	const float MissingRatio = FMath::Clamp(1.f - HealthComponent->GetHealthPercent(), 0.f, 1.f);
+	if (MissingRatio <= 0.005f)
+	{
+		return OutCost;
+	}
+
+	FIFResourceBundle BaseCost;
+	if (const UWorld* const World = GetWorld())
+	{
+		if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+		{
+			BaseCost = Economy->ResolveStructureCost(GetStructureType(), StructureData);
+		}
+	}
+	if (BaseCost.IsZero() && IsKeep())
+	{
+		BaseCost.Supplies = 200;
+		BaseCost.Power = 80;
+	}
+
+	const float Scale = 0.50f * MissingRatio;
+	if (BaseCost.Supplies > 0)
+	{
+		OutCost.Supplies = FMath::Max(1, FMath::CeilToInt(static_cast<float>(BaseCost.Supplies) * Scale));
+	}
+	if (BaseCost.Power > 0)
+	{
+		OutCost.Power = FMath::CeilToInt(static_cast<float>(BaseCost.Power) * Scale);
+	}
+	return OutCost;
+}
+
+bool AIFStructure::CanStartRepair() const
+{
+	if (!IsStructureAlive() || bIsRepairing || !IsValid(HealthComponent))
+	{
+		return false;
+	}
+	if (HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 1.f)
+	{
+		return false;
+	}
+	if (!HasStandingFriendlyKeep())
+	{
+		return false;
+	}
+	const UWorld* const World = GetWorld();
+	const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
+	if (!IsValid(Economy))
+	{
+		return false;
+	}
+	return Economy->CanAffordBundle(TeamID.GetId(), ComputeRepairCost());
+}
+
+bool AIFStructure::StartRepair()
+{
+	if (!CanStartRepair())
+	{
+		return false;
+	}
+	UWorld* const World = GetWorld();
+	UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
+	if (!IsValid(Economy))
+	{
+		return false;
+	}
+	const FIFResourceBundle Cost = ComputeRepairCost();
+	if (!Cost.IsZero() && !Economy->SpendBundle(TeamID.GetId(), Cost))
+	{
+		return false;
+	}
+
+	const float MissingHP = FMath::Max(0.f, HealthComponent->GetMaxHealth() - HealthComponent->GetCurrentHealth());
+	const float Duration = FMath::Max(1.f, RepairDurationSeconds);
+	RepairElapsedSeconds = 0.f;
+	RepairHealRatePerSec = MissingHP / Duration;
+	bIsRepairing = true;
+
+	World->GetTimerManager().SetTimer(
+		RepairTimerHandle,
+		this,
+		&AIFStructure::TickRepairStep,
+		0.25f,
+		true,
+		0.25f);
+	return true;
+}
+
+void AIFStructure::CancelRepair()
+{
+	bIsRepairing = false;
+	RepairElapsedSeconds = 0.f;
+	RepairHealRatePerSec = 0.f;
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RepairTimerHandle);
+	}
+}
+
+void AIFStructure::TickRepairStep()
+{
+	if (!bIsRepairing || !IsStructureAlive() || !IsValid(HealthComponent))
+	{
+		CancelRepair();
+		return;
+	}
+
+	constexpr float StepSeconds = 0.25f;
+	RepairElapsedSeconds += StepSeconds;
+	HealthComponent->ApplyHealing(RepairHealRatePerSec * StepSeconds);
+
+	if (HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 0.5f
+		|| RepairElapsedSeconds >= RepairDurationSeconds)
+	{
+		CancelRepair();
+	}
 }
 
 float AIFStructure::TakeDamage(
@@ -628,7 +771,12 @@ float AIFStructure::TakeDamage(
 	}
 
 	Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
-	return HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
+	const float AppliedDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
+	if (AppliedDamage > 0.f)
+	{
+		OnAnyStructureDamaged.Broadcast(this, InstigatorActor, AppliedDamage);
+	}
+	return AppliedDamage;
 }
 
 void AIFStructure::SetGenericTeamId(const FGenericTeamId& InTeamID)
@@ -695,22 +843,15 @@ void AIFStructure::SetStructureCollisionBlocking(bool bBlockPawnsAndNav)
 		FNavigationSystem::UpdateComponentData(*Box);
 	};
 
-	if (FootprintCollisionBoxes.IsEmpty())
+	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
-		UpdateBox(BoundsCollision);
-	}
-	else
-	{
-		for (UBoxComponent* const Box : FootprintCollisionBoxes)
-		{
-			UpdateBox(Box);
-		}
+		UpdateBox(Box);
 	}
 }
 
 bool AIFStructure::IsFootprintColliderBox(const UBoxComponent* Box) const
 {
-	return IsValid(Box) && Box != BoundsCollision;
+	return IsValid(Box);
 }
 
 void AIFStructure::ApplyFootprintConfiguration()
@@ -733,37 +874,6 @@ void AIFStructure::ApplyFootprintConfiguration()
 		if (IsFootprintColliderBox(Box))
 		{
 			FootprintCollisionBoxes.Add(Box);
-		}
-	}
-
-	// Single source of truth: synthesize runtime footprint boxes directly from StructureData->CollisionBoxes
-	// when the Blueprint does not author legacy manual FootprintBox_* components.
-	if (FootprintCollisionBoxes.IsEmpty()
-		&& IsValid(StructureData)
-		&& !StructureData->CollisionBoxes.IsEmpty()
-		&& IsValid(BoundsCollision))
-	{
-		for (int32 BoxIdx = 0; BoxIdx < StructureData->CollisionBoxes.Num(); ++BoxIdx)
-		{
-			const FIFCollisionBox& BoxDef = StructureData->CollisionBoxes[BoxIdx];
-			const FName CompName(*FString::Printf(TEXT("DataFootprintBox_%d"), BoxIdx));
-			UBoxComponent* const SynthesizedBox = NewObject<UBoxComponent>(this, CompName);
-			if (!IsValid(SynthesizedBox))
-			{
-				continue;
-			}
-
-			SynthesizedBox->InitBoxExtent(BoxDef.HalfExtent);
-			SynthesizedBox->SetRelativeLocation(BoxDef.LocalCenter);
-			SynthesizedBox->SetRelativeRotation(BoxDef.LocalRotation);
-			if (BoxDef.Role == EIFCollisionRole::GateDoorway)
-			{
-				SynthesizedBox->ComponentTags.AddUnique(TagStructureGateDoorway);
-			}
-
-			SynthesizedBox->SetupAttachment(BoundsCollision);
-			SynthesizedBox->RegisterComponent();
-			FootprintCollisionBoxes.Add(SynthesizedBox);
 		}
 	}
 
@@ -794,32 +904,9 @@ void AIFStructure::ApplyFootprintConfiguration()
 		FNavigationSystem::UpdateComponentData(*Box);
 	};
 
-	if (IsValid(BoundsCollision))
+	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
-		if (!FootprintCollisionBoxes.IsEmpty())
-		{
-			BoundsCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			BoundsCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
-			BoundsCollision->bDynamicObstacle = false;
-			BoundsCollision->SetCanEverAffectNavigation(false);
-			FNavigationSystem::UpdateComponentData(*BoundsCollision);
-
-			for (UBoxComponent* const Box : FootprintCollisionBoxes)
-			{
-				ConfigureBoxComponent(Box, ResolveBoxRole(Box));
-			}
-		}
-		else
-		{
-			// Safety net for native-only spawns without Blueprint-authored FootprintBox components.
-			ConfigureBoxComponent(BoundsCollision, EIFCollisionRole::SolidUnwalkable);
-		}
-	}
-
-	if (IsValid(OverheadWidgetComponent))
-	{
-		const float ZOffset = IsValid(StructureData) ? StructureData->OverheadBarZOffset : (Extent.Z * 2.f + 40.f);
-		OverheadWidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, ZOffset));
+		ConfigureBoxComponent(Box, ResolveBoxRole(Box));
 	}
 
 	if (IsValid(SelectionRingComponent))
@@ -964,6 +1051,7 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 		return;
 	}
 
+	CancelRepair();
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(HostCollapseTimerHandle);
@@ -999,14 +1087,6 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 	if (IsValid(PerceptionStimuliSource))
 	{
 		PerceptionStimuliSource->UnregisterFromPerceptionSystem();
-	}
-
-	if (IsValid(BoundsCollision))
-	{
-		BoundsCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		BoundsCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
-		BoundsCollision->SetCanEverAffectNavigation(false);
-		FNavigationSystem::UpdateComponentData(*BoundsCollision);
 	}
 
 	for (UBoxComponent* const Box : FootprintCollisionBoxes)
@@ -1045,11 +1125,6 @@ void AIFStructure::GatherStructureAssetPaths(TArray<FSoftObjectPath>& AssetPaths
 	AddIfSet(SelectionRingMesh);
 	AddIfSet(FriendlyRingMaterial);
 	AddIfSet(HostileRingMaterial);
-
-	if (IsValid(StructureData))
-	{
-		AddIfSet(StructureData->PreviewMesh);
-	}
 }
 
 void AIFStructure::RequestStructureAssets()
@@ -1071,58 +1146,6 @@ void AIFStructure::HandleStructureAssetsLoaded()
 {
 	StructureAssetsLoadHandle.Reset();
 	RefreshSelectionRingVisual();
-}
-
-void AIFStructure::EnsureDataDrivenVisualMesh()
-{
-	if (!IsValid(VisualRoot) || !IsValid(DataDrivenVisualMesh))
-	{
-		return;
-	}
-
-	if (!IsValid(StructureData) || StructureData->PreviewMesh.IsNull())
-	{
-		DataDrivenVisualMesh->SetStaticMesh(nullptr);
-		DataDrivenVisualMesh->SetVisibility(false);
-		return;
-	}
-
-	// Respect Blueprint-authored visual hierarchies while allowing auxiliary sub-meshes (e.g., GateDoor leaves).
-	TArray<USceneComponent*> VisualChildren;
-	VisualRoot->GetChildrenComponents(true, VisualChildren);
-	for (const USceneComponent* const Child : VisualChildren)
-	{
-		if (Child == DataDrivenVisualMesh)
-		{
-			continue;
-		}
-		if (const UStaticMeshComponent* const MeshComp = Cast<UStaticMeshComponent>(Child);
-			IsValid(MeshComp) && !IsAuxiliaryVisualComponent(MeshComp) && IsValid(MeshComp->GetStaticMesh()))
-		{
-			DataDrivenVisualMesh->SetStaticMesh(nullptr);
-			DataDrivenVisualMesh->SetVisibility(false);
-			return;
-		}
-	}
-
-	UStaticMesh* MeshAsset = StructureData->PreviewMesh.Get();
-	if (!IsValid(MeshAsset))
-	{
-		MeshAsset = StructureData->PreviewMesh.LoadSynchronous();
-	}
-	if (!IsValid(MeshAsset))
-	{
-		DataDrivenVisualMesh->SetStaticMesh(nullptr);
-		DataDrivenVisualMesh->SetVisibility(false);
-		return;
-	}
-
-	if (DataDrivenVisualMesh->GetStaticMesh() != MeshAsset)
-	{
-		DataDrivenVisualMesh->SetStaticMesh(MeshAsset);
-	}
-	DataDrivenVisualMesh->SetRelativeTransform(FTransform::Identity);
-	DataDrivenVisualMesh->SetVisibility(true);
 }
 
 const FIFStructureMaterialPalette& AIFStructure::ResolveTeamMaterialPalette() const
@@ -1249,8 +1272,7 @@ void AIFStructure::EnforceCameraIgnoreOnVisuals()
 		Prim->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 		const UBoxComponent* const AsBox = Cast<UBoxComponent>(Prim);
-		if (Prim != BoundsCollision
-			&& !(IsValid(AsBox) && FootprintCollisionBoxes.Contains(AsBox))
+		if (!(IsValid(AsBox) && FootprintCollisionBoxes.Contains(AsBox))
 			&& !IsProtectedQueryPrimitive(Prim))
 		{
 			Prim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -1265,78 +1287,25 @@ void AIFStructure::EnforceCameraIgnoreOnVisuals()
 EDataValidationResult AIFStructure::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
-	if (!IsValid(StructureData))
+	if (GetClass() == AIFStructure::StaticClass() || !IsValid(StructureData))
 	{
 		return Result;
 	}
 
-	TArray<const UBoxComponent*> AuthoredBoxes;
-	if (HasAnyFlags(RF_ClassDefaultObject))
-	{
-		if (const UBlueprintGeneratedClass* const BPGC = Cast<UBlueprintGeneratedClass>(GetClass());
-			IsValid(BPGC) && IsValid(BPGC->SimpleConstructionScript))
-		{
-			for (const USCS_Node* const Node : BPGC->SimpleConstructionScript->GetAllNodes())
-			{
-				if (IsValid(Node))
-				{
-					if (const UBoxComponent* const BoxTemplate = Cast<UBoxComponent>(Node->ComponentTemplate);
-						IsValid(BoxTemplate) && BoxTemplate->GetName().StartsWith(TEXT("FootprintBox_")))
-					{
-						AuthoredBoxes.Add(BoxTemplate);
-					}
-				}
-			}
-		}
-	}
-	else
-	{
-		TInlineComponentArray<UBoxComponent*> AllBoxes;
-		GetComponents(AllBoxes);
-		for (const UBoxComponent* const Box : AllBoxes)
-		{
-			if (IsFootprintColliderBox(Box))
-			{
-				AuthoredBoxes.Add(Box);
-			}
-		}
-	}
-
-	const TArray<FIFCollisionBox>& ExpectedBoxes = StructureData->CollisionBoxes;
-	// Blueprints with zero manual FootprintBox_* components synthesize collision directly from StructureData->CollisionBoxes.
-	if (!ExpectedBoxes.IsEmpty() && !AuthoredBoxes.IsEmpty() && AuthoredBoxes.Num() != ExpectedBoxes.Num())
+	const FIFStructureBlueprintLayout& Layout = IFStructureBounds::GetBlueprintLayoutForClass(GetClass());
+	if (Layout.LocalCollisionBoxes.IsEmpty())
 	{
 		Context.AddWarning(FText::Format(
-			NSLOCTEXT("IronFieldStructure", "BoxCountDrift", "{0}: Blueprint has {1} authored footprint UBoxComponent(s), but {2} specifies {3} CollisionBoxes."),
-			FText::FromString(GetName()),
-			FText::AsNumber(AuthoredBoxes.Num()),
-			FText::FromString(StructureData->GetName()),
-			FText::AsNumber(ExpectedBoxes.Num())));
+			NSLOCTEXT("IronFieldStructure", "MissingFootprintBoxes", "{0}: Structure Blueprint has no authored FootprintBox_* UBoxComponent."),
+			FText::FromString(GetName())));
 		Result = EDataValidationResult::Invalid;
 	}
-	else if (!ExpectedBoxes.IsEmpty() && !AuthoredBoxes.IsEmpty())
+	if (!Layout.PrimaryMesh.IsValid())
 	{
-		for (int32 i = 0; i < ExpectedBoxes.Num(); ++i)
-		{
-			const FIFCollisionBox& Expected = ExpectedBoxes[i];
-			const UBoxComponent* const Actual = AuthoredBoxes[i];
-			if (!IsValid(Actual))
-			{
-				continue;
-			}
-			const FVector ActualExt = Actual->GetUnscaledBoxExtent();
-			const FVector ActualLoc = Actual->GetRelativeLocation();
-			if (!ActualExt.Equals(Expected.HalfExtent, 1.f) || !ActualLoc.Equals(Expected.LocalCenter, 1.f))
-			{
-				Context.AddWarning(FText::Format(
-					NSLOCTEXT("IronFieldStructure", "BoxTransformDrift", "{0}: Blueprint box '{1}' does not match {2} CollisionBoxes[{3}]."),
-					FText::FromString(GetName()),
-					FText::FromString(Actual->GetName()),
-					FText::FromString(StructureData->GetName()),
-					FText::AsNumber(i)));
-				Result = EDataValidationResult::Invalid;
-			}
-		}
+		Context.AddWarning(FText::Format(
+			NSLOCTEXT("IronFieldStructure", "MissingStructureMesh", "{0}: Structure Blueprint has no StaticMesh assigned on StructureMesh."),
+			FText::FromString(GetName())));
+		Result = EDataValidationResult::Invalid;
 	}
 
 	return Result;

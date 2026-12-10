@@ -36,6 +36,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Projectile")
 	float GetProjectileSpeed() const { return ProjectileSpeed; }
 
+	void GatherProjectileAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const;
+
 	virtual void SetGenericTeamId(const FGenericTeamId& InTeamID) override { TeamID = InTeamID; }
 	virtual FGenericTeamId GetGenericTeamId() const override { return TeamID; }
 	virtual ETeamAttitude::Type GetTeamAttitudeTowards(const AActor& Other) const override;

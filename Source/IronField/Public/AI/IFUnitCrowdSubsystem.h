@@ -35,6 +35,7 @@ public:
 private:
 	TArray<TWeakObjectPtr<AIFUnitCharacter>> RegisteredUnits;
 	TArray<TWeakObjectPtr<AIFBaseCharacter>> RegisteredHeroes;
+	TArray<FVector> FrameGateLocations;
 
 	TMap<FIntPoint, TArray<int32>> SpatialGrid;
 	TArray<TArray<int32>> BucketPool;

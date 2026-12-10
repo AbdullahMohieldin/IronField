@@ -8,6 +8,7 @@
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
 #include "DrawDebugHelpers.h"
+#include "Economy/IFEconomySubsystem.h"
 #include "Engine/AssetManager.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StreamableManager.h"
@@ -918,11 +919,17 @@ void UIFCombatComponent::ProcessHit(AActor* Target, const FVector& HitLocation)
 	{
 		InstigatorController = OwnerPawn->GetController();
 	}
+	float OutgoingDamage = Step->Damage;
+	if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>();
+		IsValid(Economy) && OwnerCharacter.IsValid())
+	{
+		OutgoingDamage *= Economy->GetCombatDamageMultiplier(OwnerCharacter->GetGenericTeamId().GetId());
+	}
 	const TSubclassOf<UDamageType> DamageTypeClass = Step->bCausesHeavyStagger
 		? TSubclassOf<UDamageType>(UIFHeavyMeleeDamageType::StaticClass())
 		: TSubclassOf<UDamageType>(UDamageType::StaticClass());
 	const float AppliedDamage = UGameplayStatics::ApplyDamage(
-		Target, Step->Damage, InstigatorController, GetOwner(), DamageTypeClass);
+		Target, OutgoingDamage, InstigatorController, GetOwner(), DamageTypeClass);
 
 	if (AppliedDamage > 0.f)
 	{

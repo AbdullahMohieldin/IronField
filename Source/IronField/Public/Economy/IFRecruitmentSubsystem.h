@@ -8,6 +8,7 @@
 #include "UObject/ObjectKey.h"
 #include "IFRecruitmentSubsystem.generated.h"
 
+struct FStreamableHandle;
 class AActor;
 class AIFBaseCharacter;
 class AIFStructure;
@@ -74,6 +75,7 @@ class IRONFIELD_API UIFRecruitmentSubsystem : public UWorldSubsystem
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
@@ -165,6 +167,7 @@ private:
 	TMap<TObjectKey<const AIFStructure>, int32> ProducerRallyCounters;
 	TSet<TWeakObjectPtr<AIFStructure>> BoundProducers;
 	FTimerHandle ProductionTimerHandle;
+	TSharedPtr<FStreamableHandle> UnitClassPreloadHandle;
 
 	static constexpr float ProductionTickIntervalSeconds = 0.25f;
 };

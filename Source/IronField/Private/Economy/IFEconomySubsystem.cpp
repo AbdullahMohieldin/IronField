@@ -8,8 +8,10 @@
 #include "Core/IFLog.h"
 #include "Economy/IFEconomyConfig.h"
 #include "Economy/IFEconomyStructure.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Stats/IFHealthComponent.h"
 #include "TimerManager.h"
 
 namespace
@@ -33,6 +35,7 @@ void UIFEconomySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	TeamBalances.Reset();
 	TeamNetPerCycle.Reset();
+	TeamStarvationCycles.Reset();
 	StarvingTeams.Reset();
 	CompletedCycleCount = 0;
 	bConfigInitialized = false;
@@ -45,6 +48,7 @@ void UIFEconomySubsystem::Deinitialize()
 	StopEconomyCycle();
 	TeamBalances.Reset();
 	TeamNetPerCycle.Reset();
+	TeamStarvationCycles.Reset();
 	StarvingTeams.Reset();
 	ActiveConfig = nullptr;
 
@@ -71,6 +75,7 @@ void UIFEconomySubsystem::InitializeConfig(const UIFEconomyConfig* InConfig)
 	CompletedCycleCount = 0;
 	TeamBalances.Reset();
 	TeamNetPerCycle.Reset();
+	TeamStarvationCycles.Reset();
 	StarvingTeams.Reset();
 
 	const FIFResourceBundle StartingBundle = ActiveConfig->GetStartingBundle();
@@ -288,12 +293,39 @@ void UIFEconomySubsystem::SetTeamStarving(uint8 TeamId, bool bStarving)
 		StarvingTeams.Remove(TeamId);
 	}
 
+	if (UWorld* const World = GetWorld())
+	{
+		for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+		{
+			if (AIFBaseCharacter* const Char = *It; IsValid(Char) && Char->GetGenericTeamId().GetId() == TeamId)
+			{
+				Char->HandleTeamStarvationStateChanged(bStarving);
+			}
+		}
+	}
+
 	OnTeamStarvationChanged.Broadcast(TeamId, bStarving);
 }
 
 bool UIFEconomySubsystem::IsTeamStarving(uint8 TeamId) const
 {
 	return StarvingTeams.Contains(TeamId);
+}
+
+float UIFEconomySubsystem::GetCombatDamageMultiplier(uint8 TeamId) const
+{
+	return IsTeamStarving(TeamId) ? FMath::Clamp(GetEconomyConfig()->StarvationDamageMultiplier, 0.25f, 1.f) : 1.f;
+}
+
+float UIFEconomySubsystem::GetMoveSpeedMultiplier(uint8 TeamId) const
+{
+	return IsTeamStarving(TeamId) ? FMath::Clamp(GetEconomyConfig()->StarvationMoveSpeedMultiplier, 0.25f, 1.f) : 1.f;
+}
+
+int32 UIFEconomySubsystem::GetConsecutiveStarvingCycles(uint8 TeamId) const
+{
+	const int32* const Cycles = TeamStarvationCycles.Find(TeamId);
+	return Cycles ? *Cycles : 0;
 }
 
 FIFResourceBundle UIFEconomySubsystem::ResolveStructureCost(EIFStructureType StructureType, const UIFStructureDataAsset* StructureData) const
@@ -364,17 +396,48 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 		EnsureTeamInitialized(TeamId);
 
 		const FIFResourceBundle CycleNet = ComputeTeamNetPerCycle(TeamId);
+		const int32 CurrentSupplies = GetBalance(TeamId, EIFResourceType::Supplies);
+		const int32 AliveCombatUnits = CountAliveCombatUnitsForTeam(TeamId);
 
 		if (CycleNet.Supplies != 0)
 		{
-			const int32 CurrentSupplies = GetBalance(TeamId, EIFResourceType::Supplies);
-			const bool bDeficitShortfall = (CurrentSupplies + CycleNet.Supplies) < 0;
 			Add(TeamId, EIFResourceType::Supplies, CycleNet.Supplies);
-			SetTeamStarving(TeamId, bDeficitShortfall);
+		}
+
+		const int32 PostSupplies = GetBalance(TeamId, EIFResourceType::Supplies);
+		const bool bStarvingNow = (CycleNet.Supplies < 0)
+			&& (AliveCombatUnits > 0)
+			&& (CurrentSupplies == 0 || (CurrentSupplies + CycleNet.Supplies) <= 0 || PostSupplies == 0);
+		SetTeamStarving(TeamId, bStarvingNow);
+
+		if (bStarvingNow)
+		{
+			int32& StarveCycles = TeamStarvationCycles.FindOrAdd(TeamId);
+			++StarveCycles;
+
+			const UIFEconomyConfig* const EcoCfg = GetEconomyConfig();
+			const int32 GraceCycles = FMath::Max(0, EcoCfg->StarvationGraceCycles);
+			const float AttritionPct = FMath::Clamp(EcoCfg->StarvationAttritionPercentPerCycle, 0.f, 0.5f);
+			if (StarveCycles > GraceCycles && AttritionPct > 0.f && IsValid(World))
+			{
+				for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+				{
+					AIFUnitCharacter* const Unit = *It;
+					if (!IsValid(Unit) || Unit->IsDead() || Unit->GetGenericTeamId().GetId() != TeamId)
+					{
+						continue;
+					}
+					if (UIFHealthComponent* const Health = Unit->GetHealthComponent(); IsValid(Health))
+					{
+						const float AttritionDamage = FMath::Max(1.f, Health->GetMaxHealth() * AttritionPct);
+						Unit->TakeDamage(AttritionDamage, FDamageEvent(), nullptr, nullptr);
+					}
+				}
+			}
 		}
 		else
 		{
-			SetTeamStarving(TeamId, false);
+			TeamStarvationCycles.FindOrAdd(TeamId) = 0;
 		}
 
 		if (CycleNet.Power != 0)

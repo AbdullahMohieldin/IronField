@@ -1,6 +1,7 @@
 #include "Castle/IFPlacementGhost.h"
 
 #include "Castle/IFBuildingComponent.h"
+#include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -49,9 +50,7 @@ void AIFPlacementGhost::BeginPreview(
 	bHasAppliedMaterial = false;
 	bHasAppliedTransform = false;
 
-	CurrentFootprintExtent = IsValid(InStructureData)
-		? InStructureData->FootprintExtent
-		: FVector(150.f, 150.f, 150.f);
+	CurrentFootprintExtent = IFStructureBounds::GetFootprintExtent(InStructureData);
 
 	if (IsValid(PrimaryPreviewMesh))
 	{
@@ -67,20 +66,13 @@ void AIFPlacementGhost::BeginPreview(
 			}
 		}
 
-		UStaticMesh* CustomPreviewMesh = nullptr;
-		if (IsValid(InStructureData) && !InStructureData->PreviewMesh.IsNull())
-		{
-			CustomPreviewMesh = InStructureData->PreviewMesh.Get();
-			if (!IsValid(CustomPreviewMesh))
-			{
-				CustomPreviewMesh = InStructureData->PreviewMesh.LoadSynchronous();
-			}
-		}
+		FTransform MeshRelativeTransform = FTransform::Identity;
+		UStaticMesh* const CustomPreviewMesh = IFStructureBounds::GetPrimaryMesh(InStructureData, &MeshRelativeTransform);
 
 		if (IsValid(CustomPreviewMesh))
 		{
 			PrimaryPreviewMesh->SetStaticMesh(CustomPreviewMesh);
-			PrimaryPreviewMesh->SetRelativeTransform(FTransform::Identity);
+			PrimaryPreviewMesh->SetRelativeTransform(MeshRelativeTransform);
 		}
 		else
 		{

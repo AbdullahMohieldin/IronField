@@ -69,16 +69,20 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
 	TObjectPtr<UStaticMeshComponent> RightDoorMesh;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Visuals")
+	/** Optional shared static mesh applied to both LeftDoorMesh and RightDoorMesh; assign in BP_Structure_Gate. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Visuals")
 	TSoftObjectPtr<UStaticMesh> DoorLeafMesh;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Config", meta = (ClampMin = "0.0"))
+	/** Half-width horizontal offset from gate center to each door leaf pivot when closed (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.0", DisplayName = "Closed Leaf Offset X (cm)"))
 	float ClosedDoorOffsetXCm = 90.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Config", meta = (ClampMin = "10.0"))
+	/** Horizontal travel distance each door leaf slides outward when opening (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "10.0", DisplayName = "Open Slide Distance (cm)"))
 	float OpenSlideDistanceCm = 80.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|GateDoor|Config", meta = (ClampMin = "0.05"))
+	/** Time for the blast doors to slide fully open or closed (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.05", DisplayName = "Slide Duration (s)"))
 	float SlideDurationSeconds = 0.35f;
 
 private:

@@ -66,28 +66,36 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Economy|BonusZone|Visuals")
 	TObjectPtr<UStaticMeshComponent> PadVisualMesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy|BonusZone")
+	/** Resource type boosted when a matching economy structure is placed on this pad. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy|Bonus Pad")
 	EIFResourceType ResourceType = EIFResourceType::Power;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy|BonusZone", meta = (ClampMin = "1.0"))
+	/** Yield multiplier applied to a matching Supply Bay or Power Extractor built on this pad (e.g., 1.75 = +75%). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy|Bonus Pad", meta = (ClampMin = "1.0", DisplayName = "Yield Multiplier"))
 	float Multiplier = 1.75f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|BonusZone|Visuals")
+	/** Optional Supplies pad mesh override; leave unset when PadVisualMesh is authored directly in the Blueprint. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
 	TSoftObjectPtr<UStaticMesh> SuppliesPadMesh;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|BonusZone|Visuals")
+	/** Optional Power pad mesh override; leave unset when PadVisualMesh is authored directly in the Blueprint. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
 	TSoftObjectPtr<UStaticMesh> PowerPadMesh;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|BonusZone|Visuals")
+	/** Emissive glow material applied to the pad's PadGlow slot (configured on BP_EconomyBonusZone). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
 	TSoftObjectPtr<UMaterialInterface> PadGlowMaterial;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|BonusZone|Visuals")
+	/** Emissive accent color used when ResourceType is Supplies. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
 	FLinearColor SuppliesPadColor = FLinearColor(0.95f, 0.62f, 0.10f, 1.0f);
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|BonusZone|Visuals")
+	/** Emissive accent color used when ResourceType is Power. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
 	FLinearColor PowerPadColor = FLinearColor(0.10f, 0.78f, 1.0f, 1.0f);
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|BonusZone|Visuals", meta = (ClampMin = "0.0"))
+	/** Base emissive strength for the pad glow material (scaled up during build-mode highlight). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals", meta = (ClampMin = "0.0"))
 	float PadEmissiveIntensity = 3.0f;
 
 private:

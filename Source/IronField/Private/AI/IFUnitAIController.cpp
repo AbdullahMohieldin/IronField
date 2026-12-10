@@ -34,7 +34,11 @@ namespace IFUnitAIInternal
 
 	constexpr float ScanIntervalSec = 0.25f;
 	constexpr float FollowScanIntervalSec = 0.20f;
+	constexpr float MoveWatchdogIntervalSec = 0.50f;
 	constexpr float CombatLoopIntervalSec = 0.10f;
+	constexpr float StallCheckIntervalSec = 2.0f;
+	constexpr float StallMinProgressCm = 36.f;
+	constexpr float StalledTargetIgnoreSec = 4.0f;
 }
 
 AIFUnitAIController::AIFUnitAIController(const FObjectInitializer& ObjectInitializer)
@@ -150,10 +154,18 @@ void AIFUnitAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFol
 {
 	Super::OnMoveCompleted(RequestID, Result);
 
-	if (CurrentState == EIFUnitAIState::Dead || Result.Code == EPathFollowingResult::Aborted)
+	if (bIssuingNewMoveOrder || CurrentState == EIFUnitAIState::Dead || Result.Code == EPathFollowingResult::Aborted)
 	{
 		return;
 	}
+
+	// Ignore stale callbacks from superseded move requests so new orders are never clobbered.
+	if (ActiveMoveRequestId.IsValid() && RequestID.IsValid() && RequestID != ActiveMoveRequestId)
+	{
+		return;
+	}
+
+	ActiveMoveRequestId = FAIRequestID::InvalidRequest;
 
 	const AIFUnitCharacter* const Unit = GetUnit();
 	if (!IsValid(Unit))
@@ -186,7 +198,8 @@ void AIFUnitAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFol
 
 void AIFUnitAIController::ExecuteMoveOrder(const FVector& Destination, float FacingYaw)
 {
-	if (CurrentState == EIFUnitAIState::Dead || !IsValid(GetUnit()))
+	AIFUnitCharacter* const Unit = GetUnit();
+	if (CurrentState == EIFUnitAIState::Dead || !IsValid(Unit))
 	{
 		return;
 	}
@@ -205,12 +218,33 @@ void AIFUnitAIController::ExecuteMoveOrder(const FVector& Destination, float Fac
 
 	ResetUnitSpeedToDefault();
 	RestoreMovementFacing();
-	CommandMoveToLocation(AssignedSlot, IFUnitAIInternal::MoveAcceptanceRadiusCm, true);
+	ResetMoveProgress(Unit->GetActorLocation());
+	const EPathFollowingRequestResult::Type MoveResult = CommandMoveToLocation(
+		AssignedSlot, IFUnitAIInternal::MoveAcceptanceRadiusCm, true);
+	if (MoveResult == EPathFollowingRequestResult::AlreadyAtGoal)
+	{
+		SavedPostLocation = AssignedSlot;
+		SavedPostFacingYaw = TargetFacingYaw;
+		SetDesiredFacingYaw(SavedPostFacingYaw);
+		EnterIdle();
+	}
+	else if (MoveResult == EPathFollowingRequestResult::Failed)
+	{
+		SavedPostLocation = Unit->GetActorLocation();
+		SavedPostFacingYaw = TargetFacingYaw;
+		SetDesiredFacingYaw(SavedPostFacingYaw);
+		EnterIdle();
+	}
+	else
+	{
+		StartMoveWatchdog();
+	}
 }
 
 void AIFUnitAIController::ExecuteAttackMoveOrder(const FVector& Destination, float FacingYaw)
 {
-	if (CurrentState == EIFUnitAIState::Dead || !IsValid(GetUnit()))
+	AIFUnitCharacter* const Unit = GetUnit();
+	if (CurrentState == EIFUnitAIState::Dead || !IsValid(Unit))
 	{
 		return;
 	}
@@ -229,7 +263,25 @@ void AIFUnitAIController::ExecuteAttackMoveOrder(const FVector& Destination, flo
 
 	ResetUnitSpeedToDefault();
 	RestoreMovementFacing();
-	CommandMoveToLocation(AssignedSlot, IFUnitAIInternal::MoveAcceptanceRadiusCm, true);
+	ResetMoveProgress(Unit->GetActorLocation());
+	const EPathFollowingRequestResult::Type MoveResult = CommandMoveToLocation(
+		AssignedSlot, IFUnitAIInternal::MoveAcceptanceRadiusCm, true);
+	if (MoveResult == EPathFollowingRequestResult::AlreadyAtGoal)
+	{
+		SavedPostLocation = AssignedSlot;
+		SavedPostFacingYaw = TargetFacingYaw;
+		SetDesiredFacingYaw(SavedPostFacingYaw);
+		EnterIdle();
+		return;
+	}
+	if (MoveResult == EPathFollowingRequestResult::Failed)
+	{
+		SavedPostLocation = Unit->GetActorLocation();
+		SavedPostFacingYaw = TargetFacingYaw;
+		SetDesiredFacingYaw(SavedPostFacingYaw);
+		EnterIdle();
+		return;
+	}
 	StartScanTimer(IFUnitAIInternal::ScanIntervalSec);
 }
 
@@ -299,7 +351,14 @@ void AIFUnitAIController::ExecuteAttackTargetOrder(AActor* TargetActor)
 		EnterIdle();
 		return;
 	}
+	if (CurrentState == EIFUnitAIState::Engaging && bExplicitAttackOrder && CurrentTarget.Get() == TargetActor)
+	{
+		EngagementAnchor = TargetActor->GetActorLocation();
+		return;
+	}
 
+	StopAllTimers();
+	CommandStopMovement();
 	FollowLeader.Reset();
 	PostReturnState = EIFUnitAIState::Idle;
 	ReturnState = EIFUnitAIState::Returning;
@@ -312,7 +371,6 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 	AIFUnitCharacter* const Unit = GetUnit();
 	if (CurrentState == EIFUnitAIState::Dead
 		|| CurrentState == EIFUnitAIState::Moving
-		|| CurrentState == EIFUnitAIState::Engaging
 		|| !IsValid(Unit)
 		|| !UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), InstigatorActor))
 	{
@@ -320,6 +378,17 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 	}
 
 	const float Dist2D = FVector::Dist2D(Unit->GetActorLocation(), InstigatorActor->GetActorLocation());
+
+	if (CurrentState == EIFUnitAIState::Engaging)
+	{
+		if (Cast<AIFStructure>(CurrentTarget.Get()) != nullptr
+			&& Cast<AIFBaseCharacter>(InstigatorActor) != nullptr
+			&& Dist2D <= 550.f)
+		{
+			EnterEngaging(InstigatorActor, false);
+		}
+		return;
+	}
 
 	if (CurrentState == EIFUnitAIState::Holding)
 	{
@@ -377,6 +446,7 @@ void AIFUnitAIController::EnterIdle()
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(CombatTimerHandle);
+		World->GetTimerManager().ClearTimer(MoveWatchdogTimerHandle);
 	}
 	CurrentTarget.Reset();
 	bExplicitAttackOrder = false;
@@ -398,6 +468,7 @@ void AIFUnitAIController::EnterHolding()
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(CombatTimerHandle);
+		World->GetTimerManager().ClearTimer(MoveWatchdogTimerHandle);
 	}
 	CurrentTarget.Reset();
 	bExplicitAttackOrder = false;
@@ -421,6 +492,7 @@ void AIFUnitAIController::EnterEngaging(AActor* Target, bool bIsExplicitAttack)
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ScanTimerHandle);
+		World->GetTimerManager().ClearTimer(MoveWatchdogTimerHandle);
 	}
 
 	CurrentState = EIFUnitAIState::Engaging;
@@ -432,6 +504,7 @@ void AIFUnitAIController::EnterEngaging(AActor* Target, bool bIsExplicitAttack)
 
 	ResetUnitSpeedToDefault();
 	RestoreMovementFacing();
+	ResetMoveProgress(Unit->GetActorLocation());
 
 	if (UWorld* const World = GetWorld())
 	{
@@ -456,6 +529,7 @@ void AIFUnitAIController::ResumePostCombatState()
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(CombatTimerHandle);
+		World->GetTimerManager().ClearTimer(MoveWatchdogTimerHandle);
 	}
 	CurrentTarget.Reset();
 	bInMeleeRange = false;
@@ -473,7 +547,17 @@ void AIFUnitAIController::ResumePostCombatState()
 		{
 			PostReturnState = EIFUnitAIState::Holding;
 			CurrentState = EIFUnitAIState::Returning;
-			CommandMoveToLocation(SavedPostLocation, 18.f, true);
+			ResetMoveProgress(Unit->GetActorLocation());
+			if (CommandMoveToLocation(SavedPostLocation, 18.f, true) == EPathFollowingRequestResult::Failed)
+			{
+				SavedPostLocation = Unit->GetActorLocation();
+				SetDesiredFacingYaw(SavedPostFacingYaw);
+				EnterHolding();
+			}
+			else
+			{
+				StartMoveWatchdog();
+			}
 		}
 		else
 		{
@@ -500,7 +584,17 @@ void AIFUnitAIController::ResumePostCombatState()
 		{
 			PostReturnState = EIFUnitAIState::Idle;
 			CurrentState = EIFUnitAIState::Returning;
-			CommandMoveToLocation(SavedPostLocation, IFUnitAIInternal::MoveAcceptanceRadiusCm, true);
+			ResetMoveProgress(Unit->GetActorLocation());
+			if (CommandMoveToLocation(SavedPostLocation, IFUnitAIInternal::MoveAcceptanceRadiusCm, true) == EPathFollowingRequestResult::Failed)
+			{
+				SavedPostLocation = Unit->GetActorLocation();
+				SetDesiredFacingYaw(SavedPostFacingYaw);
+				EnterIdle();
+			}
+			else
+			{
+				StartMoveWatchdog();
+			}
 		}
 		else
 		{
@@ -527,12 +621,138 @@ void AIFUnitAIController::StartScanTimer(float IntervalSeconds)
 	}
 }
 
+void AIFUnitAIController::StartMoveWatchdog()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(
+			MoveWatchdogTimerHandle,
+			this,
+			&AIFUnitAIController::OnMoveWatchdogTimer,
+			IFUnitAIInternal::MoveWatchdogIntervalSec,
+			true,
+			IFUnitAIInternal::MoveWatchdogIntervalSec);
+	}
+}
+
 void AIFUnitAIController::StopAllTimers()
 {
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ScanTimerHandle);
+		World->GetTimerManager().ClearTimer(MoveWatchdogTimerHandle);
 		World->GetTimerManager().ClearTimer(CombatTimerHandle);
+	}
+}
+
+void AIFUnitAIController::ResetMoveProgress(const FVector& CurrentLocation)
+{
+	ProgressSampleLocation = CurrentLocation;
+	LastProgressTimeSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	StallRecoveryAttempts = 0;
+}
+
+bool AIFUnitAIController::RecoverUnitOntoNavMesh(AIFUnitCharacter* Unit) const
+{
+	if (!IsValid(Unit) || Unit->IsDead())
+	{
+		return false;
+	}
+
+	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (!IsValid(NavSys))
+	{
+		return false;
+	}
+
+	const FVector CurrentLoc = Unit->GetActorLocation();
+	FNavLocation StartProjected;
+	if (NavSys->ProjectPointToNavigation(CurrentLoc, StartProjected, FVector(220.f, 220.f, 350.f)))
+	{
+		const float DistSq = FVector::DistSquared2D(CurrentLoc, StartProjected.Location);
+		if (DistSq > FMath::Square(6.f) && DistSq <= FMath::Square(200.f))
+		{
+			const float CapsuleHalfHeight = Unit->GetSimpleCollisionHalfHeight();
+			const float SafeFeetZ = FMath::Max(StartProjected.Location.Z, CurrentLoc.Z - CapsuleHalfHeight);
+			const FVector RecoveredLoc(
+				StartProjected.Location.X,
+				StartProjected.Location.Y,
+				SafeFeetZ + CapsuleHalfHeight + 4.f);
+			Unit->SetActorLocation(RecoveredLoc, true);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AIFUnitAIController::IsTemporarilyIgnoredTarget(const AActor* Candidate, double NowSeconds) const
+{
+	return IsValid(Candidate)
+		&& StalledIgnoreTarget.Get() == Candidate
+		&& NowSeconds < StalledIgnoreUntilSeconds;
+}
+
+void AIFUnitAIController::OnMoveWatchdogTimer()
+{
+	AIFUnitCharacter* const Unit = GetUnit();
+	const UWorld* const World = GetWorld();
+	if (!IsValid(Unit) || Unit->IsDead() || !IsValid(World))
+	{
+		return;
+	}
+
+	if (CurrentState != EIFUnitAIState::Moving
+		&& CurrentState != EIFUnitAIState::AttackMoving
+		&& CurrentState != EIFUnitAIState::Returning)
+	{
+		return;
+	}
+
+	const FVector CurrentLoc = Unit->GetActorLocation();
+	const double Now = World->GetTimeSeconds();
+	if (FVector::DistSquared2D(CurrentLoc, ProgressSampleLocation) >= FMath::Square(IFUnitAIInternal::StallMinProgressCm))
+	{
+		ProgressSampleLocation = CurrentLoc;
+		LastProgressTimeSeconds = Now;
+		StallRecoveryAttempts = 0;
+		return;
+	}
+
+	if (Now - LastProgressTimeSeconds < IFUnitAIInternal::StallCheckIntervalSec)
+	{
+		return;
+	}
+
+	++StallRecoveryAttempts;
+	LastProgressTimeSeconds = Now;
+	RecoverUnitOntoNavMesh(Unit);
+
+	const FVector GoalLocation = (CurrentState == EIFUnitAIState::Returning) ? SavedPostLocation : AssignedSlot;
+	const float GoalAcceptance = (CurrentState == EIFUnitAIState::Returning && PostReturnState == EIFUnitAIState::Holding)
+		? 18.f
+		: IFUnitAIInternal::MoveAcceptanceRadiusCm;
+
+	if (StallRecoveryAttempts == 1)
+	{
+		const EPathFollowingRequestResult::Type RetryRes = CommandMoveToLocation(GoalLocation, GoalAcceptance, true);
+		if (RetryRes == EPathFollowingRequestResult::RequestSuccessful)
+		{
+			return;
+		}
+	}
+
+	// Persistent stall or unreachable goal: settle cleanly so the unit never stays frozen in a move state.
+	CommandStopMovement();
+	SavedPostLocation = Unit->GetActorLocation();
+	SavedPostFacingYaw = (CurrentState == EIFUnitAIState::Returning) ? SavedPostFacingYaw : TargetFacingYaw;
+	SetDesiredFacingYaw(SavedPostFacingYaw);
+	if (CurrentState == EIFUnitAIState::Returning && PostReturnState == EIFUnitAIState::Holding)
+	{
+		EnterHolding();
+	}
+	else
+	{
+		EnterIdle();
 	}
 }
 
@@ -549,17 +769,22 @@ void AIFUnitAIController::OnScanTimer()
 	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
 	const UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>();
 
+	const double NowSeconds = World->GetTimeSeconds();
+
 	if (CurrentState == EIFUnitAIState::AttackMoving)
 	{
 		AActor* Hostile = nullptr;
 		if (IsValid(Registry) && Registry->FindNearestHostile(
-			Unit->GetActorLocation(), IFUnitAIInternal::AttackMoveAggroRadiusCm, GetGenericTeamId(), Hostile, true, Unit))
+			Unit->GetActorLocation(), IFUnitAIInternal::AttackMoveAggroRadiusCm, GetGenericTeamId(), Hostile, true, Unit)
+			&& !IsTemporarilyIgnoredTarget(Hostile, NowSeconds))
 		{
 			ReturnState = EIFUnitAIState::AttackMoving;
 			PostReturnState = EIFUnitAIState::Idle;
 			EngagementAnchor = Unit->GetActorLocation();
 			EnterEngaging(Hostile, false);
+			return;
 		}
+		OnMoveWatchdogTimer();
 		return;
 	}
 
@@ -574,7 +799,8 @@ void AIFUnitAIController::OnScanTimer()
 			SavedPostLocation,
 			IFUnitAIInternal::HoldLeashTargetCm,
 			true,
-			Unit))
+			Unit)
+			&& !IsTemporarilyIgnoredTarget(Hostile, NowSeconds))
 		{
 			ReturnState = EIFUnitAIState::Holding;
 			PostReturnState = EIFUnitAIState::Holding;
@@ -591,7 +817,16 @@ void AIFUnitAIController::OnScanTimer()
 			PostReturnState = EIFUnitAIState::Holding;
 			CurrentState = EIFUnitAIState::Returning;
 			RestoreMovementFacing();
-			CommandMoveToLocation(SavedPostLocation, 18.f, true);
+			ResetMoveProgress(Unit->GetActorLocation());
+			if (CommandMoveToLocation(SavedPostLocation, 18.f, true) == EPathFollowingRequestResult::Failed)
+			{
+				SavedPostLocation = Unit->GetActorLocation();
+				EnterHolding();
+			}
+			else
+			{
+				StartMoveWatchdog();
+			}
 		}
 		return;
 	}
@@ -666,7 +901,8 @@ void AIFUnitAIController::OnScanTimer()
 	{
 		AActor* Hostile = nullptr;
 		if (IsValid(Registry) && Registry->FindNearestHostile(
-			Unit->GetActorLocation(), IFUnitAIInternal::SelfDefenseScanRadiusCm, GetGenericTeamId(), Hostile, true, Unit))
+			Unit->GetActorLocation(), IFUnitAIInternal::SelfDefenseScanRadiusCm, GetGenericTeamId(), Hostile, true, Unit)
+			&& !IsTemporarilyIgnoredTarget(Hostile, NowSeconds))
 		{
 			ReturnState = EIFUnitAIState::Returning;
 			PostReturnState = EIFUnitAIState::Idle;
@@ -683,7 +919,16 @@ void AIFUnitAIController::OnScanTimer()
 			PostReturnState = EIFUnitAIState::Idle;
 			CurrentState = EIFUnitAIState::Returning;
 			RestoreMovementFacing();
-			CommandMoveToLocation(SavedPostLocation, IFUnitAIInternal::MoveAcceptanceRadiusCm, true);
+			ResetMoveProgress(Unit->GetActorLocation());
+			if (CommandMoveToLocation(SavedPostLocation, IFUnitAIInternal::MoveAcceptanceRadiusCm, true) == EPathFollowingRequestResult::Failed)
+			{
+				SavedPostLocation = Unit->GetActorLocation();
+				EnterIdle();
+			}
+			else
+			{
+				StartMoveWatchdog();
+			}
 		}
 	}
 }
@@ -799,28 +1044,60 @@ void AIFUnitAIController::OnCombatTimer()
 		}
 	}
 
-	// Switch opportunistically to a very close enemy if our current target is still far away.
-	if (!bInMeleeRange && IsValid(Registry) && Cast<AIFBaseCharacter>(Target) != nullptr)
+	// Prioritize live Hero/Soldier threats and active Towers over beating on passive structures/walls.
+	if (IsValid(Registry))
 	{
-		const float DistToCurrentSq = FVector::DistSquared2D(Unit->GetActorLocation(), LastKnownTargetLocation);
-		if (DistToCurrentSq > FMath::Square(240.f))
+		if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
 		{
+			const EIFStructureType TargetType = StructTarget->GetStructureType();
+			const bool bIsPassiveBarrier = (TargetType == EIFStructureType::WallSegment
+				|| TargetType == EIFStructureType::WallCorner
+				|| TargetType == EIFStructureType::Gate);
+			const float ThreatScanRadius = bIsPassiveBarrier ? 520.f : 360.f;
 			AActor* CloseThreat = nullptr;
-			if (Registry->FindNearestHostile(Unit->GetActorLocation(), 135.f, GetGenericTeamId(), CloseThreat, false, Unit)
+			if (Registry->FindNearestHostile(Unit->GetActorLocation(), ThreatScanRadius, GetGenericTeamId(), CloseThreat, true, Unit)
 				&& IsValid(CloseThreat)
-				&& CloseThreat != Target
-				&& Cast<AIFBaseCharacter>(CloseThreat) != nullptr)
+				&& CloseThreat != Target)
 			{
-				Target = CloseThreat;
-				CurrentTarget = CloseThreat;
-				LastKnownTargetLocation = CloseThreat->GetActorLocation();
-				LastIssuedApproachLocation = FVector(FLT_MAX);
+				const bool bThreatIsCharacter = (Cast<AIFBaseCharacter>(CloseThreat) != nullptr);
+				const AIFStructure* const ThreatStruct = Cast<AIFStructure>(CloseThreat);
+				const bool bThreatIsHighValue = IsValid(ThreatStruct)
+					&& (ThreatStruct->GetStructureType() == EIFStructureType::GuardTower
+						|| (bIsPassiveBarrier && (ThreatStruct->IsKeep() || ThreatStruct->IsBarracks() || ThreatStruct->GetStructureType() == EIFStructureType::Farm || ThreatStruct->GetStructureType() == EIFStructureType::GoldMine)));
+				if (bThreatIsCharacter || bThreatIsHighValue)
+				{
+					Target = CloseThreat;
+					CurrentTarget = CloseThreat;
+					LastKnownTargetLocation = CloseThreat->GetActorLocation();
+					LastIssuedApproachLocation = FVector(FLT_MAX);
+					bInMeleeRange = false;
+					bExplicitAttackOrder = false;
+				}
+			}
+		}
+		else if (!bInMeleeRange && Cast<AIFBaseCharacter>(Target) != nullptr)
+		{
+			const float DistToCurrentSq = FVector::DistSquared2D(Unit->GetActorLocation(), LastKnownTargetLocation);
+			if (DistToCurrentSq > FMath::Square(240.f))
+			{
+				AActor* CloseThreat = nullptr;
+				if (Registry->FindNearestHostile(Unit->GetActorLocation(), 135.f, GetGenericTeamId(), CloseThreat, false, Unit)
+					&& IsValid(CloseThreat)
+					&& CloseThreat != Target
+					&& Cast<AIFBaseCharacter>(CloseThreat) != nullptr)
+				{
+					Target = CloseThreat;
+					CurrentTarget = CloseThreat;
+					LastKnownTargetLocation = CloseThreat->GetActorLocation();
+					LastIssuedApproachLocation = FVector(FLT_MAX);
+				}
 			}
 		}
 	}
 
 	if (Unit->IsTargetInMeleeReach(Target, bInMeleeRange))
 	{
+		ResetMoveProgress(Unit->GetActorLocation());
 		if (!bInMeleeRange)
 		{
 			bInMeleeRange = true;
@@ -855,6 +1132,66 @@ void AIFUnitAIController::OnCombatTimer()
 		bInMeleeRange = false;
 		RestoreMovementFacing();
 		LastIssuedApproachLocation = FVector(FLT_MAX);
+		ResetMoveProgress(Unit->GetActorLocation());
+	}
+
+	// Watchdog for stalled approach (e.g. partial path blocked by wall/crowd/closed gate).
+	const FVector CurrentLoc = Unit->GetActorLocation();
+	const double NowSeconds = World->GetTimeSeconds();
+	if (FVector::DistSquared2D(CurrentLoc, ProgressSampleLocation) >= FMath::Square(IFUnitAIInternal::StallMinProgressCm))
+	{
+		ProgressSampleLocation = CurrentLoc;
+		LastProgressTimeSeconds = NowSeconds;
+		StallRecoveryAttempts = 0;
+	}
+	else if (NowSeconds - LastProgressTimeSeconds >= IFUnitAIInternal::StallCheckIntervalSec)
+	{
+		++StallRecoveryAttempts;
+		LastProgressTimeSeconds = NowSeconds;
+		RecoverUnitOntoNavMesh(Unit);
+
+		if (StallRecoveryAttempts == 1)
+		{
+			FVector DirectPt = Target->GetActorLocation();
+			if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
+			{
+				DirectPt = StructTarget->GetClosestSurfacePoint(Unit->GetActorLocation());
+			}
+			LastIssuedApproachLocation = DirectPt;
+			CommandMoveToLocation(DirectPt, IFUnitAIInternal::ApproachAcceptanceRadiusCm, true);
+			return;
+		}
+
+		StalledIgnoreTarget = Target;
+		StalledIgnoreUntilSeconds = NowSeconds + IFUnitAIInternal::StalledTargetIgnoreSec;
+
+		AActor* AltTarget = nullptr;
+		if (IsValid(Registry) && Registry->FindNearestHostile(
+			CurrentLoc, IFUnitAIInternal::LocalReacquireRadiusCm, GetGenericTeamId(), AltTarget, true, Unit)
+			&& IsValid(AltTarget) && AltTarget != Target)
+		{
+			CurrentTarget = AltTarget;
+			LastKnownTargetLocation = AltTarget->GetActorLocation();
+			LastIssuedApproachLocation = FVector(FLT_MAX);
+			ResetMoveProgress(CurrentLoc);
+			IssueApproachMove(AltTarget, Unit);
+			return;
+		}
+
+		if (bExplicitAttackOrder)
+		{
+			bExplicitAttackOrder = false;
+			CurrentTarget.Reset();
+			World->GetTimerManager().ClearTimer(CombatTimerHandle);
+			CommandStopMovement();
+			SavedPostLocation = CurrentLoc;
+			SavedPostFacingYaw = Unit->GetActorRotation().Yaw;
+			EnterIdle();
+			return;
+		}
+
+		ResumePostCombatState();
+		return;
 	}
 
 	IssueApproachMove(Target, Unit);
@@ -874,7 +1211,8 @@ void AIFUnitAIController::IssueApproachMove(AActor* Target, AIFUnitCharacter* Un
 	}
 
 	const bool bPointShifted = FVector::DistSquared2D(ApproachPoint, LastIssuedApproachLocation) > FMath::Square(IFUnitAIInternal::ApproachShiftRepathCm);
-	if (GetMoveStatus() == EPathFollowingStatus::Idle || bPointShifted)
+	const bool bNotAlreadyAtApproach = FVector::DistSquared2D(Unit->GetActorLocation(), ApproachPoint) > FMath::Square(IFUnitAIInternal::ApproachAcceptanceRadiusCm + 10.f);
+	if ((GetMoveStatus() == EPathFollowingStatus::Idle && bNotAlreadyAtApproach) || bPointShifted)
 	{
 		LastIssuedApproachLocation = ApproachPoint;
 		CommandMoveToLocation(ApproachPoint, IFUnitAIInternal::ApproachAcceptanceRadiusCm, true);
@@ -923,12 +1261,29 @@ EPathFollowingRequestResult::Type AIFUnitAIController::CommandMoveToLocation(
 	float AcceptanceRadius,
 	bool bAllowPartialPath)
 {
-	if (!IsValid(GetPawn()))
+	AIFUnitCharacter* const Unit = GetUnit();
+	if (!IsValid(Unit) || Unit->IsDead())
 	{
 		return EPathFollowingRequestResult::Failed;
 	}
 
-	FAIMoveRequest MoveReq(Destination);
+	if (UPathFollowingComponent* const PathComp = GetPathFollowingComponent())
+	{
+		PathComp->SetComponentTickEnabled(true);
+	}
+
+	FVector ResolvedGoal = Destination;
+	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (IsValid(NavSys))
+	{
+		FNavLocation ProjectedGoal;
+		if (NavSys->ProjectPointToNavigation(Destination, ProjectedGoal, FVector(250.f, 250.f, 400.f)))
+		{
+			ResolvedGoal = ProjectedGoal.Location;
+		}
+	}
+
+	FAIMoveRequest MoveReq(ResolvedGoal);
 	MoveReq.SetAcceptanceRadius(FMath::Max(AcceptanceRadius, 5.f));
 	MoveReq.SetUsePathfinding(true);
 	MoveReq.SetAllowPartialPath(bAllowPartialPath);
@@ -937,12 +1292,46 @@ EPathFollowingRequestResult::Type AIFUnitAIController::CommandMoveToLocation(
 	MoveReq.SetReachTestIncludesAgentRadius(false);
 	MoveReq.SetReachTestIncludesGoalRadius(false);
 
-	return MoveTo(MoveReq).Code;
+	// Guard against synchronous OnMoveCompleted(Aborted/Failed) callbacks clobbering the new order.
+	bIssuingNewMoveOrder = true;
+	ActiveMoveRequestId = FAIRequestID::InvalidRequest;
+	FPathFollowingRequestResult ReqResult = MoveTo(MoveReq);
+
+	// If the unit stood slightly off-NavMesh (e.g. slope seam or crowd edge), project back onto NavMesh and retry once.
+	if (ReqResult.Code == EPathFollowingRequestResult::Failed && IsValid(NavSys))
+	{
+		const FVector CurrentLoc = Unit->GetActorLocation();
+		FNavLocation StartProjected;
+		if (NavSys->ProjectPointToNavigation(CurrentLoc, StartProjected, FVector(220.f, 220.f, 350.f)))
+		{
+			const float DistSq = FVector::DistSquared2D(CurrentLoc, StartProjected.Location);
+			if (DistSq > FMath::Square(6.f) && DistSq <= FMath::Square(200.f))
+			{
+				const float CapsuleHalfHeight = Unit->GetSimpleCollisionHalfHeight();
+				const FVector RecoveredLoc(
+					StartProjected.Location.X,
+					StartProjected.Location.Y,
+					StartProjected.Location.Z + CapsuleHalfHeight);
+				Unit->SetActorLocation(RecoveredLoc, true);
+				ReqResult = MoveTo(MoveReq);
+			}
+		}
+	}
+
+	ActiveMoveRequestId = (ReqResult.Code == EPathFollowingRequestResult::RequestSuccessful)
+		? ReqResult.MoveId
+		: FAIRequestID::InvalidRequest;
+	bIssuingNewMoveOrder = false;
+
+	return ReqResult.Code;
 }
 
 void AIFUnitAIController::CommandStopMovement()
 {
+	bIssuingNewMoveOrder = true;
+	ActiveMoveRequestId = FAIRequestID::InvalidRequest;
 	StopMovement();
+	bIssuingNewMoveOrder = false;
 }
 
 void AIFUnitAIController::SetDesiredFacingYaw(float YawDegrees)

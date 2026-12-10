@@ -13,6 +13,7 @@ enum class EIFTacticalOrderType : uint8
 	BuildStructure,
 	RelocateStructure,
 	DemolishStructure,
+	RepairStructure,
 	AttackMove,
 	HoldPosition
 };

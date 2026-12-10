@@ -28,6 +28,7 @@ public:
 	AIFUnitAIController* GetUnitController() const;
 
 	void SetDesiredMoveSpeed(float SpeedCmPerSec);
+	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
 	float GetDefaultMoveSpeed() const { return DefaultMoveSpeed; }
 	float GetFollowCatchupMaxSpeed() const { return FollowCatchupMaxSpeed; }
 
@@ -134,6 +135,7 @@ private:
 	bool bSelectionRingDisplayEnabled = false;
 	bool bOverheadWidgetLogicallyVisible = false;
 	bool bOverheadWidgetCurrentlyShown = false;
+	float UnscaledDesiredMoveSpeed = 350.f;
 
 	void ActivateRagdollDeath();
 	void FreezeSettledRagdoll();
