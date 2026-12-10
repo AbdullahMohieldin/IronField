@@ -8,6 +8,8 @@
 
 class AActor;
 class AIFUnitCharacter;
+class UIFArmyFormationTemplateDataAsset;
+enum class EIFArmyFormationArchetype : uint8;
 
 /**
  * Team-agnostic, zero-tick squad command API shared by player tactical commands and Commander AI.
@@ -61,6 +63,31 @@ public:
 		float FacingYaw,
 		EIFTacticalFormationType Formation,
 		float Spacing = 100.f);
+
+	/**
+	 * Non-drag player Move / Attack-Move that preserves current single-group or multi-group arrangement
+	 * (within MaxCohesiveSpreadCm) and marches at the slowest unit's speed so the formation stays intact.
+	 */
+	bool IssuePreservedMoveOrder(
+		FGenericTeamId TeamId,
+		const TArray<AIFUnitCharacter*>& Units,
+		const FVector& Destination,
+		bool bAttackMove,
+		EIFTacticalFormationType FallbackFormation = EIFTacticalFormationType::Line,
+		float FallbackSpacing = 100.f);
+
+	/**
+	 * Role-banded formation order used by Enemy Commander AI army formation templates
+	 * (SiegeLine, VanguardPush, DefensiveHold). Never alters player squad ordering.
+	 */
+	bool IssueTemplatedFormationOrder(
+		FGenericTeamId TeamId,
+		const TArray<AIFUnitCharacter*>& Units,
+		const FVector& Destination,
+		float FacingYaw,
+		const UIFArmyFormationTemplateDataAsset* TemplateAsset,
+		EIFArmyFormationArchetype FallbackArchetype,
+		bool bAttackMove);
 
 	bool IssueHoldOrder(FGenericTeamId TeamId, const TArray<AIFUnitCharacter*>& Units);
 

@@ -20,14 +20,29 @@ namespace
 		float EffectiveDistSq = 0.f;
 	};
 
-	float GetHostilePriorityOffsetCm(const AActor* Candidate)
+	float GetHostilePriorityOffsetCm(const AActor* Candidate, bool bPreferStructures = false)
 	{
 		if (Cast<AIFBaseCharacter>(Candidate) != nullptr)
 		{
-			return 0.f;
+			return bPreferStructures ? 650.f : 0.f;
 		}
 		if (const AIFStructure* const Struct = Cast<AIFStructure>(Candidate))
 		{
+			if (bPreferStructures)
+			{
+				switch (Struct->GetStructureType())
+				{
+				case EIFStructureType::GuardTower:  return 0.f;
+				case EIFStructureType::Gate:        return 60.f;
+				case EIFStructureType::WallSegment:
+				case EIFStructureType::WallCorner:  return 110.f;
+				case EIFStructureType::Keep:        return 40.f;
+				case EIFStructureType::Barracks:    return 80.f;
+				case EIFStructureType::Farm:
+				case EIFStructureType::GoldMine:
+				default:                            return 160.f;
+				}
+			}
 			switch (Struct->GetStructureType())
 			{
 			case EIFStructureType::GuardTower:  return 140.f;
@@ -179,6 +194,31 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
 	bool bRequireVisibilityOrReachable,
 	const AActor* IgnoreActor) const
 {
+	return FindNearestHostileForRole(
+		Origin,
+		MaxRadius,
+		0.f,
+		SourceTeamId,
+		OutTarget,
+		AnchorLocation,
+		MaxDistFromAnchor,
+		false,
+		bRequireVisibilityOrReachable,
+		IgnoreActor);
+}
+
+bool UIFCombatantRegistrySubsystem::FindNearestHostileForRole(
+	const FVector& Origin,
+	float MaxRadius,
+	float MinRadius,
+	FGenericTeamId SourceTeamId,
+	AActor*& OutTarget,
+	const FVector& AnchorLocation,
+	float MaxDistFromAnchor,
+	bool bPreferStructures,
+	bool bRequireVisibilityOrReachable,
+	const AActor* IgnoreActor) const
+{
 	OutTarget = nullptr;
 
 	// Enforce explicit finite search radius (never allow unbounded/FLT_MAX map-wide scans).
@@ -190,6 +230,7 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
 	const bool bUseAnchorBound = FMath::IsFinite(MaxDistFromAnchor);
 	const float MaxAnchorDistSq = bUseAnchorBound ? FMath::Square(MaxDistFromAnchor) : 0.f;
 	const float MaxRadiusSq = FMath::Square(MaxRadius);
+	const float MinRadiusSq = (MinRadius > 0.f) ? FMath::Square(MinRadius) : 0.f;
 	TArray<FHostileCandidate, TInlineAllocator<32>> Candidates;
 
 	for (const TPair<uint8, TArray<TWeakObjectPtr<AIFBaseCharacter>>>& Pair : CharactersByTeam)
@@ -219,9 +260,9 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
 			}
 
 			const float DistSq = FVector::DistSquared2D(Origin, Loc);
-			if (DistSq <= MaxRadiusSq)
+			if (DistSq <= MaxRadiusSq && DistSq >= MinRadiusSq)
 			{
-				const float EffDist = FMath::Sqrt(DistSq) + GetHostilePriorityOffsetCm(Char);
+				const float EffDist = FMath::Sqrt(DistSq) + GetHostilePriorityOffsetCm(Char, bPreferStructures);
 				Candidates.Add(FHostileCandidate{ Char, FMath::Square(EffDist) });
 			}
 		}
@@ -254,9 +295,9 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
 			}
 
 			const float Dist = Struct->GetHorizontalSurfaceDistance(Origin);
-			if (Dist <= MaxRadius)
+			if (Dist <= MaxRadius && Dist >= MinRadius)
 			{
-				const float EffDist = Dist + GetHostilePriorityOffsetCm(Struct);
+				const float EffDist = Dist + GetHostilePriorityOffsetCm(Struct, bPreferStructures);
 				Candidates.Add(FHostileCandidate{ Struct, FMath::Square(EffDist) });
 			}
 		}
@@ -290,6 +331,25 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileBounded(
 	}
 
 	return false;
+}
+
+void UIFCombatantRegistrySubsystem::GetStructuresForTeam(FGenericTeamId TeamId, TArray<AIFStructure*>& OutStructures) const
+{
+	OutStructures.Reset();
+	const TArray<TWeakObjectPtr<AIFStructure>>* const TeamList = StructuresByTeam.Find(TeamId.GetId());
+	if (!TeamList)
+	{
+		return;
+	}
+
+	OutStructures.Reserve(TeamList->Num());
+	for (const TWeakObjectPtr<AIFStructure>& Ptr : *TeamList)
+	{
+		if (AIFStructure* const Struct = Ptr.Get(); IsValid(Struct) && Struct->IsStructureAlive())
+		{
+			OutStructures.Add(Struct);
+		}
+	}
 }
 
 void UIFCombatantRegistrySubsystem::FindHostileCharactersInRadius(

@@ -235,6 +235,14 @@ void AIFCommanderCharacter::OnDeathStarted()
 	}
 }
 
+void AIFCommanderCharacter::OnDamagedByActor(AActor* InstigatorActor)
+{
+	if (AIFCommanderAIController* const CommanderAI = Cast<AIFCommanderAIController>(GetController()))
+	{
+		CommanderAI->NotifyFriendlyUnitUnderRangedFire(this, InstigatorActor);
+	}
+}
+
 void AIFCommanderCharacter::RespawnAtCastle(const FVector& SpawnLocation, const FRotator& SpawnRotation)
 {
 	SetActorLocationAndRotation(SpawnLocation, SpawnRotation, false, nullptr, ETeleportType::TeleportPhysics);

@@ -1,13 +1,17 @@
 #include "AI/IFUnitAIController.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFCommanderAIController.h"
 #include "AI/IFUnitCrowdSubsystem.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFTeamTypes.h"
+#include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
@@ -81,6 +85,26 @@ bool AIFUnitAIController::IsSettledAtPost() const
 	}
 
 	return FVector::DistSquared2D(Unit->GetActorLocation(), SavedPostLocation) <= FMath::Square(45.f);
+}
+
+bool AIFUnitAIController::IsInCombatStandoff() const
+{
+	const AIFUnitCharacter* const Unit = GetUnit();
+	return bInMeleeRange && IsValid(Unit) && Unit->IsRangedUnit();
+}
+
+float AIFUnitAIController::GetDesiredFacingYaw() const
+{
+	if (CurrentState == EIFUnitAIState::Moving || CurrentState == EIFUnitAIState::AttackMoving)
+	{
+		return TargetFacingYaw;
+	}
+	if (CurrentState == EIFUnitAIState::Idle || CurrentState == EIFUnitAIState::Holding || CurrentState == EIFUnitAIState::Returning)
+	{
+		return SavedPostFacingYaw;
+	}
+	const AIFUnitCharacter* const Unit = GetUnit();
+	return IsValid(Unit) ? Unit->GetActorRotation().Yaw : 0.f;
 }
 
 void AIFUnitAIController::OnPossess(APawn* InPawn)
@@ -196,7 +220,7 @@ void AIFUnitAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFol
 	}
 }
 
-void AIFUnitAIController::ExecuteMoveOrder(const FVector& Destination, float FacingYaw)
+void AIFUnitAIController::ExecuteMoveOrder(const FVector& Destination, float FacingYaw, float CohesiveSpeedOverride)
 {
 	AIFUnitCharacter* const Unit = GetUnit();
 	if (CurrentState == EIFUnitAIState::Dead || !IsValid(Unit))
@@ -209,6 +233,8 @@ void AIFUnitAIController::ExecuteMoveOrder(const FVector& Destination, float Fac
 	FollowLeader.Reset();
 	bExplicitAttackOrder = false;
 	bInMeleeRange = false;
+	Unit->CancelPendingRangedAttack();
+	Unit->SetPlantedState(false);
 
 	AssignedSlot = Destination;
 	TargetFacingYaw = FRotator::NormalizeAxis(FacingYaw);
@@ -217,6 +243,10 @@ void AIFUnitAIController::ExecuteMoveOrder(const FVector& Destination, float Fac
 	CurrentState = EIFUnitAIState::Moving;
 
 	ResetUnitSpeedToDefault();
+	if (CohesiveSpeedOverride > 0.f)
+	{
+		Unit->SetCohesiveMarchSpeedOverride(CohesiveSpeedOverride);
+	}
 	RestoreMovementFacing();
 	ResetMoveProgress(Unit->GetActorLocation());
 	const EPathFollowingRequestResult::Type MoveResult = CommandMoveToLocation(
@@ -241,7 +271,7 @@ void AIFUnitAIController::ExecuteMoveOrder(const FVector& Destination, float Fac
 	}
 }
 
-void AIFUnitAIController::ExecuteAttackMoveOrder(const FVector& Destination, float FacingYaw)
+void AIFUnitAIController::ExecuteAttackMoveOrder(const FVector& Destination, float FacingYaw, float CohesiveSpeedOverride)
 {
 	AIFUnitCharacter* const Unit = GetUnit();
 	if (CurrentState == EIFUnitAIState::Dead || !IsValid(Unit))
@@ -254,6 +284,8 @@ void AIFUnitAIController::ExecuteAttackMoveOrder(const FVector& Destination, flo
 	FollowLeader.Reset();
 	bExplicitAttackOrder = false;
 	bInMeleeRange = false;
+	Unit->CancelPendingRangedAttack();
+	Unit->SetPlantedState(false);
 
 	AssignedSlot = Destination;
 	TargetFacingYaw = FRotator::NormalizeAxis(FacingYaw);
@@ -262,6 +294,10 @@ void AIFUnitAIController::ExecuteAttackMoveOrder(const FVector& Destination, flo
 	CurrentState = EIFUnitAIState::AttackMoving;
 
 	ResetUnitSpeedToDefault();
+	if (CohesiveSpeedOverride > 0.f)
+	{
+		Unit->SetCohesiveMarchSpeedOverride(CohesiveSpeedOverride);
+	}
 	RestoreMovementFacing();
 	ResetMoveProgress(Unit->GetActorLocation());
 	const EPathFollowingRequestResult::Type MoveResult = CommandMoveToLocation(
@@ -298,6 +334,7 @@ void AIFUnitAIController::ExecuteHoldOrder()
 	FollowLeader.Reset();
 	bExplicitAttackOrder = false;
 	bInMeleeRange = false;
+	Unit->CancelPendingRangedAttack();
 
 	SavedPostLocation = Unit->GetActorLocation();
 	SavedPostFacingYaw = Unit->GetActorRotation().Yaw;
@@ -312,7 +349,8 @@ void AIFUnitAIController::ExecuteHoldOrder()
 
 void AIFUnitAIController::ExecuteFollowOrder(AActor* LeaderActor, const FVector& LocalOffset)
 {
-	if (CurrentState == EIFUnitAIState::Dead || !IsValid(GetUnit()) || !IsValid(LeaderActor))
+	AIFUnitCharacter* const Unit = GetUnit();
+	if (CurrentState == EIFUnitAIState::Dead || !IsValid(Unit) || !IsValid(LeaderActor))
 	{
 		return;
 	}
@@ -321,6 +359,8 @@ void AIFUnitAIController::ExecuteFollowOrder(AActor* LeaderActor, const FVector&
 	CurrentTarget.Reset();
 	bExplicitAttackOrder = false;
 	bInMeleeRange = false;
+	Unit->CancelPendingRangedAttack();
+	Unit->SetPlantedState(false);
 
 	FollowLeader = LeaderActor;
 	FollowLocalOffset = LocalOffset;
@@ -342,7 +382,8 @@ void AIFUnitAIController::ExecuteFollowOrder(AActor* LeaderActor, const FVector&
 
 void AIFUnitAIController::ExecuteAttackTargetOrder(AActor* TargetActor)
 {
-	if (CurrentState == EIFUnitAIState::Dead || !IsValid(GetUnit()))
+	AIFUnitCharacter* const Unit = GetUnit();
+	if (CurrentState == EIFUnitAIState::Dead || !IsValid(Unit))
 	{
 		return;
 	}
@@ -359,6 +400,8 @@ void AIFUnitAIController::ExecuteAttackTargetOrder(AActor* TargetActor)
 
 	StopAllTimers();
 	CommandStopMovement();
+	Unit->CancelPendingRangedAttack();
+	Unit->SetPlantedState(false);
 	FollowLeader.Reset();
 	PostReturnState = EIFUnitAIState::Idle;
 	ReturnState = EIFUnitAIState::Returning;
@@ -370,7 +413,6 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 {
 	AIFUnitCharacter* const Unit = GetUnit();
 	if (CurrentState == EIFUnitAIState::Dead
-		|| CurrentState == EIFUnitAIState::Moving
 		|| !IsValid(Unit)
 		|| !UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), InstigatorActor))
 	{
@@ -379,9 +421,43 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 
 	const float Dist2D = FVector::Dist2D(Unit->GetActorLocation(), InstigatorActor->GetActorLocation());
 
+	// Enemy Commander (Team B) centralizes tactical responses to harassment/attacks.
+	// Individual Team B units only self-retaliate when hit at close range (<= 320 cm) while idle/returning.
+	if (GetGenericTeamId().GetId() == IFTeamIds::TeamB)
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			for (TActorIterator<AIFCommanderAIController> CmdIt(World); CmdIt; ++CmdIt)
+			{
+				if (AIFCommanderAIController* const CmdAI = *CmdIt; IsValid(CmdAI))
+				{
+					CmdAI->NotifyFriendlyUnitUnderRangedFire(Unit, InstigatorActor);
+					break;
+				}
+			}
+		}
+
+		if (Dist2D <= 320.f
+			&& (CurrentState == EIFUnitAIState::Idle || CurrentState == EIFUnitAIState::Returning))
+		{
+			ReturnState = Unit->IsRangedUnit() ? EIFUnitAIState::Holding : EIFUnitAIState::Returning;
+			PostReturnState = EIFUnitAIState::Idle;
+			EngagementAnchor = SavedPostLocation;
+			EnterEngaging(InstigatorActor, false);
+		}
+		return;
+	}
+
+	if (CurrentState == EIFUnitAIState::Moving)
+	{
+		return;
+	}
+
 	if (CurrentState == EIFUnitAIState::Engaging)
 	{
-		if (Cast<AIFStructure>(CurrentTarget.Get()) != nullptr
+		if (!bExplicitAttackOrder
+			&& !Unit->IsSiegeUnit()
+			&& Cast<AIFStructure>(CurrentTarget.Get()) != nullptr
 			&& Cast<AIFBaseCharacter>(InstigatorActor) != nullptr
 			&& Dist2D <= 550.f)
 		{
@@ -392,8 +468,10 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 
 	if (CurrentState == EIFUnitAIState::Holding)
 	{
-		if (Dist2D <= IFUnitAIInternal::HoldLeashTargetCm
-			&& FVector::Dist2D(InstigatorActor->GetActorLocation(), SavedPostLocation) <= IFUnitAIInternal::HoldLeashTargetCm)
+		const float MaxHoldDist = Unit->IsRangedUnit() ? Unit->GetBaseAttackRange() : IFUnitAIInternal::HoldLeashTargetCm;
+		if (Dist2D <= MaxHoldDist
+			&& (!Unit->IsRangedUnit() || !Unit->IsTargetTooCloseForAttack(InstigatorActor))
+			&& FVector::Dist2D(InstigatorActor->GetActorLocation(), SavedPostLocation) <= MaxHoldDist)
 		{
 			ReturnState = EIFUnitAIState::Holding;
 			PostReturnState = EIFUnitAIState::Holding;
@@ -403,22 +481,12 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 		return;
 	}
 
-	if (CurrentState == EIFUnitAIState::Returning)
+	const float MaxRetaliateDist = Unit->IsRangedUnit() ? Unit->GetBaseAttackRange() : 750.f;
+	if (Dist2D <= MaxRetaliateDist && (!Unit->IsRangedUnit() || !Unit->IsTargetTooCloseForAttack(InstigatorActor)))
 	{
-		if (Dist2D <= 320.f)
+		if (CurrentState == EIFUnitAIState::Idle || CurrentState == EIFUnitAIState::Returning)
 		{
-			ReturnState = EIFUnitAIState::Returning;
-			EngagementAnchor = SavedPostLocation;
-			EnterEngaging(InstigatorActor, false);
-		}
-		return;
-	}
-
-	if (Dist2D <= 750.f)
-	{
-		if (CurrentState == EIFUnitAIState::Idle)
-		{
-			ReturnState = EIFUnitAIState::Returning;
+			ReturnState = Unit->IsRangedUnit() ? EIFUnitAIState::Holding : EIFUnitAIState::Returning;
 			PostReturnState = EIFUnitAIState::Idle;
 			EngagementAnchor = SavedPostLocation;
 		}
@@ -454,6 +522,10 @@ void AIFUnitAIController::EnterIdle()
 	PostReturnState = EIFUnitAIState::Idle;
 	ReturnState = EIFUnitAIState::Returning;
 	CurrentState = EIFUnitAIState::Idle;
+	if (AIFUnitCharacter* const Unit = GetUnit(); IsValid(Unit))
+	{
+		Unit->SetPlantedState(false);
+	}
 	ResetUnitSpeedToDefault();
 	StartScanTimer(IFUnitAIInternal::ScanIntervalSec);
 }
@@ -477,6 +549,10 @@ void AIFUnitAIController::EnterHolding()
 	ReturnState = EIFUnitAIState::Holding;
 	CurrentState = EIFUnitAIState::Holding;
 	ResetUnitSpeedToDefault();
+	if (AIFUnitCharacter* const Unit = GetUnit(); IsValid(Unit) && Unit->IsSiegeUnit())
+	{
+		Unit->SetPlantedState(true);
+	}
 	StartScanTimer(IFUnitAIInternal::ScanIntervalSec);
 }
 
@@ -533,6 +609,7 @@ void AIFUnitAIController::ResumePostCombatState()
 	}
 	CurrentTarget.Reset();
 	bInMeleeRange = false;
+	Unit->SetPlantedState(false);
 	ResetUnitSpeedToDefault();
 	RestoreMovementFacing();
 
@@ -773,9 +850,21 @@ void AIFUnitAIController::OnScanTimer()
 
 	if (CurrentState == EIFUnitAIState::AttackMoving)
 	{
+		const float ScanRadius = Unit->IsRangedUnit()
+			? FMath::Max(IFUnitAIInternal::AttackMoveAggroRadiusCm, Unit->GetBaseAttackRange())
+			: IFUnitAIInternal::AttackMoveAggroRadiusCm;
 		AActor* Hostile = nullptr;
-		if (IsValid(Registry) && Registry->FindNearestHostile(
-			Unit->GetActorLocation(), IFUnitAIInternal::AttackMoveAggroRadiusCm, GetGenericTeamId(), Hostile, true, Unit)
+		if (IsValid(Registry) && Registry->FindNearestHostileForRole(
+			Unit->GetActorLocation(),
+			ScanRadius,
+			Unit->GetMinAttackRange(),
+			GetGenericTeamId(),
+			Hostile,
+			Unit->GetActorLocation(),
+			TNumericLimits<float>::Max(),
+			Unit->IsSiegeUnit(),
+			true,
+			Unit)
 			&& !IsTemporarilyIgnoredTarget(Hostile, NowSeconds))
 		{
 			ReturnState = EIFUnitAIState::AttackMoving;
@@ -790,14 +879,22 @@ void AIFUnitAIController::OnScanTimer()
 
 	if (CurrentState == EIFUnitAIState::Holding)
 	{
+		const float HoldScanRadius = Unit->IsRangedUnit()
+			? Unit->GetBaseAttackRange()
+			: IFUnitAIInternal::HoldEngageRadiusCm;
+		const float HoldTargetLeash = Unit->IsRangedUnit()
+			? (Unit->GetBaseAttackRange() + 80.f)
+			: IFUnitAIInternal::HoldLeashTargetCm;
 		AActor* Hostile = nullptr;
-		if (IsValid(Registry) && Registry->FindNearestHostileBounded(
+		if (IsValid(Registry) && Registry->FindNearestHostileForRole(
 			Unit->GetActorLocation(),
-			IFUnitAIInternal::HoldEngageRadiusCm,
+			HoldScanRadius,
+			Unit->GetMinAttackRange(),
 			GetGenericTeamId(),
 			Hostile,
 			SavedPostLocation,
-			IFUnitAIInternal::HoldLeashTargetCm,
+			HoldTargetLeash,
+			Unit->IsSiegeUnit(),
 			true,
 			Unit)
 			&& !IsTemporarilyIgnoredTarget(Hostile, NowSeconds))
@@ -899,12 +996,25 @@ void AIFUnitAIController::OnScanTimer()
 
 	if (CurrentState == EIFUnitAIState::Idle)
 	{
+		const float IdleScanRadius = Unit->IsRangedUnit()
+			? Unit->GetBaseAttackRange()
+			: IFUnitAIInternal::SelfDefenseScanRadiusCm;
 		AActor* Hostile = nullptr;
-		if (IsValid(Registry) && Registry->FindNearestHostile(
-			Unit->GetActorLocation(), IFUnitAIInternal::SelfDefenseScanRadiusCm, GetGenericTeamId(), Hostile, true, Unit)
+		// Without an order, Ranged & Siege fire in place at the closest valid hostile in range (like towers).
+		if (IsValid(Registry) && Registry->FindNearestHostileForRole(
+			Unit->GetActorLocation(),
+			IdleScanRadius,
+			Unit->GetMinAttackRange(),
+			GetGenericTeamId(),
+			Hostile,
+			SavedPostLocation,
+			TNumericLimits<float>::Max(),
+			false,
+			true,
+			Unit)
 			&& !IsTemporarilyIgnoredTarget(Hostile, NowSeconds))
 		{
-			ReturnState = EIFUnitAIState::Returning;
+			ReturnState = Unit->IsRangedUnit() ? EIFUnitAIState::Holding : EIFUnitAIState::Returning;
 			PostReturnState = EIFUnitAIState::Idle;
 			EngagementAnchor = SavedPostLocation;
 			EnterEngaging(Hostile, false);
@@ -1024,12 +1134,18 @@ void AIFUnitAIController::OnCombatTimer()
 			const float TargetDist = Cast<AIFStructure>(Target)
 				? Cast<AIFStructure>(Target)->GetHorizontalSurfaceDistance(SavedPostLocation)
 				: FVector::Dist2D(Target->GetActorLocation(), SavedPostLocation);
+			const float MaxHoldTargetDist = Unit->IsRangedUnit()
+				? (Unit->GetBaseAttackRange() + 80.f)
+				: IFUnitAIInternal::HoldLeashTargetCm;
 			bLeashBroken = (UnitDistSq > FMath::Square(IFUnitAIInternal::HoldLeashUnitCm))
-				|| (TargetDist > IFUnitAIInternal::HoldLeashTargetCm);
+				|| (TargetDist > MaxHoldTargetDist);
 		}
 		else if (ReturnState == EIFUnitAIState::Returning)
 		{
-			bLeashBroken = FVector::DistSquared2D(Unit->GetActorLocation(), SavedPostLocation) > FMath::Square(IFUnitAIInternal::SelfDefenseScanRadiusCm + 250.f);
+			const float MaxReturnLeash = Unit->IsRangedUnit()
+				? FMath::Max(IFUnitAIInternal::SelfDefenseScanRadiusCm + 250.f, Unit->GetBaseAttackRange() + 180.f)
+				: (IFUnitAIInternal::SelfDefenseScanRadiusCm + 250.f);
+			bLeashBroken = FVector::DistSquared2D(Unit->GetActorLocation(), SavedPostLocation) > FMath::Square(MaxReturnLeash);
 		}
 		else if (ReturnState == EIFUnitAIState::Following)
 		{
@@ -1044,8 +1160,43 @@ void AIFUnitAIController::OnCombatTimer()
 		}
 	}
 
+	// Siege MinRange guard: if a hostile enters inside MinRange, re-target any valid hostile outside MinRange instead of freezing.
+	if (Unit->IsRangedUnit() && Unit->IsTargetTooCloseForAttack(Target))
+	{
+		AActor* AltTarget = nullptr;
+		if (IsValid(Registry) && Registry->FindNearestHostileForRole(
+			Unit->GetActorLocation(),
+			Unit->GetBaseAttackRange(),
+			Unit->GetMinAttackRange(),
+			GetGenericTeamId(),
+			AltTarget,
+			EngagementAnchor,
+			TNumericLimits<float>::Max(),
+			Unit->IsSiegeUnit(),
+			true,
+			Unit)
+			&& IsValid(AltTarget) && AltTarget != Target)
+		{
+			Target = AltTarget;
+			CurrentTarget = AltTarget;
+			LastKnownTargetLocation = AltTarget->GetActorLocation();
+			LastIssuedApproachLocation = FVector(FLT_MAX);
+		}
+		else if (ReturnState == EIFUnitAIState::Holding)
+		{
+			ResumePostCombatState();
+			return;
+		}
+		else
+		{
+			CommandStopMovement();
+			return;
+		}
+	}
+
 	// Prioritize live Hero/Soldier threats and active Towers over beating on passive structures/walls.
-	if (IsValid(Registry))
+	// Siege units and explicit player AttackTarget orders are exempt so units never disobey a player command.
+	if (IsValid(Registry) && !Unit->IsSiegeUnit() && !bExplicitAttackOrder)
 	{
 		if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
 		{
@@ -1095,13 +1246,20 @@ void AIFUnitAIController::OnCombatTimer()
 		}
 	}
 
-	if (Unit->IsTargetInMeleeReach(Target, bInMeleeRange))
+	const bool bInAttackReach = Unit->IsTargetInMeleeReach(Target, bInMeleeRange)
+		&& (!Unit->IsRangedUnit() || (!Unit->IsTargetTooCloseForAttack(Target) && Unit->HasLineOfSightToTarget(Target)));
+
+	if (bInAttackReach)
 	{
 		ResetMoveProgress(Unit->GetActorLocation());
 		if (!bInMeleeRange)
 		{
 			bInMeleeRange = true;
 			CommandStopMovement();
+		}
+		if (Unit->IsSiegeUnit())
+		{
+			Unit->SetPlantedState(true);
 		}
 
 		FVector LookPoint = Target->GetActorLocation();
@@ -1116,7 +1274,14 @@ void AIFUnitAIController::OnCombatTimer()
 			SetDesiredFacingYaw(DesiredYaw);
 
 			const float DeltaYaw = FMath::Abs(FRotator::NormalizeAxis(DesiredYaw - Unit->GetActorRotation().Yaw));
-			if (DeltaYaw <= 45.f)
+			if (Unit->IsRangedUnit())
+			{
+				if (DeltaYaw <= Unit->GetFireArcHalfAngleDeg() && Unit->CanStartRangedAttack())
+				{
+					Unit->TryStartRangedAttack(Target);
+				}
+			}
+			else if (DeltaYaw <= 45.f)
 			{
 				if (UIFCombatComponent* const Combat = Unit->GetCombatComponent(); IsValid(Combat) && Combat->IsCombatReady() && Combat->IsIdle())
 				{
@@ -1127,9 +1292,23 @@ void AIFUnitAIController::OnCombatTimer()
 		return;
 	}
 
+	if (Unit->IsRangedUnit()
+		&& !bExplicitAttackOrder
+		&& (ReturnState == EIFUnitAIState::Holding || ReturnState == EIFUnitAIState::Returning))
+	{
+		// Idle/Holding ranged and siege units act like stationary turrets and never walk off-post to chase.
+		CommandStopMovement();
+		ResumePostCombatState();
+		return;
+	}
+
 	if (bInMeleeRange)
 	{
 		bInMeleeRange = false;
+		if (Unit->IsSiegeUnit())
+		{
+			Unit->SetPlantedState(false);
+		}
 		RestoreMovementFacing();
 		LastIssuedApproachLocation = FVector(FLT_MAX);
 		ResetMoveProgress(Unit->GetActorLocation());
@@ -1277,14 +1456,21 @@ EPathFollowingRequestResult::Type AIFUnitAIController::CommandMoveToLocation(
 	if (IsValid(NavSys))
 	{
 		FNavLocation ProjectedGoal;
-		if (NavSys->ProjectPointToNavigation(Destination, ProjectedGoal, FVector(250.f, 250.f, 400.f)))
+		if (NavSys->ProjectPointToNavigation(Destination, ProjectedGoal, FVector(250.f, 250.f, 400.f))
+			&& FVector::DistSquared2D(Destination, ProjectedGoal.Location) <= FMath::Square(300.f))
 		{
 			ResolvedGoal = ProjectedGoal.Location;
 		}
 	}
 
+	const float EffectiveAcceptance = FMath::Max(AcceptanceRadius, Unit->GetSimpleCollisionRadius() * 0.65f);
+	if (FVector::DistSquared2D(Unit->GetActorLocation(), ResolvedGoal) <= FMath::Square(EffectiveAcceptance + 8.f))
+	{
+		return EPathFollowingRequestResult::AlreadyAtGoal;
+	}
+
 	FAIMoveRequest MoveReq(ResolvedGoal);
-	MoveReq.SetAcceptanceRadius(FMath::Max(AcceptanceRadius, 5.f));
+	MoveReq.SetAcceptanceRadius(FMath::Max(EffectiveAcceptance, 5.f));
 	MoveReq.SetUsePathfinding(true);
 	MoveReq.SetAllowPartialPath(bAllowPartialPath);
 	MoveReq.SetProjectGoalLocation(true);
@@ -1370,6 +1556,7 @@ void AIFUnitAIController::ResetUnitSpeedToDefault()
 {
 	if (AIFUnitCharacter* const Unit = GetUnit(); IsValid(Unit))
 	{
+		Unit->ClearCohesiveMarchSpeedOverride();
 		Unit->SetDesiredMoveSpeed(Unit->GetDefaultMoveSpeed());
 	}
 }

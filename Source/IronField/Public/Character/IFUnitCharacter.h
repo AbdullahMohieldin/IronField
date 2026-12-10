@@ -6,12 +6,105 @@
 #include "IFUnitCharacter.generated.h"
 
 class AActor;
+class AIFProjectile;
 class AIFUnitAIController;
+class UAnimMontage;
 class UIFStaminaComponent;
 class UMaterialInterface;
+class UParticleSystem;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UWidgetComponent;
+
+UENUM(BlueprintType)
+enum class EIFUnitRole : uint8
+{
+	Melee      UMETA(DisplayName = "Melee (Soldier)"),
+	HeavyMelee UMETA(DisplayName = "Heavy Melee (Brute)"),
+	Ranged     UMETA(DisplayName = "Ranged (Marksman)"),
+	Siege      UMETA(DisplayName = "Siege (Artillery)")
+};
+
+/**
+ * Data-driven ranged/artillery firing parameters for Marksman and Siege units.
+ */
+USTRUCT(BlueprintType)
+struct IRONFIELD_API FIFRangedAttackConfig
+{
+	GENERATED_BODY()
+
+	/** Pooled projectile class launched by this unit. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
+	TSubclassOf<AIFProjectile> ProjectileClass;
+
+	/** Skeletal socket on the character mesh used as the projectile launch origin (falls back to MuzzleOffset). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
+	FName MuzzleSocketName = NAME_None;
+
+	/** Actor-local fallback launch offset when MuzzleSocketName is unset or missing (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (DisplayName = "Muzzle Fallback Offset (cm)"))
+	FVector MuzzleFallbackOffset = FVector(45.f, 0.f, 95.f);
+
+	/** Minimum firing distance below which the unit cannot fire at a target (cm; 0 disables minimum range). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.0", DisplayName = "Min Range (cm)"))
+	float MinRange = 0.f;
+
+	/** Half-angle of the unit's forward firing cone (degrees; 55 = 110 deg total arc). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "5.0", ClampMax = "180.0", DisplayName = "Fire Arc Half-Angle (deg)"))
+	float FireArcHalfAngleDeg = 55.f;
+
+	/** Delay between successive ranged shots (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.2", DisplayName = "Fire Interval (s)"))
+	float FireIntervalSeconds = 1.35f;
+
+	/** Delay from firing montage start to projectile release (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.0", ClampMax = "2.0", DisplayName = "Fire Release Delay (s)"))
+	float FireReleaseDelaySeconds = 0.25f;
+
+	/** Base damage inflicted per projectile hit (HP). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "1.0", DisplayName = "Projectile Damage (HP)"))
+	float ProjectileDamage = 14.f;
+
+	/** Damage multiplier applied against hostile structures (0.65 for Marksman, 2.5 for Siege). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.1", ClampMax = "10.0"))
+	float StructureDamageMultiplier = 0.65f;
+
+	/** Friendly-fire-safe radial splash radius on impact (cm; 0 disables splash). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.0", DisplayName = "Impact Splash Radius (cm)"))
+	float ImpactSplashRadiusCm = 0.f;
+
+	/** Launch speed for straight or analytic arced projectiles (cm/s). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "300.0", DisplayName = "Projectile Speed (cm/s)"))
+	float ProjectileSpeed = 1900.f;
+
+	/** Gravity scale applied to projectiles (0 = straight bolt, >0 = analytic ballistic arc). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float ProjectileGravityScale = 0.f;
+
+	/** When true, fires on a high mortar arc that lobs over walls and ignores horizontal LOS obstruction. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
+	bool bUseHighArcTrajectory = false;
+
+	/** Random horizontal inaccuracy radius around the target aim point (cm; 0 = pinpoint, >0 = mortar scatter). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.0", DisplayName = "Scatter Radius (cm)"))
+	float ProjectileScatterRadiusCm = 0.f;
+
+	/** Optional visual scale override for the pooled projectile mesh (zero uses projectile default). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Unit|Ranged")
+	FVector ProjectileVisualScale = FVector::ZeroVector;
+
+	/** Optional pooled Cascade muzzle flash spawned when firing. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
+	TSoftObjectPtr<UParticleSystem> MuzzleFlashVFX;
+
+	/** Uniform scale applied to MuzzleFlashVFX. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.1"))
+	float MuzzleFlashScale = 1.0f;
+
+	/** Attack montages cycled naturally when firing (e.g., Fire_A / Fire_B or Fire_Planted). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
+	TArray<TSoftObjectPtr<UAnimMontage>> FireMontages;
+};
 
 UCLASS()
 class IRONFIELD_API AIFUnitCharacter : public AIFBaseCharacter
@@ -27,7 +120,39 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
 	AIFUnitAIController* GetUnitController() const;
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
+	EIFUnitRole GetUnitRole() const { return UnitRole; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
+	bool IsRangedUnit() const { return UnitRole == EIFUnitRole::Ranged || UnitRole == EIFUnitRole::Siege; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
+	bool IsSiegeUnit() const { return UnitRole == EIFUnitRole::Siege; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
+	bool IsPlanted() const { return bIsPlanted; }
+
+	void SetPlantedState(bool bPlanted) { bIsPlanted = bPlanted; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Economy")
+	int32 GetSuppliesUpkeepPerCycle() const { return SuppliesUpkeepPerCycle; }
+
+	void SetSuppliesUpkeepPerCycle(int32 InUpkeep) { SuppliesUpkeepPerCycle = FMath::Max(0, InUpkeep); }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Combat")
+	float GetBaseAttackRange() const { return AttackRange; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Combat")
+	float GetMinAttackRange() const { return IsRangedUnit() ? RangedAttackConfig.MinRange : 0.f; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Combat")
+	float GetFireArcHalfAngleDeg() const { return IsRangedUnit() ? RangedAttackConfig.FireArcHalfAngleDeg : 45.f; }
+
+	const FIFRangedAttackConfig& GetRangedAttackConfig() const { return RangedAttackConfig; }
+
 	void SetDesiredMoveSpeed(float SpeedCmPerSec);
+	void SetCohesiveMarchSpeedOverride(float SpeedCmPerSec);
+	void ClearCohesiveMarchSpeedOverride();
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
 	float GetDefaultMoveSpeed() const { return DefaultMoveSpeed; }
 	float GetFollowCatchupMaxSpeed() const { return FollowCatchupMaxSpeed; }
@@ -36,6 +161,13 @@ public:
 	float GetMaxMeleeEngagementRange(const AActor* Target) const;
 	float GetHorizontalDistanceToTarget(const AActor* Target) const;
 	bool IsTargetInMeleeReach(const AActor* Target, bool bAllowHoldBuffer = false) const;
+	bool IsTargetTooCloseForAttack(const AActor* Target) const;
+	bool HasLineOfSightToTarget(const AActor* Target) const;
+	bool CanStartRangedAttack() const;
+	bool TryStartRangedAttack(AActor* Target);
+	void CancelPendingRangedAttack();
+	bool IsFiringRangedAttack() const { return bIsRangedAttackPending; }
+	FVector GetRangedMuzzleLocation() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Combat")
 	float GetMaxMeleeVerticalDistance() const { return MaxMeleeVerticalDistance; }
@@ -57,7 +189,20 @@ protected:
 	virtual void OnDeathStarted() override;
 	virtual void OnDamagedByActor(AActor* InstigatorActor) override;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Combat", meta = (ClampMin = "0.0"))
+	/** Tactical combat role driving AI standoff behavior, firing arc indicator, and Commander composition. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Role")
+	EIFUnitRole UnitRole = EIFUnitRole::Melee;
+
+	/** Ranged and artillery firing parameters (used when UnitRole is Ranged or Siege). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
+	FIFRangedAttackConfig RangedAttackConfig;
+
+	/** Supplies consumed per economy cycle by this unit (stamped from DA_EconomyConfig on spawn). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Economy", meta = (ClampMin = "0"))
+	int32 SuppliesUpkeepPerCycle = 3;
+
+	/** Base attack reach for melee swings or maximum firing range for ranged/siege units (cm). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Combat", meta = (ClampMin = "0.0", DisplayName = "Attack Range (cm)"))
 	float AttackRange = 65.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Combat", meta = (ClampMin = "0.0"))
@@ -139,7 +284,16 @@ private:
 
 	void ActivateRagdollDeath();
 	void FreezeSettledRagdoll();
+	void ExecutePendingRangedRelease();
 	FTimerHandle OverheadCullTimerHandle;
 	FTimerHandle RagdollTransitionTimerHandle;
 	FTimerHandle RagdollFreezeTimerHandle;
+	FTimerHandle RangedReleaseTimerHandle;
+
+	TWeakObjectPtr<AActor> PendingRangedTarget;
+	double NextRangedFireAllowedTime = 0.0;
+	int32 NextFireMontageIndex = 0;
+	float CohesiveMarchSpeedOverride = 0.f;
+	bool bIsRangedAttackPending = false;
+	bool bIsPlanted = false;
 };

@@ -6,6 +6,7 @@
 #include "Tactical/IFTacticalTypes.h"
 #include "IFCommanderPersonalityDataAsset.generated.h"
 
+class UIFArmyFormationTemplateDataAsset;
 class UIFFortressTemplateDataAsset;
 
 UENUM(BlueprintType)
@@ -99,6 +100,34 @@ public:
 	/** Visual fortress templates available to this Commander for Home and Midfield territories. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Fortify")
 	TArray<TObjectPtr<UIFFortressTemplateDataAsset>> FortressTemplates;
+
+	/** Target fraction of standing army composed of Soldiers (Melee; 0-1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Army Composition", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SoldierTargetRatio = 0.35f;
+
+	/** Target fraction of standing army composed of Brutes (Heavy Melee; 0-1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Army Composition", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float BruteTargetRatio = 0.20f;
+
+	/** Target fraction of standing army composed of Marksmen (Ranged; 0-1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Army Composition", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float MarksmanTargetRatio = 0.30f;
+
+	/** Target fraction of standing army composed of Siege units (Artillery; 0-1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Army Composition", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SiegeTargetRatio = 0.15f;
+
+	/** Optional DataAsset defining the Siege Line army formation (falls back to C++ defaults if unset). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Army Composition")
+	TObjectPtr<UIFArmyFormationTemplateDataAsset> SiegeLineFormationTemplate;
+
+	/** Optional DataAsset defining the Vanguard Push army formation (falls back to C++ defaults if unset). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Army Composition")
+	TObjectPtr<UIFArmyFormationTemplateDataAsset> VanguardPushFormationTemplate;
+
+	/** Optional DataAsset defining the Defensive Hold army formation (falls back to C++ defaults if unset). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Army Composition")
+	TObjectPtr<UIFArmyFormationTemplateDataAsset> DefensiveHoldFormationTemplate;
 
 	/** Minimum Supplies kept in reserve for emergencies before discretionary spending. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Resources", meta = (ClampMin = "0"))

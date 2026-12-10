@@ -41,6 +41,14 @@ struct IRONFIELD_API FIFCommanderStrategyConfig
 	int32 MaxBarracksCount = 2;
 	TArray<TObjectPtr<UIFFortressTemplateDataAsset>> FortressTemplates;
 
+	float SoldierTargetRatio = 0.35f;
+	float BruteTargetRatio = 0.20f;
+	float MarksmanTargetRatio = 0.30f;
+	float SiegeTargetRatio = 0.15f;
+	TObjectPtr<UIFArmyFormationTemplateDataAsset> SiegeLineFormationTemplate;
+	TObjectPtr<UIFArmyFormationTemplateDataAsset> VanguardPushFormationTemplate;
+	TObjectPtr<UIFArmyFormationTemplateDataAsset> DefensiveHoldFormationTemplate;
+
 	int32 SuppliesReserve = 20;
 	int32 PowerReserve = 15;
 
@@ -120,8 +128,20 @@ struct IRONFIELD_API FIFCommanderBoardSnapshot
 
 	// Forces
 	int32 FriendlyCombatUnits = 0;
+	int32 FriendlyMeleeUnits = 0;
+	int32 FriendlyBruteUnits = 0;
+	int32 FriendlyMarksmanUnits = 0;
+	int32 FriendlySiegeUnits = 0;
 	int32 QueuedCombatUnits = 0;
+	int32 QueuedMeleeUnits = 0;
+	int32 QueuedBruteUnits = 0;
+	int32 QueuedMarksmanUnits = 0;
+	int32 QueuedSiegeUnits = 0;
 	int32 EnemyCombatants = 0;
+	int32 EnemyMeleeUnits = 0;
+	int32 EnemyBruteUnits = 0;
+	int32 EnemyMarksmanUnits = 0;
+	int32 EnemySiegeUnits = 0;
 	bool bCommanderAlive = false;
 	float CommanderHealthPercent = 1.f;
 	bool bHasEnemyKeep = false;

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Castle/IFCastleTypes.h"
+#include "Character/IFUnitCharacter.h"
 #include "Economy/IFEconomyTypes.h"
 #include "Engine/DataAsset.h"
 #include "IFEconomyConfig.generated.h"
@@ -12,8 +13,11 @@ class UIFStructureDataAsset;
 UENUM(BlueprintType)
 enum class EIFRecruitUnitType : uint8
 {
-	CombatUnit UMETA(DisplayName = "Combat Soldier"),
-	Custom     UMETA(DisplayName = "Custom Unit")
+	CombatUnit     UMETA(DisplayName = "Soldier (Melee)"),
+	RangedUnit     UMETA(DisplayName = "Marksman (Ranged)"),
+	HeavyMeleeUnit UMETA(DisplayName = "Brute (Heavy Melee)"),
+	SiegeUnit      UMETA(DisplayName = "Siege (Artillery)"),
+	Custom         UMETA(DisplayName = "Custom Unit")
 };
 
 /**
@@ -31,6 +35,10 @@ struct IRONFIELD_API FIFUnitProductionDefinition
 	/** High-level role category used by AI and HUD shortcuts. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	EIFRecruitUnitType UnitType = EIFRecruitUnitType::Custom;
+
+	/** Tactical unit role associated with this definition. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
+	EIFUnitRole UnitRole = EIFUnitRole::Melee;
 
 	/** Player-facing unit name shown on Barracks recruitment buttons. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
@@ -51,6 +59,10 @@ struct IRONFIELD_API FIFUnitProductionDefinition
 	/** Training time from queue start to unit spawn (seconds). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment", meta = (ClampMin = "0.5", DisplayName = "Production Duration (s)"))
 	float ProductionDurationSeconds = 5.f;
+
+	/** Supplies consumed per economy cycle by each living unit of this type (single source of truth). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment", meta = (ClampMin = "0", DisplayName = "Supplies Upkeep / Cycle"))
+	int32 SuppliesUpkeepPerCycle = 3;
 
 	/** Structure capability required to train this unit (Military = Barracks). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Recruitment")

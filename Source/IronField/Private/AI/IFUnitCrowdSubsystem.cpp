@@ -16,22 +16,22 @@
 
 namespace IFCrowdInternal
 {
-	constexpr float GridCellSizeCm = 120.f;
+	constexpr float GridCellSizeCm = 150.f;
 	constexpr float HeroPartingRadiusCm = 115.f;
 	constexpr float HeroMaxVerticalDeltaCm = 120.f;
 	constexpr float UnitMaxVerticalDeltaCm = 110.f;
 
-	constexpr float SettledOverlapDistCm = 68.f;
-	constexpr float SettledMaxPushSpeed = 130.f;
+	constexpr float SettledOverlapDistCm = 72.f;
+	constexpr float SettledMaxPushSpeed = 240.f;
 
-	constexpr float AttackingOverlapDistCm = 76.f;
-	constexpr float AttackingMaxPushSpeed = 190.f;
+	constexpr float AttackingOverlapDistCm = 78.f;
+	constexpr float AttackingMaxPushSpeed = 210.f;
 
 	constexpr float MeleeIdleSepDistCm = 86.f;
-	constexpr float MeleeIdleMaxPushSpeed = 220.f;
+	constexpr float MeleeIdleMaxPushSpeed = 240.f;
 
 	constexpr float MarchingSepDistCm = 84.f;
-	constexpr float MarchingMaxPushSpeed = 200.f;
+	constexpr float MarchingMaxPushSpeed = 220.f;
 
 	constexpr float MaxTotalPushSpeed = 420.f;
 
@@ -391,11 +391,12 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 		Snap.Unit = Unit;
 		Snap.Location = Unit->GetActorLocation();
 		Snap.TeamId = Unit->GetGenericTeamId().GetId();
+		Snap.CapsuleRadius = FMath::Max(Unit->GetSimpleCollisionRadius(), 24.f);
 
 		if (const AIFUnitAIController* const AI = Unit->GetUnitController(); IsValid(AI))
 		{
-			Snap.bSettled = AI->IsSettledAtPost();
-			Snap.bInMelee = AI->IsInMeleeRange();
+			Snap.bSettled = AI->IsSettledAtPost() || AI->IsInCombatStandoff();
+			Snap.bInMelee = AI->IsInMeleeRange() && !AI->IsInCombatStandoff();
 			if (Snap.bInMelee)
 			{
 				if (const AActor* const Target = AI->GetCurrentCombatTarget(); IsValid(Target))
@@ -554,12 +555,10 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 			}
 		}
 
-		const float DesiredSepSq = FMath::Square(DesiredSepRadius);
+		const float PairMargin = Self.bSettled ? 18.f : 24.f;
 		const FIntPoint CenterCell = IFCrowdInternal::ToGridCell(Self.Location);
 		FVector2D UnitSepVel = FVector2D::ZeroVector;
 
-		if (!bOnSlope && !bNearGate)
-		{
 		for (int32 dx = -1; dx <= 1; ++dx)
 		{
 			for (int32 dy = -1; dy <= 1; ++dy)
@@ -587,15 +586,20 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 						continue;
 					}
 
+					const float MinBodyDist = Self.CapsuleRadius + Other.CapsuleRadius;
+					const float PairSepRadius = (bOnSlope || bNearGate)
+						? MinBodyDist
+						: FMath::Max(DesiredSepRadius, MinBodyDist + PairMargin);
+
 					const FVector2D Diff(Self.Location.X - Other.Location.X, Self.Location.Y - Other.Location.Y);
 					const float DistSq = Diff.SizeSquared();
-					if (DistSq >= DesiredSepSq)
+					if (DistSq >= FMath::Square(PairSepRadius))
 					{
 						continue;
 					}
 
 					const float Dist = FMath::Sqrt(DistSq);
-					const float Alpha = 1.f - (Dist / DesiredSepRadius);
+					const float Alpha = 1.f - (Dist / PairSepRadius);
 					FVector2D PushDir;
 					if (Dist > 1.f)
 					{
@@ -607,10 +611,11 @@ void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 						PushDir = FVector2D(FMath::Cos(Angle), FMath::Sin(Angle));
 					}
 
-					UnitSepVel += PushDir * (Alpha * MaxUnitPushSpeed);
+					// Strong separation when capsules physically overlap so heavy units (Brute/Siege) never stack.
+					const float OverlapBoost = (Dist < MinBodyDist) ? 1.55f : 1.0f;
+					UnitSepVel += PushDir * (Alpha * MaxUnitPushSpeed * OverlapBoost);
 				}
 			}
-		}
 		}
 
 		if (bProjectTangentialToTarget && !UnitSepVel.IsNearlyZero())

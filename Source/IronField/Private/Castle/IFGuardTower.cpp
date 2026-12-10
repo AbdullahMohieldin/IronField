@@ -1,20 +1,21 @@
 #include "Castle/IFGuardTower.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "Castle/IFTowerProjectile.h"
 #include "Character/IFBaseCharacter.h"
+#include "Combat/IFProjectilePoolSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "TimerManager.h"
 
 AIFGuardTower::AIFGuardTower()
 {
 	MuzzlePoint = CreateDefaultSubobject<USceneComponent>(TEXT("MuzzlePoint"));
 	MuzzlePoint->SetupAttachment(VisualRoot);
-	MuzzlePoint->SetRelativeLocation(FVector(0.f, 0.f, 520.f));
+	MuzzlePoint->SetRelativeLocation(FVector(0.f, 0.f, 625.f));
 
 	ProjectileClass = AIFTowerProjectile::StaticClass();
 }
@@ -147,8 +148,15 @@ void AIFGuardTower::TryFireAtNearestHostile()
 
 	const FVector MuzzleLocation = IsValid(MuzzlePoint)
 		? MuzzlePoint->GetComponentLocation()
-		: (GetActorLocation() + FVector(0.f, 0.f, 520.f));
+		: (GetActorLocation() + FVector(0.f, 0.f, 625.f));
 	AIFBaseCharacter* BestTarget = nullptr;
+
+	TArray<AIFStructure*> FriendlyStructures;
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		IsValid(Registry))
+	{
+		Registry->GetStructuresForTeam(GetGenericTeamId(), FriendlyStructures);
+	}
 
 	for (const TPair<float, AIFBaseCharacter*>& Pair : Candidates)
 	{
@@ -158,9 +166,9 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFGuardTowerLOS), false);
 		TraceParams.AddIgnoredActor(this);
 		TraceParams.AddIgnoredActor(Candidate);
-		for (TActorIterator<AIFStructure> StructIt(World); StructIt; ++StructIt)
+		for (const AIFStructure* const Struct : FriendlyStructures)
 		{
-			if (const AIFStructure* const Struct = *StructIt; IsValid(Struct) && IFTeamUtils::AreFriendly(this, Struct))
+			if (IsValid(Struct))
 			{
 				TraceParams.AddIgnoredActor(Struct);
 			}
@@ -186,13 +194,13 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		return;
 	}
 
-	UClass* SpawnClass = ProjectileClass.Get();
+	TSubclassOf<AIFProjectile> SpawnClass = ProjectileClass.Get();
 	if (!IsValid(SpawnClass))
 	{
 		SpawnClass = AIFTowerProjectile::StaticClass();
 	}
 
-	const AIFTowerProjectile* const DefaultProj = Cast<AIFTowerProjectile>(SpawnClass->GetDefaultObject());
+	const AIFProjectile* const DefaultProj = Cast<AIFProjectile>(SpawnClass->GetDefaultObject());
 	const float BoltSpeed = IsValid(DefaultProj) ? FMath::Max(DefaultProj->GetProjectileSpeed(), 400.f) : 2200.f;
 
 	const FVector TargetChest = BestTarget->GetActorLocation() + FVector(0.f, 0.f, 55.f);
@@ -207,12 +215,18 @@ void AIFGuardTower::TryFireAtNearestHostile()
 	const FVector LaunchDir = (AimPoint - MuzzleLocation).GetSafeNormal();
 	const FTransform SpawnTransform(LaunchDir.Rotation(), MuzzleLocation);
 
-	// Owner = this supplies tower identity for unit retaliation aggro while the projectile stays DamageCauser
-	// so Shield Block and directional hit-reacts resolve from the incoming bolt direction.
-	if (AIFTowerProjectile* const Projectile = World->SpawnActorDeferred<AIFTowerProjectile>(
-		SpawnClass, SpawnTransform, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+	// Fire through the shared projectile pool (zero SpawnActor/Destroy churn).
+	if (UIFProjectilePoolSubsystem* const Pool = World->GetSubsystem<UIFProjectilePoolSubsystem>(); IsValid(Pool))
 	{
-		Projectile->InitializeProjectile(this, GetGenericTeamId(), TowerDamage, LaunchDir);
-		Projectile->FinishSpawning(SpawnTransform);
+		FIFProjectileInitParams InitParams;
+		InitParams.OwnerActor = this;
+		InitParams.InstigatorController = GetInstigatorController();
+		InitParams.TeamID = GetGenericTeamId();
+		InitParams.BaseDamage = TowerDamage;
+		InitParams.StructureDamageMultiplier = 1.f;
+		InitParams.SplashRadiusCm = 0.f;
+		InitParams.LaunchVelocity = LaunchDir * BoltSpeed;
+		InitParams.GravityScale = 0.f;
+		Pool->AcquireProjectile(SpawnClass, SpawnTransform, InitParams);
 	}
 }

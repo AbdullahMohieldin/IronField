@@ -42,10 +42,13 @@ public:
 	FVector GetAssignedSlot() const;
 	AActor* GetCurrentCombatTarget() const { return CurrentTarget.Get(); }
 	bool IsInMeleeRange() const { return bInMeleeRange; }
+	bool IsInCombatStandoff() const;
+	bool IsActivelyMarching() const { return CurrentState == EIFUnitAIState::Moving || CurrentState == EIFUnitAIState::AttackMoving; }
+	float GetDesiredFacingYaw() const;
 	bool IsSettledAtPost() const;
 
-	void ExecuteMoveOrder(const FVector& Destination, float FacingYaw);
-	void ExecuteAttackMoveOrder(const FVector& Destination, float FacingYaw);
+	void ExecuteMoveOrder(const FVector& Destination, float FacingYaw, float CohesiveSpeedOverride = 0.f);
+	void ExecuteAttackMoveOrder(const FVector& Destination, float FacingYaw, float CohesiveSpeedOverride = 0.f);
 	void ExecuteHoldOrder();
 	void ExecuteFollowOrder(AActor* LeaderActor, const FVector& LocalOffset);
 	void ExecuteAttackTargetOrder(AActor* TargetActor);

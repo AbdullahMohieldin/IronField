@@ -1,5 +1,6 @@
 #include "AI/IFSquadCommandSubsystem.h"
 
+#include "AI/Commander/IFArmyFormationTemplateDataAsset.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFUnitAIController.h"
 #include "Algo/Sort.h"
@@ -710,6 +711,271 @@ bool UIFSquadCommandSubsystem::IssueAttackMoveOrder(
 	Request.bOverrideFacingYaw = true;
 	Request.OverrideFacingYaw = FacingYaw;
 	return IssueAttackMoveOrder(TeamId, Units, Request);
+}
+
+bool UIFSquadCommandSubsystem::IssuePreservedMoveOrder(
+	FGenericTeamId TeamId,
+	const TArray<AIFUnitCharacter*>& Units,
+	const FVector& Destination,
+	bool bAttackMove,
+	EIFTacticalFormationType FallbackFormation,
+	float FallbackSpacing)
+{
+	TArray<AIFUnitCharacter*> ValidUnits;
+	GatherValidTeamUnits(TeamId, Units, ValidUnits);
+	if (ValidUnits.IsEmpty())
+	{
+		return false;
+	}
+
+	const int32 Count = ValidUnits.Num();
+	if (Count == 1)
+	{
+		AIFUnitCharacter* const Single = ValidUnits[0];
+		const FVector Delta = Destination - Single->GetActorLocation();
+		const float FacingYaw = (Delta.SizeSquared2D() >= FMath::Square(200.f))
+			? Delta.GetSafeNormal2D().Rotation().Yaw
+			: (IsValid(Single->GetUnitController()) ? Single->GetUnitController()->GetDesiredFacingYaw() : Single->GetActorRotation().Yaw);
+		if (AIFUnitAIController* const AI = Single->GetUnitController(); IsValid(AI))
+		{
+			if (bAttackMove)
+			{
+				AI->ExecuteAttackMoveOrder(Destination, FacingYaw);
+			}
+			else
+			{
+				AI->ExecuteMoveOrder(Destination, FacingYaw);
+			}
+		}
+		return true;
+	}
+
+	// Sample each unit's active AssignedSlot when marching (prevents collapse on rapid re-clicks) or world position when settled.
+	TArray<FVector> AnchorPositions;
+	AnchorPositions.Reserve(Count);
+	FVector SelectionCentroid = FVector::ZeroVector;
+	FVector AvgFacingDir = FVector::ZeroVector;
+	float SlowestMoveSpeed = TNumericLimits<float>::Max();
+
+	for (AIFUnitCharacter* const Unit : ValidUnits)
+	{
+		const AIFUnitAIController* const AI = Unit->GetUnitController();
+		const FVector RefPos = (IsValid(AI) && AI->IsActivelyMarching())
+			? AI->GetAssignedSlot()
+			: Unit->GetActorLocation();
+		AnchorPositions.Add(RefPos);
+		SelectionCentroid += RefPos;
+
+		const float UnitYaw = IsValid(AI) ? AI->GetDesiredFacingYaw() : Unit->GetActorRotation().Yaw;
+		AvgFacingDir += IFSquadInternal::YawToForward2D(UnitYaw);
+		SlowestMoveSpeed = FMath::Min(SlowestMoveSpeed, Unit->GetDefaultMoveSpeed());
+	}
+
+	SelectionCentroid /= static_cast<float>(Count);
+	const float CurrentAvgYaw = !AvgFacingDir.IsNearlyZero()
+		? AvgFacingDir.GetSafeNormal2D().Rotation().Yaw
+		: 0.f;
+
+	// Measure total tactical span (max distance from centroid). Beyond ~1100 cm radius (~2200 cm span), pack cleanly.
+	constexpr float MaxCohesiveRadiusCm = 1100.f;
+	float MaxDistFromCentroidSq = 0.f;
+	for (const FVector& Pos : AnchorPositions)
+	{
+		MaxDistFromCentroidSq = FMath::Max(MaxDistFromCentroidSq, FVector::DistSquared2D(Pos, SelectionCentroid));
+	}
+
+	if (MaxDistFromCentroidSq > FMath::Square(MaxCohesiveRadiusCm))
+	{
+		const FVector HeadingDelta = Destination - SelectionCentroid;
+		const float HeadingYaw = !HeadingDelta.IsNearlyZero()
+			? HeadingDelta.GetSafeNormal2D().Rotation().Yaw
+			: CurrentAvgYaw;
+		return bAttackMove
+			? IssueAttackMoveOrder(TeamId, ValidUnits, Destination, HeadingYaw, FallbackFormation, FallbackSpacing)
+			: IssueMoveOrder(TeamId, ValidUnits, Destination, HeadingYaw, FallbackFormation, FallbackSpacing);
+	}
+
+	// Rotate preserved single-group or multi-group arrangement toward movement heading (skip rotation on < 200 cm micro-nudges).
+	const FVector MoveDelta = Destination - SelectionCentroid;
+	const bool bApplyRotation = MoveDelta.SizeSquared2D() >= FMath::Square(200.f);
+	const float TargetHeadingYaw = bApplyRotation ? MoveDelta.GetSafeNormal2D().Rotation().Yaw : CurrentAvgYaw;
+	const float DeltaYaw = bApplyRotation ? FRotator::NormalizeAxis(TargetHeadingYaw - CurrentAvgYaw) : 0.f;
+	const FRotator DeltaRot(0.f, DeltaYaw, 0.f);
+
+	UWorld* const World = GetWorld();
+	const UNavigationSystemV1* const NavSys = IsValid(World) ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	FVector NavAnchor = Destination;
+	const bool bPreferElevated = Destination.Z >= IFSquadInternal::ElevatedSurfaceZThresholdCm;
+	if (IsValid(NavSys))
+	{
+		FNavLocation ProjectedAnchor;
+		if (IFSquadInternal::ProjectPointPreservingElevation(*NavSys, Destination, ProjectedAnchor, bPreferElevated))
+		{
+			NavAnchor = ProjectedAnchor.Location;
+		}
+	}
+
+	TArray<FIFFormationSlot> PreservedSlots;
+	PreservedSlots.Reserve(Count);
+	const float CohesiveSpeed = FMath::Clamp(SlowestMoveSpeed, 120.f, 500.f);
+
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FVector RelOffset = AnchorPositions[i] - SelectionCentroid;
+		const FVector RotatedOffset = DeltaRot.RotateVector(FVector(RelOffset.X, RelOffset.Y, 0.f));
+		const FVector RawSlotPos(NavAnchor.X + RotatedOffset.X, NavAnchor.Y + RotatedOffset.Y, NavAnchor.Z);
+		const FVector SafePos = IFSquadInternal::ResolveWallSafeNonOverlappingSlot(
+			World, NavSys, NavAnchor, RawSlotPos, bPreferElevated, PreservedSlots);
+
+		const AIFUnitAIController* const AI = ValidUnits[i]->GetUnitController();
+		const float OldYaw = IsValid(AI) ? AI->GetDesiredFacingYaw() : ValidUnits[i]->GetActorRotation().Yaw;
+		const float NewYaw = FRotator::NormalizeAxis(OldYaw + DeltaYaw);
+
+		FIFFormationSlot Slot;
+		Slot.Location = SafePos;
+		Slot.FacingYaw = NewYaw;
+		PreservedSlots.Add(Slot);
+	}
+
+	for (int32 i = 0; i < Count; ++i)
+	{
+		if (AIFUnitAIController* const AI = ValidUnits[i]->GetUnitController(); IsValid(AI))
+		{
+			if (bAttackMove)
+			{
+				AI->ExecuteAttackMoveOrder(PreservedSlots[i].Location, PreservedSlots[i].FacingYaw, CohesiveSpeed);
+			}
+			else
+			{
+				AI->ExecuteMoveOrder(PreservedSlots[i].Location, PreservedSlots[i].FacingYaw, CohesiveSpeed);
+			}
+		}
+	}
+
+	return true;
+}
+
+bool UIFSquadCommandSubsystem::IssueTemplatedFormationOrder(
+	FGenericTeamId TeamId,
+	const TArray<AIFUnitCharacter*>& Units,
+	const FVector& Destination,
+	float FacingYaw,
+	const UIFArmyFormationTemplateDataAsset* TemplateAsset,
+	EIFArmyFormationArchetype FallbackArchetype,
+	bool bAttackMove)
+{
+	TArray<AIFUnitCharacter*> ValidUnits;
+	GatherValidTeamUnits(TeamId, Units, ValidUnits);
+	if (ValidUnits.IsEmpty())
+	{
+		return false;
+	}
+
+	TArray<FIFArmyFormationRoleBand> Bands;
+	if (IsValid(TemplateAsset) && !TemplateAsset->RoleBands.IsEmpty())
+	{
+		Bands = TemplateAsset->RoleBands;
+	}
+	else
+	{
+		UIFArmyFormationTemplateDataAsset::BuildDefaultBandsForArchetype(FallbackArchetype, Bands);
+	}
+
+	UWorld* const World = GetWorld();
+	const UNavigationSystemV1* const NavSys = IsValid(World) ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	FVector NavAnchor = Destination;
+	const bool bPreferElevated = Destination.Z >= IFSquadInternal::ElevatedSurfaceZThresholdCm;
+	if (IsValid(NavSys))
+	{
+		FNavLocation ProjectedAnchor;
+		if (IFSquadInternal::ProjectPointPreservingElevation(*NavSys, Destination, ProjectedAnchor, bPreferElevated))
+		{
+			NavAnchor = ProjectedAnchor.Location;
+		}
+	}
+
+	const FVector Forward2D = IFSquadInternal::YawToForward2D(FacingYaw);
+	const FVector Right2D = IFSquadInternal::ComputeRightFromForward(Forward2D);
+
+	TArray<FIFFormationSlot> AcceptedSlots;
+	AcceptedSlots.Reserve(ValidUnits.Num());
+
+	for (const FIFArmyFormationRoleBand& Band : Bands)
+	{
+		TArray<AIFUnitCharacter*> BandUnits;
+		for (AIFUnitCharacter* const Unit : ValidUnits)
+		{
+			if (Unit->GetUnitRole() == Band.Role)
+			{
+				BandUnits.Add(Unit);
+			}
+		}
+		if (BandUnits.IsEmpty())
+		{
+			continue;
+		}
+
+		const int32 Count = BandUnits.Num();
+		const int32 MaxCols = FMath::Max(1, Band.MaxColumns);
+		const float LatSpace = FMath::Max(Band.LateralSpacingCm, IFSquadInternal::MinSlotSpacingCm);
+		const float RankSpace = FMath::Max(Band.RankSpacingCm, IFSquadInternal::MinSlotSpacingCm);
+
+		TArray<FIFFormationSlot> BandSlots;
+		BandSlots.Reserve(Count);
+
+		for (int32 idx = 0; idx < Count; ++idx)
+		{
+			const int32 Row = idx / MaxCols;
+			const int32 ColInRow = idx % MaxCols;
+			const int32 UnitsInRow = FMath::Min(MaxCols, Count - Row * MaxCols);
+
+			float RightOffset = 0.f;
+			if (Band.bSplitWings && UnitsInRow > 1)
+			{
+				const bool bRightWing = (ColInRow % 2 == 0);
+				const int32 WingRank = ColInRow / 2;
+				const float Sign = bRightWing ? 1.f : -1.f;
+				RightOffset = Sign * (Band.WingCenterGapCm + static_cast<float>(WingRank) * LatSpace);
+			}
+			else
+			{
+				const float ColCenter = 0.5f * static_cast<float>(UnitsInRow - 1);
+				RightOffset = (static_cast<float>(ColInRow) - ColCenter) * LatSpace;
+			}
+
+			const float FwdOffset = Band.ForwardOffsetCm - static_cast<float>(Row) * RankSpace;
+			const FVector RawPos = NavAnchor + Forward2D * FwdOffset + Right2D * RightOffset;
+			const FVector SafePos = IFSquadInternal::ResolveWallSafeNonOverlappingSlot(
+				World, NavSys, NavAnchor, RawPos, bPreferElevated, AcceptedSlots);
+
+			FIFFormationSlot Slot;
+			Slot.Location = SafePos;
+			Slot.FacingYaw = FacingYaw;
+			AcceptedSlots.Add(Slot);
+			BandSlots.Add(Slot);
+		}
+
+		TArray<int32> SlotIndices;
+		AssignUnitsToSlots(BandUnits, BandSlots, NavAnchor, FacingYaw, EIFTacticalFormationType::Line, SlotIndices);
+
+		for (int32 i = 0; i < BandUnits.Num(); ++i)
+		{
+			if (AIFUnitAIController* const AI = BandUnits[i]->GetUnitController(); IsValid(AI))
+			{
+				const FIFFormationSlot& Assigned = BandSlots[SlotIndices[i]];
+				if (bAttackMove)
+				{
+					AI->ExecuteAttackMoveOrder(Assigned.Location, Assigned.FacingYaw);
+				}
+				else
+				{
+					AI->ExecuteMoveOrder(Assigned.Location, Assigned.FacingYaw);
+				}
+			}
+		}
+	}
+
+	return true;
 }
 
 bool UIFSquadCommandSubsystem::IssueHoldOrder(FGenericTeamId TeamId, const TArray<AIFUnitCharacter*>& Units)

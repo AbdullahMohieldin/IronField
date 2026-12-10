@@ -56,6 +56,13 @@ FIFCommanderStrategyConfig FIFCommanderStrategyConfig::FromPersonality(const UIF
 	Config.LastStandKeepHealthPercent = Personality->LastStandKeepHealthPercent;
 	Config.HeroEngageRadiusCm = Personality->HeroEngageRadiusCm;
 	Config.HeroCombatTickIntervalSeconds = Personality->HeroCombatTickIntervalSeconds;
+	Config.SoldierTargetRatio = Personality->SoldierTargetRatio;
+	Config.BruteTargetRatio = Personality->BruteTargetRatio;
+	Config.MarksmanTargetRatio = Personality->MarksmanTargetRatio;
+	Config.SiegeTargetRatio = Personality->SiegeTargetRatio;
+	Config.SiegeLineFormationTemplate = Personality->SiegeLineFormationTemplate;
+	Config.VanguardPushFormationTemplate = Personality->VanguardPushFormationTemplate;
+	Config.DefensiveHoldFormationTemplate = Personality->DefensiveHoldFormationTemplate;
 	return Config;
 }
 

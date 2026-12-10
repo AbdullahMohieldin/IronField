@@ -20,10 +20,12 @@ class AIFTerritory;
 class UIFBuildingComponent;
 class UIFStructureDataAsset;
 class UIFTacticalHUDWidget;
+class UDecalComponent;
 class UInputAction;
 class UInputComponent;
 class UInputMappingContext;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UParticleSystem;
 class UParticleSystemComponent;
@@ -202,6 +204,22 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation")
 	float FormationPreviewGroundOffset = 3.f;
 
+	/** Procedural ground-projected decal material showing ranged/siege firing arc and min/max range. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
+	TSoftObjectPtr<UMaterialInterface> FiringArcMaterial;
+
+	/** Tint color for the Marksman (Ranged) firing arc decal. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
+	FLinearColor RangedFiringArcColor = FLinearColor(0.12f, 0.84f, 1.0f, 1.0f);
+
+	/** Tint color for the Siege artillery firing arc decal. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
+	FLinearColor SiegeFiringArcColor = FLinearColor(1.0f, 0.66f, 0.14f, 1.0f);
+
+	/** Vertical projection depth for the terrain-hugging firing arc decal (cm). */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Tactical|Firing Arc", meta = (ClampMin = "100.0", DisplayName = "Firing Arc Projection Depth (cm)"))
+	float FiringArcProjectionDepthCm = 600.f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|VFX")
 	TSoftObjectPtr<UParticleSystem> MoveOrderCascadeVFX;
 
@@ -307,6 +325,11 @@ private:
 	void SpawnOrderMarkerVFX(EIFTacticalOrderType OrderType, const FVector& Location, AActor* AttachTarget = nullptr);
 	void SyncOrderMarkerTimeDilation(float EffectiveWorldDilation);
 	void CleanupOrderMarkerVFX();
+	void EnsureFiringArcDecals();
+	void RefreshFiringArcIndicators(bool bFromDragPreview = false);
+	void HideFiringArcIndicators();
+	void OnFiringArcRefreshTimer();
+	void ReformSelectedSquadInActiveFormation();
 
 	float ComputeDilatedBlendTime(float DesiredRealSeconds, float StartDilation, float EndDilation) const;
 	AIFPlayerController* GetOwningPlayerController() const;
@@ -322,9 +345,22 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UIFTacticalHUDWidget> TacticalHUDWidget;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UDecalComponent> RangedFiringArcDecal;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDecalComponent> SiegeFiringArcDecal;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RangedFiringArcMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SiegeFiringArcMID;
+
 	TWeakObjectPtr<UParticleSystemComponent> ActiveOrderMarkerPSC;
 	TWeakObjectPtr<AIFTerritory> HighlightedStructureTerritory;
 	FTimerHandle OrderMarkerTimerHandle;
+	FTimerHandle FiringArcRefreshTimerHandle;
 	double OrderMarkerExpireRealTime = 0.0;
 
 	TSharedPtr<FStreamableHandle> TacticalAssetsLoadHandle;

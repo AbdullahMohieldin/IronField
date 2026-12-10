@@ -49,6 +49,7 @@ private:
 		bool bSettled = false;
 		bool bInMelee = false;
 		bool bAttacking = false;
+		float CapsuleRadius = 28.f;
 		FVector2D TargetDir2D = FVector2D::ZeroVector;
 	};
 

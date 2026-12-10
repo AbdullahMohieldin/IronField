@@ -33,6 +33,9 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	InitBtn(RepairStructureButton);
 	InitBtn(ToggleGateButton);
 	InitBtn(RecruitCombatUnitButton);
+	InitBtn(RecruitMarksmanUnitButton);
+	InitBtn(RecruitBruteUnitButton);
+	InitBtn(RecruitSiegeUnitButton);
 
 	if (IsValid(MoveStructureButton))
 	{
@@ -53,6 +56,18 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	if (IsValid(RecruitCombatUnitButton))
 	{
 		RecruitCombatUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked);
+	}
+	if (IsValid(RecruitMarksmanUnitButton))
+	{
+		RecruitMarksmanUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitMarksmanUnitClicked);
+	}
+	if (IsValid(RecruitBruteUnitButton))
+	{
+		RecruitBruteUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitBruteUnitClicked);
+	}
+	if (IsValid(RecruitSiegeUnitButton))
+	{
+		RecruitSiegeUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSiegeUnitClicked);
 	}
 }
 
@@ -78,6 +93,18 @@ void UIFStructureActionBarWidget::NativeDestruct()
 	if (IsValid(RecruitCombatUnitButton))
 	{
 		RecruitCombatUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked);
+	}
+	if (IsValid(RecruitMarksmanUnitButton))
+	{
+		RecruitMarksmanUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitMarksmanUnitClicked);
+	}
+	if (IsValid(RecruitBruteUnitButton))
+	{
+		RecruitBruteUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitBruteUnitClicked);
+	}
+	if (IsValid(RecruitSiegeUnitButton))
+	{
+		RecruitSiegeUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSiegeUnitClicked);
 	}
 	Super::NativeDestruct();
 }
@@ -164,9 +191,19 @@ void UIFStructureActionBarWidget::ClearStructure()
 	{
 		RepairStructureButton->SetVisibility(ESlateVisibility::Collapsed);
 	}
-	if (IsValid(RecruitCombatUnitButton))
+	UButton* const RecruitButtons[4] = {
+		RecruitCombatUnitButton.Get(),
+		RecruitMarksmanUnitButton.Get(),
+		RecruitBruteUnitButton.Get(),
+		RecruitSiegeUnitButton.Get()
+	};
+	for (int32 i = 0; i < 4; ++i)
 	{
-		RecruitCombatUnitButton->SetVisibility(ESlateVisibility::Collapsed);
+		BoundRecruitUnitIds[i] = NAME_None;
+		if (IsValid(RecruitButtons[i]))
+		{
+			RecruitButtons[i]->SetVisibility(ESlateVisibility::Collapsed);
+		}
 	}
 	if (IsValid(RecruitQueueText))
 	{
@@ -186,10 +223,19 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 
 	const bool bShowCombatUnitRecruit = bAliveStructure && Capability == EIFProductionCapability::Military;
 
-	if (IsValid(RecruitCombatUnitButton))
-	{
-		RecruitCombatUnitButton->SetVisibility(bShowCombatUnitRecruit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	}
+	UButton* const RecruitButtons[4] = {
+		RecruitCombatUnitButton.Get(),
+		RecruitMarksmanUnitButton.Get(),
+		RecruitBruteUnitButton.Get(),
+		RecruitSiegeUnitButton.Get()
+	};
+	UTextBlock* const RecruitLabels[4] = {
+		RecruitCombatUnitLabel.Get(),
+		RecruitMarksmanUnitLabel.Get(),
+		RecruitBruteUnitLabel.Get(),
+		RecruitSiegeUnitLabel.Get()
+	};
+
 	if (IsValid(RecruitQueueText))
 	{
 		RecruitQueueText->SetVisibility(bShowCombatUnitRecruit ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -201,6 +247,14 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 
 	if (!bShowCombatUnitRecruit)
 	{
+		for (int32 i = 0; i < 4; ++i)
+		{
+			BoundRecruitUnitIds[i] = NAME_None;
+			if (IsValid(RecruitButtons[i]))
+			{
+				RecruitButtons[i]->SetVisibility(ESlateVisibility::Collapsed);
+			}
+		}
 		return;
 	}
 
@@ -211,21 +265,45 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 		return;
 	}
 
+	TArray<FIFUnitProductionDefinition> AvailableDefs;
+	Recruit->GetAvailableDefinitionsForProducer(Structure, AvailableDefs);
+
 	const uint8 TeamId = Structure->GetGenericTeamId().GetId();
-	if (IsValid(RecruitCombatUnitButton))
+	for (int32 i = 0; i < 4; ++i)
 	{
-		RecruitCombatUnitButton->SetIsEnabled(Recruit->CanRecruit(TeamId, EIFRecruitUnitType::CombatUnit, Structure));
-	}
-	if (IsValid(RecruitCombatUnitLabel))
-	{
-		const FIFResourceBundle Cost = Recruit->GetRecruitCost(EIFRecruitUnitType::CombatUnit);
-		if (Cost.Power > 0)
+		if (i < AvailableDefs.Num())
 		{
-			RecruitCombatUnitLabel->SetText(FText::FromString(FString::Printf(TEXT("SOLDIER (%dS / %dP)"), Cost.Supplies, Cost.Power)));
+			const FIFUnitProductionDefinition& Def = AvailableDefs[i];
+			BoundRecruitUnitIds[i] = Def.UnitId;
+			if (IsValid(RecruitButtons[i]))
+			{
+				RecruitButtons[i]->SetVisibility(ESlateVisibility::Visible);
+				RecruitButtons[i]->SetIsEnabled(Recruit->CanRecruitById(TeamId, Def.UnitId, Structure));
+			}
+			if (IsValid(RecruitLabels[i]))
+			{
+				const FString NameUpper = Def.DisplayName.IsEmpty()
+					? Def.UnitId.ToString().ToUpper()
+					: Def.DisplayName.ToString().ToUpper();
+				if (Def.Cost.Power > 0)
+				{
+					RecruitLabels[i]->SetText(FText::FromString(FString::Printf(
+						TEXT("%s  %dS\u00B7%dP"), *NameUpper, Def.Cost.Supplies, Def.Cost.Power)));
+				}
+				else
+				{
+					RecruitLabels[i]->SetText(FText::FromString(FString::Printf(
+						TEXT("%s  %dS"), *NameUpper, Def.Cost.Supplies)));
+				}
+			}
 		}
 		else
 		{
-			RecruitCombatUnitLabel->SetText(FText::FromString(FString::Printf(TEXT("SOLDIER (%d Supplies)"), Cost.Supplies)));
+			BoundRecruitUnitIds[i] = NAME_None;
+			if (IsValid(RecruitButtons[i]))
+			{
+				RecruitButtons[i]->SetVisibility(ESlateVisibility::Collapsed);
+			}
 		}
 	}
 
@@ -246,9 +324,15 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 		if (bProducing)
 		{
 			const int32 Pct = FMath::RoundToInt(ActiveProgress * 100.f);
+			FString ActiveDisplayName = ActiveUnitId.ToString();
+			FIFUnitProductionDefinition ActiveDef;
+			if (Recruit->ResolveUnitDefinition(ActiveUnitId, ActiveDef) && !ActiveDef.DisplayName.IsEmpty())
+			{
+				ActiveDisplayName = ActiveDef.DisplayName.ToString();
+			}
 			RecruitQueueText->SetText(FText::FromString(FString::Printf(
 				TEXT("%s %d%% (Q:%d)"),
-				*ActiveUnitId.ToString(),
+				*ActiveDisplayName,
 				Pct,
 				ProducerQueued)));
 		}
@@ -370,10 +454,33 @@ void UIFStructureActionBarWidget::HandleToggleGateClicked()
 	ReturnFocusToViewport();
 }
 
+void UIFStructureActionBarWidget::DispatchRecruitSlot(int32 SlotIndex)
+{
+	if (SlotIndex >= 0 && SlotIndex < 4 && !BoundRecruitUnitIds[SlotIndex].IsNone())
+	{
+		OnRecruitUnitRequested.ExecuteIfBound(BoundRecruitUnitIds[SlotIndex]);
+	}
+	ReturnFocusToViewport();
+}
+
 void UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked()
 {
-	OnRecruitCombatUnitRequested.ExecuteIfBound();
-	ReturnFocusToViewport();
+	DispatchRecruitSlot(0);
+}
+
+void UIFStructureActionBarWidget::HandleRecruitMarksmanUnitClicked()
+{
+	DispatchRecruitSlot(1);
+}
+
+void UIFStructureActionBarWidget::HandleRecruitBruteUnitClicked()
+{
+	DispatchRecruitSlot(2);
+}
+
+void UIFStructureActionBarWidget::HandleRecruitSiegeUnitClicked()
+{
+	DispatchRecruitSlot(3);
 }
 
 void UIFStructureActionBarWidget::ReturnFocusToViewport() const

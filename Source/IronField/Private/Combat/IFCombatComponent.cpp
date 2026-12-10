@@ -937,7 +937,15 @@ void UIFCombatComponent::ProcessHit(AActor* Target, const FVector& HitLocation)
 		const FRotator HitRotation = (EffectLocation - GetOwner()->GetActorLocation()).GetSafeNormal().Rotation();
 		if (UNiagaraSystem* const HitVFX = Step->HitVFX.Get())
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, HitVFX, EffectLocation, HitRotation);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+				World,
+				HitVFX,
+				EffectLocation,
+				HitRotation,
+				FVector::OneVector,
+				true,
+				true,
+				ENCPoolMethod::AutoRelease);
 		}
 		else if (UParticleSystem* const HitCascadeVFX = Step->HitCascadeVFX.Get())
 		{

@@ -14,6 +14,7 @@ class UIFHealthComponent;
 class UIFUIStyleDataAsset;
 
 DECLARE_DELEGATE(FOnIFStructureActionSimple);
+DECLARE_DELEGATE_OneParam(FOnIFStructureRecruitUnit, FName /*UnitId*/);
 
 /**
  * Dock Index 2: Selected Structure Inspector Bar.
@@ -35,7 +36,7 @@ public:
 	FOnIFStructureActionSimple OnDemolishRequested;
 	FOnIFStructureActionSimple OnRepairRequested;
 	FOnIFStructureActionSimple OnToggleGateRequested;
-	FOnIFStructureActionSimple OnRecruitCombatUnitRequested;
+	FOnIFStructureRecruitUnit OnRecruitUnitRequested;
 
 	void RefreshRecruitmentStatus();
 	void RefreshRepairStatus();
@@ -75,6 +76,24 @@ protected:
 	TObjectPtr<UTextBlock> RecruitCombatUnitLabel;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RecruitMarksmanUnitButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitMarksmanUnitLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RecruitBruteUnitButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitBruteUnitLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RecruitSiegeUnitButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitSiegeUnitLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> RepairStructureButton;
 
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -101,6 +120,18 @@ private:
 
 	UFUNCTION()
 	void HandleRecruitCombatUnitClicked();
+
+	UFUNCTION()
+	void HandleRecruitMarksmanUnitClicked();
+
+	UFUNCTION()
+	void HandleRecruitBruteUnitClicked();
+
+	UFUNCTION()
+	void HandleRecruitSiegeUnitClicked();
+
+	void DispatchRecruitSlot(int32 SlotIndex);
+	FName BoundRecruitUnitIds[4] = { NAME_None, NAME_None, NAME_None, NAME_None };
 
 	UFUNCTION()
 	void HandleStructureHealthChanged(float Percent);

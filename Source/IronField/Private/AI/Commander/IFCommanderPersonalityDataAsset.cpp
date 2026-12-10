@@ -52,6 +52,10 @@ void UIFCommanderPersonalityDataAsset::ApplyPresetDefaults(EIFCommanderPersonali
 		ResumeHealthPercent = 0.60f;
 		LastStandKeepHealthPercent = 0.35f;
 		HeroEngageRadiusCm = 1050.f;
+		SoldierTargetRatio = 0.45f;
+		BruteTargetRatio = 0.25f;
+		MarksmanTargetRatio = 0.20f;
+		SiegeTargetRatio = 0.10f;
 		break;
 
 	case EIFCommanderPersonalityPreset::Defensive:
@@ -76,6 +80,10 @@ void UIFCommanderPersonalityDataAsset::ApplyPresetDefaults(EIFCommanderPersonali
 		ResumeHealthPercent = 0.78f;
 		LastStandKeepHealthPercent = 0.40f;
 		HeroEngageRadiusCm = 800.f;
+		SoldierTargetRatio = 0.30f;
+		BruteTargetRatio = 0.15f;
+		MarksmanTargetRatio = 0.40f;
+		SiegeTargetRatio = 0.15f;
 		break;
 
 	case EIFCommanderPersonalityPreset::Balanced:
@@ -101,6 +109,10 @@ void UIFCommanderPersonalityDataAsset::ApplyPresetDefaults(EIFCommanderPersonali
 		ResumeHealthPercent = 0.70f;
 		LastStandKeepHealthPercent = 0.35f;
 		HeroEngageRadiusCm = 900.f;
+		SoldierTargetRatio = 0.35f;
+		BruteTargetRatio = 0.20f;
+		MarksmanTargetRatio = 0.30f;
+		SiegeTargetRatio = 0.15f;
 		break;
 	}
 }

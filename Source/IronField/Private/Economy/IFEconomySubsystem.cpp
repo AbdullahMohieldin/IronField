@@ -494,8 +494,19 @@ FIFResourceBundle UIFEconomySubsystem::ComputeTeamNetPerCycle(uint8 TeamId) cons
 		}
 	}
 
-	const int32 AliveCombatUnits = CountAliveCombatUnitsForTeam(TeamId);
-	Net.Supplies -= AliveCombatUnits * FMath::Max(0, Config->CombatUnitSuppliesUpkeepPerCycle);
+	int32 TotalUnitUpkeep = 0;
+	if (const UWorld* const World = GetWorld(); IsValid(World))
+	{
+		for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+		{
+			const AIFUnitCharacter* const Unit = *It;
+			if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == TeamId)
+			{
+				TotalUnitUpkeep += FMath::Max(0, Unit->GetSuppliesUpkeepPerCycle());
+			}
+		}
+	}
+	Net.Supplies -= TotalUnitUpkeep;
 	return Net;
 }
 

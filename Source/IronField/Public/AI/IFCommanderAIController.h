@@ -30,6 +30,7 @@ public:
 	AIFCommanderAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	void HandleCommanderDied();
+	void NotifyFriendlyUnitUnderRangedFire(AActor* DamagedActor, AActor* AttackerActor);
 
 	EIFCommanderIntent GetCommittedIntent() const { return CurrentDecision.Intent; }
 
@@ -168,4 +169,5 @@ private:
 	bool bHoldingInsideWalls = false;
 	double LastAssaultWaveStartSeconds = -1000.0;
 	double LastAssaultFailureTimeSeconds = -1000.0;
+	double LastHarassmentResponseTimeSeconds = -1000.0;
 };

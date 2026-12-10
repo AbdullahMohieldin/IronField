@@ -54,6 +54,20 @@ public:
 		TArray<AIFBaseCharacter*>& OutHostiles,
 		const AActor* IgnoreActor = nullptr) const;
 
+	void GetStructuresForTeam(FGenericTeamId TeamId, TArray<AIFStructure*>& OutStructures) const;
+
+	bool FindNearestHostileForRole(
+		const FVector& Origin,
+		float MaxRadius,
+		float MinRadius,
+		FGenericTeamId SourceTeamId,
+		AActor*& OutTarget,
+		const FVector& AnchorLocation,
+		float MaxDistFromAnchor,
+		bool bPreferStructures = false,
+		bool bRequireVisibilityOrReachable = true,
+		const AActor* IgnoreActor = nullptr) const;
+
 private:
 	bool HasVisibilityOrNavReach(const FVector& Origin, const AActor* Candidate, const AActor* IgnoreActor) const;
 

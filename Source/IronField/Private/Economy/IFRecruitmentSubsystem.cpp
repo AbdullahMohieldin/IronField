@@ -874,6 +874,10 @@ AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
 	}
 
 	SpawnedUnit->SetGenericTeamId(FGenericTeamId(TeamId));
+	if (AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(SpawnedUnit))
+	{
+		UnitChar->SetSuppliesUpkeepPerCycle(Def.SuppliesUpkeepPerCycle);
+	}
 	SpawnedUnit->FinishSpawning(SpawnTransform);
 
 	if (!IsValid(SpawnedUnit->GetController()))

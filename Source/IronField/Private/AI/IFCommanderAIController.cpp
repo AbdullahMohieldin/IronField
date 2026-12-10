@@ -1,5 +1,6 @@
 #include "AI/IFCommanderAIController.h"
 
+#include "AI/Commander/IFArmyFormationTemplateDataAsset.h"
 #include "AI/Commander/IFCommanderBaseBuilder.h"
 #include "AI/Commander/IFCommanderPersonalityDataAsset.h"
 #include "AI/Commander/IFFortressTemplateDataAsset.h"
@@ -383,6 +384,133 @@ void AIFCommanderAIController::HandleCommanderDied()
 	}
 }
 
+void AIFCommanderAIController::NotifyFriendlyUnitUnderRangedFire(AActor* DamagedActor, AActor* AttackerActor)
+{
+	UWorld* const World = GetWorld();
+	if (!bEnableCommanderAI || !IsValid(World) || !IsValid(AttackerActor))
+	{
+		return;
+	}
+	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(FGenericTeamId(IFTeamIds::TeamB), AttackerActor))
+	{
+		return;
+	}
+
+	const double NowSeconds = World->GetTimeSeconds();
+	if (NowSeconds - LastHarassmentResponseTimeSeconds < 2.5)
+	{
+		return;
+	}
+	LastHarassmentResponseTimeSeconds = NowSeconds;
+
+	const FVector PivotLoc = IsValid(DamagedActor) ? DamagedActor->GetActorLocation() : AttackerActor->GetActorLocation();
+	const FVector AttackerLoc = AttackerActor->GetActorLocation();
+	const float EngagementDist = FVector::Dist2D(PivotLoc, AttackerLoc);
+
+	TArray<AIFUnitCharacter*> FreeMeleeFlankers;
+	TArray<AIFUnitCharacter*> FreeInRangeSupport;
+	int32 NearbyCommittedCount = 0;
+
+	for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+	{
+		AIFUnitCharacter* const Unit = *It;
+		if (!IsValid(Unit) || Unit->IsDead() || Unit->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+		{
+			continue;
+		}
+		if (FVector::DistSquared2D(Unit->GetActorLocation(), PivotLoc) > FMath::Square(1450.f))
+		{
+			continue;
+		}
+		const AIFUnitAIController* const UnitAI = Unit->GetUnitController();
+		if (!IsValid(UnitAI))
+		{
+			continue;
+		}
+
+		const EIFUnitAIState State = UnitAI->GetUnitAIState();
+		if (State == EIFUnitAIState::Engaging || State == EIFUnitAIState::Moving || State == EIFUnitAIState::AttackMoving)
+		{
+			++NearbyCommittedCount;
+			continue;
+		}
+
+		if (State == EIFUnitAIState::Idle || State == EIFUnitAIState::Returning || State == EIFUnitAIState::Holding)
+		{
+			if (!Unit->IsRangedUnit())
+			{
+				FreeMeleeFlankers.Add(Unit);
+			}
+			else if (FVector::Dist2D(Unit->GetActorLocation(), AttackerLoc) <= Unit->GetBaseAttackRange()
+				&& !Unit->IsTargetTooCloseForAttack(AttackerActor))
+			{
+				FreeInRangeSupport.Add(Unit);
+			}
+		}
+	}
+
+	UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>();
+
+	// Decision 1: Counter-charge ranged harassers with a bounded melee detachment (up to 4 closest)
+	// so Team B's ranged/siege backline stays protected in position.
+	if (IsValid(SquadCmd) && !FreeMeleeFlankers.IsEmpty())
+	{
+		FreeMeleeFlankers.Sort([&AttackerLoc](const AIFUnitCharacter& A, const AIFUnitCharacter& B)
+		{
+			return FVector::DistSquared2D(A.GetActorLocation(), AttackerLoc)
+				< FVector::DistSquared2D(B.GetActorLocation(), AttackerLoc);
+		});
+		const int32 DetachCount = FMath::Min(FreeMeleeFlankers.Num(), 4);
+		TArray<AIFUnitCharacter*> Detachment;
+		Detachment.Append(FreeMeleeFlankers.GetData(), DetachCount);
+		SquadCmd->IssueAttackTargetOrder(FGenericTeamId(IFTeamIds::TeamB), Detachment, AttackerActor);
+
+		UE_LOG(LogIronField, Log,
+			TEXT("[IF-Commander] Response=CounterCharge (%d melee flankers vs %s at %.0fcm; reason: free melee available to flush harasser)."),
+			DetachCount, *GetNameSafe(AttackerActor), EngagementDist);
+		RequestThrottledDamageEvaluation();
+		return;
+	}
+
+	// Decision 2: No melee flankers free -> focus-fire with in-range Marksman/Siege units.
+	if (IsValid(SquadCmd) && !FreeInRangeSupport.IsEmpty())
+	{
+		SquadCmd->IssueAttackTargetOrder(FGenericTeamId(IFTeamIds::TeamB), FreeInRangeSupport, AttackerActor);
+		UE_LOG(LogIronField, Log,
+			TEXT("[IF-Commander] Response=FocusFire (%d ranged/siege units vs %s at %.0fcm; reason: no free melee flankers)."),
+			FreeInRangeSupport.Num(), *GetNameSafe(AttackerActor), EngagementDist);
+		RequestThrottledDamageEvaluation();
+		return;
+	}
+
+	// Decision 3: Commander Hero personally intercepts when healthy, not retreating, and within reach.
+	if (AIFCommanderCharacter* const CmdChar = Cast<AIFCommanderCharacter>(GetPawn());
+		IsValid(CmdChar) && CmdChar->IsAlive() && !bCommanderRetreating
+		&& FVector::DistSquared2D(CmdChar->GetActorLocation(), AttackerLoc) <= FMath::Square(1500.f))
+	{
+		const UIFHealthComponent* const Health = CmdChar->GetHealthComponent();
+		const float HealthRatio = (IsValid(Health) && Health->GetMaxHealth() > KINDA_SMALL_NUMBER)
+			? (Health->GetCurrentHealth() / Health->GetMaxHealth())
+			: 1.f;
+		const bool bHealthy = (HealthRatio >= 0.45f);
+		if (bHealthy)
+		{
+			MoveToActor(AttackerActor, 110.f, true, true, false);
+			UE_LOG(LogIronField, Log,
+				TEXT("[IF-Commander] Response=PersonalIntercept (Commander vs %s at %.0fcm; reason: nearby squads busy=%d, Commander healthy)."),
+				*GetNameSafe(AttackerActor), EngagementDist, NearbyCommittedCount);
+			RequestThrottledDamageEvaluation();
+			return;
+		}
+	}
+
+	// Decision 4: Hold committed — do not pull units off an active fight or overextend a wounded Commander.
+	UE_LOG(LogIronField, Log,
+		TEXT("[IF-Commander] Response=HoldCommitted (vs %s at %.0fcm; reason: %d nearby units already committed, scheduling strategic re-eval)."),
+		*GetNameSafe(AttackerActor), EngagementDist, NearbyCommittedCount);
+	RequestThrottledDamageEvaluation();
+}
+
 void AIFCommanderAIController::StartStrategicTimer()
 {
 	UWorld* const World = GetWorld();
@@ -669,7 +797,11 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 
 	if (const UIFRecruitmentSubsystem* const RecruitSubsystem = World->GetSubsystem<UIFRecruitmentSubsystem>())
 	{
-		OutSnapshot.QueuedCombatUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::CombatUnit);
+		OutSnapshot.QueuedMeleeUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::CombatUnit);
+		OutSnapshot.QueuedMarksmanUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::RangedUnit);
+		OutSnapshot.QueuedBruteUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::HeavyMeleeUnit);
+		OutSnapshot.QueuedSiegeUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::SiegeUnit);
+		OutSnapshot.QueuedCombatUnits = RecruitSubsystem->GetTotalQueuedCount(IFTeamIds::TeamB);
 		OutSnapshot.CombatUnitRecruitCost = RecruitSubsystem->GetRecruitCost(EIFRecruitUnitType::CombatUnit);
 	}
 
@@ -883,9 +1015,17 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 
 		if (TeamId == IFTeamIds::TeamB)
 		{
-			if (Char->IsA<AIFUnitCharacter>())
+			if (const AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(Char))
 			{
 				++OutSnapshot.FriendlyCombatUnits;
+				switch (UnitChar->GetUnitRole())
+				{
+				case EIFUnitRole::HeavyMelee: ++OutSnapshot.FriendlyBruteUnits; break;
+				case EIFUnitRole::Ranged:     ++OutSnapshot.FriendlyMarksmanUnits; break;
+				case EIFUnitRole::Siege:      ++OutSnapshot.FriendlySiegeUnits; break;
+				case EIFUnitRole::Melee:
+				default:                      ++OutSnapshot.FriendlyMeleeUnits; break;
+				}
 			}
 			if (IsNearFriendlyTerritory(CharLoc))
 			{
@@ -895,6 +1035,17 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		else if (TeamId == IFTeamIds::TeamA)
 		{
 			++OutSnapshot.EnemyCombatants;
+			if (const AIFUnitCharacter* const EnemyUnit = Cast<AIFUnitCharacter>(Char))
+			{
+				switch (EnemyUnit->GetUnitRole())
+				{
+				case EIFUnitRole::HeavyMelee: ++OutSnapshot.EnemyBruteUnits; break;
+				case EIFUnitRole::Ranged:     ++OutSnapshot.EnemyMarksmanUnits; break;
+				case EIFUnitRole::Siege:      ++OutSnapshot.EnemySiegeUnits; break;
+				case EIFUnitRole::Melee:
+				default:                      ++OutSnapshot.EnemyMeleeUnits; break;
+				}
+			}
 			if (IsNearFriendlyTerritory(CharLoc))
 			{
 				++OutSnapshot.LocalAttackerCount;
@@ -1059,64 +1210,163 @@ bool AIFCommanderAIController::TryExecuteRecruitment(
 		return false;
 	}
 
-	const FIFResourceBundle UnitCost = RecruitSubsystem->GetRecruitCost(EIFRecruitUnitType::CombatUnit);
 	const int32 MaxQueuesThisTick = FMath::Max(1, Snapshot.FriendlyBarracksCount);
 	int32 QueuedThisTick = 0;
 
-	const int32 UpkeepPerUnit = FMath::Max(0, Snapshot.UnitSuppliesUpkeepPerCycle);
+	// Running counts updated as we queue within this tick.
+	int32 CurMelee = Snapshot.FriendlyMeleeUnits + Snapshot.QueuedMeleeUnits;
+	int32 CurBrute = Snapshot.FriendlyBruteUnits + Snapshot.QueuedBruteUnits;
+	int32 CurMarksman = Snapshot.FriendlyMarksmanUnits + Snapshot.QueuedMarksmanUnits;
+	int32 CurSiege = Snapshot.FriendlySiegeUnits + Snapshot.QueuedSiegeUnits;
+	int32 ProjectedUpkeepAdded = 0;
+
+	// Compute personality base ratios + bounded reactive counter-bias against player's army & fortifications.
+	float TargetSoldier = FMath::Max(0.05f, Config.SoldierTargetRatio);
+	float TargetBrute = FMath::Max(0.f, Config.BruteTargetRatio);
+	float TargetMarksman = FMath::Max(0.f, Config.MarksmanTargetRatio);
+	float TargetSiege = FMath::Max(0.f, Config.SiegeTargetRatio);
+
+	if (Snapshot.bEnemyPerimeterFortified || Snapshot.ConsecutiveFailedAssaults > 0)
+	{
+		TargetSiege += 0.12f;
+	}
+	const int32 EnemyTotalUnits = Snapshot.EnemyMeleeUnits + Snapshot.EnemyBruteUnits + Snapshot.EnemyMarksmanUnits + Snapshot.EnemySiegeUnits;
+	if (EnemyTotalUnits >= 4)
+	{
+		const float EnemyHeavyRatio = static_cast<float>(Snapshot.EnemyMeleeUnits + Snapshot.EnemyBruteUnits) / static_cast<float>(EnemyTotalUnits);
+		const float EnemyRangedRatio = static_cast<float>(Snapshot.EnemyMarksmanUnits + Snapshot.EnemySiegeUnits) / static_cast<float>(EnemyTotalUnits);
+		if (EnemyHeavyRatio >= 0.65f)
+		{
+			TargetMarksman += 0.10f;
+		}
+		if (EnemyRangedRatio >= 0.45f)
+		{
+			TargetBrute += 0.10f;
+		}
+	}
+
+	const float RatioSum = FMath::Max(0.01f, TargetSoldier + TargetBrute + TargetMarksman + TargetSiege);
+	TargetSoldier /= RatioSum;
+	TargetBrute /= RatioSum;
+	TargetMarksman /= RatioSum;
+	TargetSiege /= RatioSum;
+
 	const int32 EffectiveSuppliesReserve = (Snapshot.bHasCapturedMidTerritoryNeedingKeep && Snapshot.FriendlyCombatUnits >= 6)
 		? FMath::Max(Config.SuppliesReserve, 160)
 		: Config.SuppliesReserve;
 
 	for (int32 Attempt = 0; Attempt < MaxQueuesThisTick; ++Attempt)
 	{
-		if ((EffectiveArmy + QueuedThisTick) >= Config.MaxArmySize
+		const int32 TotalEffective = EffectiveArmy + QueuedThisTick;
+		if (TotalEffective >= Config.MaxArmySize
 			|| (Snapshot.QueuedCombatUnits + QueuedThisTick) >= MaxQueueTotal)
 		{
 			break;
 		}
 
-		// Respect Soldier upkeep strictly: disallow deficit recruitment except a rare rich war-chest push/defense override.
-		const int32 ProjectedNetSupplies = Snapshot.NetSuppliesPerCycle - ((Snapshot.QueuedCombatUnits + QueuedThisTick + 1) * UpkeepPerUnit);
-		if (ProjectedNetSupplies < 0)
-		{
-			const int32 WarChestNeeded = (FMath::Abs(ProjectedNetSupplies) * 7) + UnitCost.Supplies + EffectiveSuppliesReserve;
-			const bool bCombatPushOrDefense = (CurrentDecision.Intent == EIFCommanderIntent::Assault
-				|| CurrentDecision.Intent == EIFCommanderIntent::Defend);
-			const bool bAllowRareWarChest = (Snapshot.Supplies >= WarChestNeeded)
-				&& bCombatPushOrDefense
-				&& ((Snapshot.QueuedCombatUnits + QueuedThisTick) == 0);
-			if (!bAllowRareWarChest)
-			{
-				break;
-			}
-		}
-
 		const FIFResourceBundle Balances = Economy->GetTeamBalances(IFTeamIds::TeamB);
-		if ((Balances.Supplies - UnitCost.Supplies) < EffectiveSuppliesReserve
-			|| (Balances.Power - UnitCost.Power) < Config.PowerReserve)
+		const float Denom = static_cast<float>(FMath::Max(1, TotalEffective + 1));
+
+		struct FRoleCandidate
 		{
+			EIFRecruitUnitType Type;
+			FName UnitId;
+			float Deficit;
+			bool bUnlocked;
+		};
+
+		const int32 FrontlineCount = CurMelee + CurBrute;
+		const bool bUnlockSupport = (FrontlineCount >= 2);
+		const bool bUnlockSiege = (TotalEffective >= 4) && (Snapshot.bEnemyPerimeterFortified || Snapshot.ConsecutiveFailedAssaults > 0 || TotalEffective >= 6);
+
+		FRoleCandidate Candidates[4] = {
+			{ EIFRecruitUnitType::CombatUnit,     UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType::CombatUnit),     TargetSoldier - (static_cast<float>(CurMelee) / Denom),    true },
+			{ EIFRecruitUnitType::HeavyMeleeUnit, UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType::HeavyMeleeUnit), TargetBrute - (static_cast<float>(CurBrute) / Denom),      TotalEffective >= 2 },
+			{ EIFRecruitUnitType::RangedUnit,     UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType::RangedUnit),     TargetMarksman - (static_cast<float>(CurMarksman) / Denom), bUnlockSupport },
+			{ EIFRecruitUnitType::SiegeUnit,      UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType::SiegeUnit),      TargetSiege - (static_cast<float>(CurSiege) / Denom),       bUnlockSiege }
+		};
+
+		// Sort candidates by highest composition deficit first.
+		Algo::Sort(Candidates, [](const FRoleCandidate& A, const FRoleCandidate& B)
+		{
+			return A.Deficit > B.Deficit;
+		});
+
+		bool bQueuedAny = false;
+		for (const FRoleCandidate& Cand : Candidates)
+		{
+			if (!Cand.bUnlocked || Cand.UnitId.IsNone())
+			{
+				continue;
+			}
+
+			FIFUnitProductionDefinition Def;
+			if (!RecruitSubsystem->ResolveUnitDefinition(Cand.UnitId, Def))
+			{
+				continue;
+			}
+
+			if ((Balances.Supplies - Def.Cost.Supplies) < EffectiveSuppliesReserve
+				|| (Balances.Power - Def.Cost.Power) < Config.PowerReserve)
+			{
+				continue;
+			}
+
+			// Respect this specific unit's actual upkeep strictly so Commander never starves itself.
+			const int32 UnitUpkeep = FMath::Max(0, Def.SuppliesUpkeepPerCycle);
+			const int32 ProjectedNetSupplies = Snapshot.NetSuppliesPerCycle - ProjectedUpkeepAdded - UnitUpkeep;
+			if (ProjectedNetSupplies < 0)
+			{
+				const int32 WarChestNeeded = (FMath::Abs(ProjectedNetSupplies) * 7) + Def.Cost.Supplies + EffectiveSuppliesReserve;
+				const bool bCombatPushOrDefense = (CurrentDecision.Intent == EIFCommanderIntent::Assault
+					|| CurrentDecision.Intent == EIFCommanderIntent::Defend);
+				const bool bAllowRareWarChest = (Snapshot.Supplies >= WarChestNeeded)
+					&& bCombatPushOrDefense
+					&& ((Snapshot.QueuedCombatUnits + QueuedThisTick) == 0);
+				if (!bAllowRareWarChest)
+				{
+					continue;
+				}
+			}
+
+			AIFStructure* const Barracks = RecruitSubsystem->FindBestProducerForTeam(
+				IFTeamIds::TeamB, EIFProductionCapability::Military);
+			if (!IsValid(Barracks) || !RecruitSubsystem->RequestRecruitById(IFTeamIds::TeamB, Cand.UnitId, Barracks))
+			{
+				continue;
+			}
+
+			++QueuedThisTick;
+			ProjectedUpkeepAdded += UnitUpkeep;
+			switch (Cand.Type)
+			{
+			case EIFRecruitUnitType::HeavyMeleeUnit: ++CurBrute; break;
+			case EIFRecruitUnitType::RangedUnit:     ++CurMarksman; break;
+			case EIFRecruitUnitType::SiegeUnit:      ++CurSiege; break;
+			case EIFRecruitUnitType::CombatUnit:
+			default:                                 ++CurMelee; break;
+			}
+
+			const FIFResourceBundle PostBalances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+			UE_LOG(LogIFCommander, Log,
+				TEXT("[%.1fs] Action: Queued %s at %s (Army: %d+%d/%d | S:%d B:%d M:%d Sg:%d | Supplies:%d Power:%d)"),
+				Snapshot.WorldTimeSeconds,
+				*Cand.UnitId.ToString(),
+				*GetNameSafe(Barracks),
+				Snapshot.FriendlyCombatUnits,
+				Snapshot.QueuedCombatUnits + QueuedThisTick,
+				Config.MaxArmySize,
+				CurMelee, CurBrute, CurMarksman, CurSiege,
+				PostBalances.Supplies,
+				PostBalances.Power);
+			bQueuedAny = true;
 			break;
 		}
 
-		AIFStructure* const Barracks = RecruitSubsystem->FindBestProducerForTeam(
-			IFTeamIds::TeamB, EIFProductionCapability::Military);
-		if (!IsValid(Barracks) || !RecruitSubsystem->RequestRecruit(IFTeamIds::TeamB, EIFRecruitUnitType::CombatUnit, Barracks))
+		if (!bQueuedAny)
 		{
 			break;
 		}
-
-		++QueuedThisTick;
-		const FIFResourceBundle PostBalances = Economy->GetTeamBalances(IFTeamIds::TeamB);
-		UE_LOG(LogIFCommander, Log,
-			TEXT("[%.1fs] Action: Queued CombatUnit at %s (Army: %d+%d/%d | Supplies: %d, Power: %d)"),
-			Snapshot.WorldTimeSeconds,
-			*GetNameSafe(Barracks),
-			Snapshot.FriendlyCombatUnits,
-			Snapshot.QueuedCombatUnits + QueuedThisTick,
-			Config.MaxArmySize,
-			PostBalances.Supplies,
-			PostBalances.Power);
 	}
 
 	return QueuedThisTick > 0;
@@ -1397,12 +1647,21 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		}
 		else if (IsValid(BestNeutralFlag))
 		{
-			Plan.Raid.Location = BestNeutralFlag->GetFlagWorldLocation();
-			Plan.Raid.TargetLabel = TEXT("NeutralFlag");
-			Plan.Raid.ReasonTag = TEXT("CaptureNeutralFlag");
-			Plan.Raid.bPreferDirectAttack = false;
-			Plan.Raid.bValid = true;
-			Plan.RaidDesiredUnits = 2;
+			// Only the Aggressive Commander rushes neutral midfield at round start;
+			// Balanced and Defensive Commanders build up their base & army first.
+			const bool bIsAggressive = (Config.AssaultWeight >= 1.20f)
+				|| Config.PersonalityLabel.Equals(TEXT("Aggressive"), ESearchCase::IgnoreCase);
+			const bool bMidfieldWindowOpen = bIsAggressive
+				|| (World->GetTimeSeconds() >= 75.0 && AvailableUnitCount >= Config.MinAssaultArmySize);
+			if (bMidfieldWindowOpen)
+			{
+				Plan.Raid.Location = BestNeutralFlag->GetFlagWorldLocation();
+				Plan.Raid.TargetLabel = TEXT("NeutralFlag");
+				Plan.Raid.ReasonTag = TEXT("CaptureNeutralFlag");
+				Plan.Raid.bPreferDirectAttack = false;
+				Plan.Raid.bValid = true;
+				Plan.RaidDesiredUnits = 2;
+			}
 		}
 	};
 
@@ -1845,23 +2104,42 @@ void AIFCommanderAIController::DispatchSquadTactics(
 	else if (Objective.ReasonTag == TEXT("DefendInsideWalls"))
 	{
 		// Leashed defensive hold inside the gate/tower umbrella; defenders hold position rather than chasing attackers outside.
-		OrderTypeLabel = TEXT("Move");
-		SquadCmd->IssueMoveOrder(
-			TeamBId, UnitsToOrder, Objective.Location, FacingYaw, Config.PreferredMainFormation, 105.f);
+		OrderTypeLabel = TEXT("Move(DefensiveHold)");
+		SquadCmd->IssueTemplatedFormationOrder(
+			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
+			Config.DefensiveHoldFormationTemplate.Get(), EIFArmyFormationArchetype::DefensiveHold, false);
 	}
 	else if (CurrentDecision.Intent == EIFCommanderIntent::Assault
 		|| CurrentDecision.Intent == EIFCommanderIntent::Defend
 		|| CurrentDecision.Intent == EIFCommanderIntent::Escort)
 	{
-		OrderTypeLabel = TEXT("AttackMove");
-		SquadCmd->IssueAttackMoveOrder(
-			TeamBId, UnitsToOrder, Objective.Location, FacingYaw, Config.PreferredMainFormation, 105.f);
+		EIFArmyFormationArchetype ChosenArchetype = EIFArmyFormationArchetype::SiegeLine;
+		const UIFArmyFormationTemplateDataAsset* ChosenTemplate = Config.SiegeLineFormationTemplate.Get();
+
+		if (CurrentDecision.Intent == EIFCommanderIntent::Defend)
+		{
+			ChosenArchetype = EIFArmyFormationArchetype::DefensiveHold;
+			ChosenTemplate = Config.DefensiveHoldFormationTemplate.Get();
+		}
+		else if (Snapshot.ActivePersonalityPreset == EIFCommanderPersonalityPreset::Aggressive
+			&& !Snapshot.bEnemyPerimeterFortified
+			&& Snapshot.FriendlySiegeUnits == 0)
+		{
+			ChosenArchetype = EIFArmyFormationArchetype::VanguardPush;
+			ChosenTemplate = Config.VanguardPushFormationTemplate.Get();
+		}
+
+		OrderTypeLabel = TEXT("AttackMove(Templated)");
+		SquadCmd->IssueTemplatedFormationOrder(
+			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
+			ChosenTemplate, ChosenArchetype, true);
 	}
 	else
 	{
-		OrderTypeLabel = TEXT("AttackMove");
-		SquadCmd->IssueAttackMoveOrder(
-			TeamBId, UnitsToOrder, Objective.Location, FacingYaw, EIFTacticalFormationType::Square, 115.f);
+		OrderTypeLabel = TEXT("AttackMove(DefensiveHold)");
+		SquadCmd->IssueTemplatedFormationOrder(
+			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
+			Config.DefensiveHoldFormationTemplate.Get(), EIFArmyFormationArchetype::DefensiveHold, true);
 	}
 
 	LastDispatchedIntent = CurrentDecision.Intent;

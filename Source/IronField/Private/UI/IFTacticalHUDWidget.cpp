@@ -48,7 +48,7 @@ void UIFTacticalHUDWidget::NativeConstruct()
 		StructureActionBarWidget->OnDemolishRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleDemolishStructureRequested);
 		StructureActionBarWidget->OnRepairRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRepairStructureRequested);
 		StructureActionBarWidget->OnToggleGateRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleToggleGateRequested);
-		StructureActionBarWidget->OnRecruitCombatUnitRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRecruitCombatUnitRequested);
+		StructureActionBarWidget->OnRecruitUnitRequested.BindUObject(this, &UIFTacticalHUDWidget::HandleRecruitUnitRequested);
 	}
 
 	if (const UWorld* const World = GetWorld())
@@ -442,16 +442,21 @@ void UIFTacticalHUDWidget::HandleToggleGateRequested()
 	}
 }
 
-void UIFTacticalHUDWidget::HandleRecruitCombatUnitRequested()
+void UIFTacticalHUDWidget::HandleRecruitUnitRequested(FName UnitId)
 {
+	if (UnitId.IsNone())
+	{
+		return;
+	}
+
 	if (const UWorld* const World = GetWorld())
 	{
 		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
 		{
-			AIFStructure* const SelectedKeep = BoundBuildingComponent.IsValid()
+			AIFStructure* const SelectedStructure = BoundBuildingComponent.IsValid()
 				? BoundBuildingComponent->GetSelectedStructure()
 				: nullptr;
-			Recruit->RequestRecruit(IFTeamIds::TeamA, EIFRecruitUnitType::CombatUnit, SelectedKeep);
+			Recruit->RequestRecruitById(IFTeamIds::TeamA, UnitId, SelectedStructure);
 		}
 	}
 }

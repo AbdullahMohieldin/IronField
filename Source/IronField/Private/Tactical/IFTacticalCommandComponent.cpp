@@ -1,6 +1,7 @@
 #include "Tactical/IFTacticalCommandComponent.h"
 
 #include "AI/IFSquadCommandSubsystem.h"
+#include "AI/IFUnitAIController.h"
 #include "Castle/IFBuildingComponent.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
@@ -9,7 +10,9 @@
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Core/IFLog.h"
 #include "Core/IFPlayerController.h"
 #include "Engine/AssetManager.h"
@@ -38,6 +41,7 @@ UIFTacticalCommandComponent::UIFTacticalCommandComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	TacticalCameraRigClass = AIFTacticalCameraRig::StaticClass();
+	FiringArcMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/IronField/VFX/M_IF_FiringArc.M_IF_FiringArc")));
 }
 
 void UIFTacticalCommandComponent::BeginPlay()
@@ -73,6 +77,7 @@ void UIFTacticalCommandComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	}
 
 	CleanupOrderMarkerVFX();
+	HideFiringArcIndicators();
 	if (UIFBuildingComponent* const Building = GetBuildingComponent())
 	{
 		Building->OnBuildPlacementModeChanged.RemoveDynamic(this, &UIFTacticalCommandComponent::HandleBuildPlacementModeChanged);
@@ -355,6 +360,7 @@ void UIFTacticalCommandComponent::EnterTacticalMode()
 	}
 	ShowTacticalHUDWidget();
 	OnTacticalModeChanged.Broadcast(true);
+	RefreshFiringArcIndicators(false);
 
 	UE_LOG(LogIronField, Log, TEXT("[IF-Tactical] Entered Tactical Command Mode (dilation=%.2f)."), TargetDilation);
 }
@@ -380,6 +386,7 @@ void UIFTacticalCommandComponent::ExitTacticalMode(bool bImmediateSnap)
 	}
 	CancelMarqueeSelection();
 	CancelFormationDragPreview();
+	HideFiringArcIndicators();
 	ClearHighlightedHostileTarget();
 	ClearHighlightedHostileStructure();
 	SelectionState.SetSelectedUnitRingsVisible(false);
@@ -471,6 +478,7 @@ void UIFTacticalCommandComponent::CancelFormationDragPreview()
 	}
 
 	UpdateHUDFormationPreview(false);
+	RefreshFiringArcIndicators(false);
 }
 
 void UIFTacticalCommandComponent::ClearSelection()
@@ -479,21 +487,25 @@ void UIFTacticalCommandComponent::ClearSelection()
 	{
 		BroadcastSelectionCount();
 	}
+	HideFiringArcIndicators();
 }
 
 void UIFTacticalCommandComponent::SetActiveFormationType(EIFTacticalFormationType NewFormationType)
 {
-	if (ActiveFormationType == NewFormationType)
-	{
-		return;
-	}
-
+	const bool bChanged = (ActiveFormationType != NewFormationType);
 	ActiveFormationType = NewFormationType;
-	OnFormationTypeChanged.Broadcast(ActiveFormationType);
+	if (bChanged)
+	{
+		OnFormationTypeChanged.Broadcast(ActiveFormationType);
+	}
 
 	if (bIsTacticalModeActive && bIsFormationDragging)
 	{
 		UpdateFormationDragPreview(FormationDragCurrentPoint);
+	}
+	else if (bIsTacticalModeActive && SelectionState.GetSelectedUnitCount() > 0)
+	{
+		ReformSelectedSquadInActiveFormation();
 	}
 }
 
@@ -1193,6 +1205,7 @@ void UIFTacticalCommandComponent::UpdateHUDFormationPreview(bool bActive)
 void UIFTacticalCommandComponent::BroadcastSelectionCount()
 {
 	OnSelectionChanged.Broadcast(GetSelectedUnitCount());
+	RefreshFiringArcIndicators(false);
 }
 
 void UIFTacticalCommandComponent::HandleCommandStarted()
@@ -1494,8 +1507,33 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview(const FVector& Curr
 		PreviewInstanceTransforms.Reserve(PreviewFormationSlots.Num());
 		for (const FIFFormationSlot& Slot : PreviewFormationSlots)
 		{
-			const FVector RingPos = Slot.Location + FVector(0.f, 0.f, FormationPreviewGroundOffset);
-			const FRotator RingRot(0.f, Slot.FacingYaw, 0.f);
+			FVector RingPos = Slot.Location + FVector(0.f, 0.f, FormationPreviewGroundOffset);
+			FVector SurfaceNormal = FVector::UpVector;
+
+			FHitResult GroundHit;
+			FCollisionQueryParams GroundParams(SCENE_QUERY_STAT(IFFormationPreviewSlope), false);
+			if (IsValid(TacticalCameraRig))
+			{
+				GroundParams.AddIgnoredActor(TacticalCameraRig);
+			}
+			const FVector TraceStart = Slot.Location + FVector(0.f, 0.f, 140.f);
+			const FVector TraceEnd = Slot.Location - FVector(0.f, 0.f, 220.f);
+			if (World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, GroundParams)
+				&& GroundHit.bBlockingHit
+				&& GroundHit.ImpactNormal.Z > 0.35f)
+			{
+				SurfaceNormal = GroundHit.ImpactNormal.GetSafeNormal();
+				RingPos = GroundHit.ImpactPoint + SurfaceNormal * FMath::Max(FormationPreviewGroundOffset, 5.f);
+			}
+
+			const float YawRad = FMath::DegreesToRadians(Slot.FacingYaw);
+			const FVector FlatFwd(FMath::Cos(YawRad), FMath::Sin(YawRad), 0.f);
+			FVector ProjectedFwd = FVector::VectorPlaneProject(FlatFwd, SurfaceNormal).GetSafeNormal();
+			if (ProjectedFwd.IsNearlyZero())
+			{
+				ProjectedFwd = FlatFwd;
+			}
+			const FRotator RingRot = FRotationMatrix::MakeFromZX(SurfaceNormal, ProjectedFwd).Rotator();
 			PreviewInstanceTransforms.Emplace(RingRot, RingPos, FormationPreviewScale);
 		}
 
@@ -1513,6 +1551,7 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview(const FVector& Curr
 	}
 
 	UpdateHUDFormationPreview(true);
+	RefreshFiringArcIndicators(true);
 }
 
 void UIFTacticalCommandComponent::IssueFormationMoveOrder(
@@ -1547,17 +1586,31 @@ void UIFTacticalCommandComponent::IssueFormationMoveOrder(
 		return;
 	}
 
-	const FIFFormationPlacementRequest Request = BuildFormationRequest(
-		AnchorPoint,
-		DragEndPoint,
-		SquadCentroid,
-		ActiveSquad.Num(),
-		bIsDrag);
-
 	const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
-	const bool bIssued = bAttackMove
-		? SquadCmd->IssueAttackMoveOrder(TeamId, ActiveSquad, Request)
-		: SquadCmd->IssueMoveOrder(TeamId, ActiveSquad, Request);
+	bool bIssued = false;
+	if (!bIsDrag)
+	{
+		bIssued = SquadCmd->IssuePreservedMoveOrder(
+			TeamId,
+			ActiveSquad,
+			AnchorPoint,
+			bAttackMove,
+			ActiveFormationType,
+			FormationLateralSpacing);
+	}
+	else
+	{
+		const FIFFormationPlacementRequest Request = BuildFormationRequest(
+			AnchorPoint,
+			DragEndPoint,
+			SquadCentroid,
+			ActiveSquad.Num(),
+			true);
+		bIssued = bAttackMove
+			? SquadCmd->IssueAttackMoveOrder(TeamId, ActiveSquad, Request)
+			: SquadCmd->IssueMoveOrder(TeamId, ActiveSquad, Request);
+	}
+
 	if (!bIssued)
 	{
 		return;
@@ -1572,6 +1625,7 @@ void UIFTacticalCommandComponent::IssueFormationMoveOrder(
 
 	SpawnOrderMarkerVFX(OrderType, FormationCenter + FVector(0.f, 0.f, 5.f));
 	OnOrderIssued.Broadcast(OrderType, FormationCenter);
+	RefreshFiringArcIndicators(false);
 }
 
 void UIFTacticalCommandComponent::SpawnOrderMarkerVFX(EIFTacticalOrderType OrderType, const FVector& Location, AActor* AttachTarget)
@@ -1640,8 +1694,8 @@ void UIFTacticalCommandComponent::SpawnOrderMarkerVFX(EIFTacticalOrderType Order
 			FRotator::ZeroRotator,
 			FVector(OrderMarkerScale),
 			EAttachLocation::KeepRelativeOffset,
-			true,
-			EPSCPoolMethod::None,
+			false,
+			EPSCPoolMethod::ManualRelease,
 			true);
 
 		if (IsValid(SpawnedPSC))
@@ -1673,8 +1727,8 @@ void UIFTacticalCommandComponent::SpawnOrderMarkerVFX(EIFTacticalOrderType Order
 			SpawnLocation,
 			FRotator::ZeroRotator,
 			FVector(OrderMarkerScale),
-			true,
-			EPSCPoolMethod::None,
+			false,
+			EPSCPoolMethod::ManualRelease,
 			true);
 	}
 
@@ -1722,11 +1776,249 @@ void UIFTacticalCommandComponent::CleanupOrderMarkerVFX()
 
 	if (UParticleSystemComponent* const PSC = ActiveOrderMarkerPSC.Get())
 	{
-		PSC->DeactivateSystem();
-		PSC->DestroyComponent();
+		PSC->CustomTimeDilation = 1.f;
+		PSC->SetUsingAbsoluteRotation(false);
+		PSC->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		PSC->ReleaseToPool();
 	}
 	ActiveOrderMarkerPSC.Reset();
 	OrderMarkerExpireRealTime = 0.0;
+}
+
+void UIFTacticalCommandComponent::EnsureFiringArcDecals()
+{
+	// Attach decals to TacticalCameraRig (visible world actor) — never to APlayerController,
+	// because AController sets bHidden = true which suppresses rendering of all owned components.
+	AIFTacticalCameraRig* const Rig = EnsureCameraRigSpawned();
+	if (!IsValid(Rig))
+	{
+		return;
+	}
+
+	UMaterialInterface* BaseMat = FiringArcMaterial.Get();
+	if (!IsValid(BaseMat) && !FiringArcMaterial.IsNull())
+	{
+		BaseMat = FiringArcMaterial.LoadSynchronous();
+	}
+
+	auto InitDecal = [Rig, BaseMat](TObjectPtr<UDecalComponent>& DecalPtr, TObjectPtr<UMaterialInstanceDynamic>& MIDPtr, const TCHAR* Name)
+	{
+		if (!IsValid(DecalPtr))
+		{
+			DecalPtr = NewObject<UDecalComponent>(Rig, Name);
+			if (IsValid(DecalPtr))
+			{
+				DecalPtr->PrimaryComponentTick.bCanEverTick = false;
+				DecalPtr->SetUsingAbsoluteLocation(true);
+				DecalPtr->SetUsingAbsoluteRotation(true);
+				DecalPtr->SetUsingAbsoluteScale(true);
+				DecalPtr->FadeScreenSize = 0.0f;
+				DecalPtr->SetVisibility(false);
+				DecalPtr->SortOrder = 2;
+				DecalPtr->SetupAttachment(Rig->GetRootComponent());
+				DecalPtr->RegisterComponent();
+			}
+		}
+		if (IsValid(DecalPtr) && IsValid(BaseMat) && (!IsValid(MIDPtr) || MIDPtr->Parent != BaseMat))
+		{
+			MIDPtr = UMaterialInstanceDynamic::Create(BaseMat, DecalPtr);
+			if (IsValid(MIDPtr))
+			{
+				DecalPtr->SetDecalMaterial(MIDPtr);
+			}
+		}
+	};
+
+	InitDecal(RangedFiringArcDecal, RangedFiringArcMID, TEXT("RangedFiringArcDecal"));
+	InitDecal(SiegeFiringArcDecal, SiegeFiringArcMID, TEXT("SiegeFiringArcDecal"));
+}
+
+void UIFTacticalCommandComponent::HideFiringArcIndicators()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(FiringArcRefreshTimerHandle);
+	}
+	if (IsValid(RangedFiringArcDecal))
+	{
+		RangedFiringArcDecal->SetVisibility(false);
+	}
+	if (IsValid(SiegeFiringArcDecal))
+	{
+		SiegeFiringArcDecal->SetVisibility(false);
+	}
+}
+
+void UIFTacticalCommandComponent::OnFiringArcRefreshTimer()
+{
+	if (!bIsTacticalModeActive || bIsFormationDragging)
+	{
+		return;
+	}
+	RefreshFiringArcIndicators(false);
+}
+
+void UIFTacticalCommandComponent::RefreshFiringArcIndicators(bool bFromDragPreview)
+{
+	UWorld* const World = GetWorld();
+	if (!bIsTacticalModeActive || !IsValid(World))
+	{
+		HideFiringArcIndicators();
+		return;
+	}
+
+	TArray<AIFUnitCharacter*> ActiveSquad;
+	TArray<FVector> UnitLocations;
+	FVector SquadCentroid = FVector::ZeroVector;
+	SelectionState.GatherAliveSelectedSquad(ActiveSquad, UnitLocations, SquadCentroid);
+
+	TArray<AIFUnitCharacter*> RangedUnits;
+	TArray<AIFUnitCharacter*> SiegeUnits;
+	for (AIFUnitCharacter* const Unit : ActiveSquad)
+	{
+		if (Unit->GetUnitRole() == EIFUnitRole::Ranged)
+		{
+			RangedUnits.Add(Unit);
+		}
+		else if (Unit->GetUnitRole() == EIFUnitRole::Siege)
+		{
+			SiegeUnits.Add(Unit);
+		}
+	}
+
+	if (RangedUnits.IsEmpty() && SiegeUnits.IsEmpty())
+	{
+		HideFiringArcIndicators();
+		return;
+	}
+
+	EnsureFiringArcDecals();
+
+	auto UpdateRoleArc = [this, bFromDragPreview](
+		const TArray<AIFUnitCharacter*>& RoleUnits,
+		UDecalComponent* Decal,
+		UMaterialInstanceDynamic* MID,
+		const FLinearColor& ArcColor)
+	{
+		if (!IsValid(Decal) || RoleUnits.IsEmpty())
+		{
+			if (IsValid(Decal))
+			{
+				Decal->SetVisibility(false);
+			}
+			return;
+		}
+
+		float MaxRange = 0.f;
+		float MinRange = 0.f;
+		float HalfAngleDeg = 45.f;
+		FVector GroupCentroid = FVector::ZeroVector;
+		FVector AvgDir = FVector::ZeroVector;
+
+		for (const AIFUnitCharacter* const Unit : RoleUnits)
+		{
+			MaxRange = FMath::Max(MaxRange, Unit->GetBaseAttackRange());
+			MinRange = FMath::Max(MinRange, Unit->GetMinAttackRange());
+			HalfAngleDeg = FMath::Max(HalfAngleDeg, Unit->GetFireArcHalfAngleDeg());
+			GroupCentroid += Unit->GetActorLocation();
+
+			const AIFUnitAIController* const AI = Unit->GetUnitController();
+			const bool bIsMoving = IsValid(AI)
+				&& (AI->GetUnitAIState() == EIFUnitAIState::Moving || AI->GetUnitAIState() == EIFUnitAIState::AttackMoving);
+			const float Yaw = bIsMoving ? AI->GetDesiredFacingYaw() : Unit->GetActorRotation().Yaw;
+			const float Rad = FMath::DegreesToRadians(Yaw);
+			AvgDir += FVector(FMath::Cos(Rad), FMath::Sin(Rad), 0.f);
+		}
+		GroupCentroid /= static_cast<float>(RoleUnits.Num());
+
+		FVector AnchorLoc = GroupCentroid;
+		float FacingYaw = !AvgDir.IsNearlyZero() ? AvgDir.GetSafeNormal2D().Rotation().Yaw : 0.f;
+
+		if (bFromDragPreview && !PreviewFormationSlots.IsEmpty())
+		{
+			FVector PreviewCenter = FVector::ZeroVector;
+			for (const FIFFormationSlot& Slot : PreviewFormationSlots)
+			{
+				PreviewCenter += Slot.Location;
+			}
+			PreviewCenter /= static_cast<float>(PreviewFormationSlots.Num());
+			AnchorLoc = PreviewCenter;
+			FacingYaw = LastPreviewFacingYaw;
+		}
+
+		if (IsValid(MID))
+		{
+			MID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), FMath::DegreesToRadians(FMath::Clamp(HalfAngleDeg, 5.f, 179.f)));
+			MID->SetScalarParameterValue(TEXT("InnerRangeRatio"), (MaxRange > 1.f) ? FMath::Clamp(MinRange / MaxRange, 0.f, 0.9f) : 0.f);
+			MID->SetVectorParameterValue(TEXT("ArcColor"), ArcColor);
+			MID->SetScalarParameterValue(TEXT("BorderIntensity"), 1.6f);
+			MID->SetScalarParameterValue(TEXT("FillOpacity"), bFromDragPreview ? 0.24f : 0.16f);
+		}
+
+		Decal->DecalSize = FVector(FiringArcProjectionDepthCm, MaxRange, MaxRange);
+		Decal->SetWorldLocation(AnchorLoc);
+		Decal->SetWorldRotation(FRotator(-90.f, FacingYaw, 0.f));
+		Decal->MarkRenderStateDirty();
+		Decal->SetVisibility(true);
+	};
+
+	UpdateRoleArc(RangedUnits, RangedFiringArcDecal.Get(), RangedFiringArcMID.Get(), RangedFiringArcColor);
+	UpdateRoleArc(SiegeUnits, SiegeFiringArcDecal.Get(), SiegeFiringArcMID.Get(), SiegeFiringArcColor);
+
+	if (!World->GetTimerManager().IsTimerActive(FiringArcRefreshTimerHandle))
+	{
+		World->GetTimerManager().SetTimer(
+			FiringArcRefreshTimerHandle,
+			this,
+			&UIFTacticalCommandComponent::OnFiringArcRefreshTimer,
+			0.15f,
+			true);
+	}
+}
+
+void UIFTacticalCommandComponent::ReformSelectedSquadInActiveFormation()
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return;
+	}
+
+	TArray<AIFUnitCharacter*> ActiveSquad;
+	TArray<FVector> UnitLocations;
+	FVector SquadCentroid = FVector::ZeroVector;
+	SelectionState.GatherAliveSelectedSquad(ActiveSquad, UnitLocations, SquadCentroid);
+	if (ActiveSquad.IsEmpty())
+	{
+		return;
+	}
+
+	UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>();
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
+	if (!IsValid(SquadCmd) || !IsValid(PlayerPawn))
+	{
+		return;
+	}
+
+	FVector AvgDir = FVector::ZeroVector;
+	for (const AIFUnitCharacter* const Unit : ActiveSquad)
+	{
+		const AIFUnitAIController* const AI = Unit->GetUnitController();
+		const float Yaw = IsValid(AI) ? AI->GetDesiredFacingYaw() : Unit->GetActorRotation().Yaw;
+		const float Rad = FMath::DegreesToRadians(Yaw);
+		AvgDir += FVector(FMath::Cos(Rad), FMath::Sin(Rad), 0.f);
+	}
+	const float AvgYaw = !AvgDir.IsNearlyZero() ? AvgDir.GetSafeNormal2D().Rotation().Yaw : 0.f;
+
+	SquadCmd->IssueMoveOrder(
+		IFTeamUtils::GetActorTeamId(PlayerPawn),
+		ActiveSquad,
+		SquadCentroid,
+		AvgYaw,
+		ActiveFormationType,
+		FormationLateralSpacing);
+	RefreshFiringArcIndicators(false);
 }
 
 bool UIFTacticalCommandComponent::IsSelectModifierDown() const

@@ -41,6 +41,7 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnDeathStarted() override;
+	virtual void OnDamagedByActor(AActor* InstigatorActor) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0"))
 	float WalkSpeed = 420.f;

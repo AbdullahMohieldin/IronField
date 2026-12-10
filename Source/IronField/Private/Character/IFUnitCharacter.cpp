@@ -1,9 +1,16 @@
 #include "Character/IFUnitCharacter.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFUnitAIController.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Castle/IFStructure.h"
+#include "Combat/IFCombatComponent.h"
+#include "Combat/IFProjectile.h"
+#include "Combat/IFProjectilePoolSubsystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "Particles/ParticleSystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -191,7 +198,11 @@ void AIFUnitCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
 		World->GetTimerManager().ClearTimer(RagdollTransitionTimerHandle);
 		World->GetTimerManager().ClearTimer(RagdollFreezeTimerHandle);
+		World->GetTimerManager().ClearTimer(RangedReleaseTimerHandle);
 	}
+	bIsRangedAttackPending = false;
+	PendingRangedTarget.Reset();
+	bIsPlanted = false;
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -290,7 +301,11 @@ void AIFUnitCharacter::ActivateRagdollDeath()
 		World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
 		World->GetTimerManager().ClearTimer(RagdollTransitionTimerHandle);
 		World->GetTimerManager().ClearTimer(RagdollFreezeTimerHandle);
+		World->GetTimerManager().ClearTimer(RangedReleaseTimerHandle);
 	}
+	bIsRangedAttackPending = false;
+	PendingRangedTarget.Reset();
+	bIsPlanted = false;
 
 	if (!IsDead())
 	{
@@ -407,13 +422,31 @@ void AIFUnitCharacter::OnDamagedByActor(AActor* InstigatorActor)
 void AIFUnitCharacter::SetDesiredMoveSpeed(float SpeedCmPerSec)
 {
 	UnscaledDesiredMoveSpeed = FMath::Max(SpeedCmPerSec, 50.f);
+	const float EffectiveBase = (CohesiveMarchSpeedOverride > 0.f)
+		? FMath::Min(UnscaledDesiredMoveSpeed, CohesiveMarchSpeedOverride)
+		: UnscaledDesiredMoveSpeed;
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
-		const float ClampedSpeed = FMath::Max(UnscaledDesiredMoveSpeed * GetTeamMoveSpeedMultiplier(), 50.f);
+		const float ClampedSpeed = FMath::Max(EffectiveBase * GetTeamMoveSpeedMultiplier(), 50.f);
 		if (!FMath::IsNearlyEqual(Movement->MaxWalkSpeed, ClampedSpeed, 1.f))
 		{
 			Movement->MaxWalkSpeed = ClampedSpeed;
 		}
+	}
+}
+
+void AIFUnitCharacter::SetCohesiveMarchSpeedOverride(float SpeedCmPerSec)
+{
+	CohesiveMarchSpeedOverride = FMath::Max(SpeedCmPerSec, 0.f);
+	SetDesiredMoveSpeed(UnscaledDesiredMoveSpeed);
+}
+
+void AIFUnitCharacter::ClearCohesiveMarchSpeedOverride()
+{
+	if (CohesiveMarchSpeedOverride > 0.f)
+	{
+		CohesiveMarchSpeedOverride = 0.f;
+		SetDesiredMoveSpeed(UnscaledDesiredMoveSpeed);
 	}
 }
 
@@ -474,13 +507,286 @@ bool AIFUnitCharacter::IsTargetInMeleeReach(const AActor* Target, bool bAllowHol
 	}
 
 	const float SelfZ = GetActorLocation().Z;
+	const float AllowedVerticalDelta = IsRangedUnit() ? 450.f : MaxMeleeVerticalDistance;
 	if (const AIFStructure* const Structure = Cast<AIFStructure>(Target))
 	{
 		const FVector SurfacePoint3D = Structure->GetClosestSurfacePoint(GetActorLocation());
-		return FMath::Abs(SurfacePoint3D.Z - SelfZ) <= MaxMeleeVerticalDistance;
+		return FMath::Abs(SurfacePoint3D.Z - SelfZ) <= AllowedVerticalDelta;
 	}
 
-	return FMath::Abs(Target->GetActorLocation().Z - SelfZ) <= MaxMeleeVerticalDistance;
+	return FMath::Abs(Target->GetActorLocation().Z - SelfZ) <= AllowedVerticalDelta;
+}
+
+bool AIFUnitCharacter::IsTargetTooCloseForAttack(const AActor* Target) const
+{
+	if (!IsRangedUnit() || RangedAttackConfig.MinRange <= 1.f || !IsValid(Target))
+	{
+		return false;
+	}
+
+	return GetHorizontalDistanceToTarget(Target) < RangedAttackConfig.MinRange;
+}
+
+FVector AIFUnitCharacter::GetRangedMuzzleLocation() const
+{
+	if (const USkeletalMeshComponent* const SkelMesh = GetMesh();
+		IsValid(SkelMesh) && !RangedAttackConfig.MuzzleSocketName.IsNone() && SkelMesh->DoesSocketExist(RangedAttackConfig.MuzzleSocketName))
+	{
+		return SkelMesh->GetSocketLocation(RangedAttackConfig.MuzzleSocketName);
+	}
+
+	return GetActorTransform().TransformPosition(RangedAttackConfig.MuzzleFallbackOffset);
+}
+
+bool AIFUnitCharacter::HasLineOfSightToTarget(const AActor* Target) const
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World) || !IsValid(Target))
+	{
+		return false;
+	}
+
+	// High-arc mortar artillery (Siege) fires over walls and obstacles without needing direct horizontal LOS.
+	if (RangedAttackConfig.bUseHighArcTrajectory || IsSiegeUnit())
+	{
+		return true;
+	}
+
+	const FVector MuzzleLoc = GetRangedMuzzleLocation();
+	FVector AimPoint = Target->GetActorLocation() + FVector(0.f, 0.f, 55.f);
+	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
+	{
+		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc) + FVector(0.f, 0.f, 75.f);
+	}
+
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFUnitRangedLOS), false);
+	TraceParams.AddIgnoredActor(this);
+	TraceParams.AddIgnoredActor(Target);
+
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		IsValid(Registry))
+	{
+		TArray<AIFStructure*> FriendlyStructures;
+		Registry->GetStructuresForTeam(GetGenericTeamId(), FriendlyStructures);
+		for (const AIFStructure* const Struct : FriendlyStructures)
+		{
+			if (IsValid(Struct))
+			{
+				TraceParams.AddIgnoredActor(Struct);
+			}
+		}
+	}
+
+	FHitResult Hit;
+	return !World->SweepSingleByChannel(
+		Hit,
+		MuzzleLoc,
+		AimPoint,
+		FQuat::Identity,
+		ECC_Visibility,
+		FCollisionShape::MakeSphere(10.f),
+		TraceParams);
+}
+
+bool AIFUnitCharacter::CanStartRangedAttack() const
+{
+	const UWorld* const World = GetWorld();
+	if (!IsRangedUnit() || IsDead() || bIsRangedAttackPending || !IsValid(World))
+	{
+		return false;
+	}
+
+	if (const UIFCombatComponent* const Combat = GetCombatComponent(); IsValid(Combat) && Combat->IsMovementLocked())
+	{
+		return false;
+	}
+
+	return World->GetTimeSeconds() >= NextRangedFireAllowedTime;
+}
+
+bool AIFUnitCharacter::TryStartRangedAttack(AActor* Target)
+{
+	UWorld* const World = GetWorld();
+	if (!CanStartRangedAttack() || !IsValid(World) || !IsValid(Target))
+	{
+		return false;
+	}
+
+	NextRangedFireAllowedTime = World->GetTimeSeconds() + FMath::Max(0.2f, RangedAttackConfig.FireIntervalSeconds);
+	PendingRangedTarget = Target;
+	bIsRangedAttackPending = true;
+
+	// Play natural alternating fire montage when authored on the unit Blueprint.
+	if (!RangedAttackConfig.FireMontages.IsEmpty())
+	{
+		const int32 MontageIdx = NextFireMontageIndex % RangedAttackConfig.FireMontages.Num();
+		++NextFireMontageIndex;
+
+		const TSoftObjectPtr<UAnimMontage>& SoftMontage = RangedAttackConfig.FireMontages[MontageIdx];
+		UAnimMontage* Montage = SoftMontage.Get();
+		if (!IsValid(Montage) && !SoftMontage.IsNull())
+		{
+			Montage = SoftMontage.LoadSynchronous();
+		}
+		if (IsValid(Montage))
+		{
+			if (UAnimInstance* const AnimInst = IsValid(GetMesh()) ? GetMesh()->GetAnimInstance() : nullptr)
+			{
+				AnimInst->Montage_Play(Montage, 1.f);
+			}
+		}
+	}
+
+	const float ReleaseDelay = FMath::Max(0.f, RangedAttackConfig.FireReleaseDelaySeconds);
+	if (ReleaseDelay <= KINDA_SMALL_NUMBER)
+	{
+		ExecutePendingRangedRelease();
+	}
+	else
+	{
+		World->GetTimerManager().SetTimer(
+			RangedReleaseTimerHandle,
+			this,
+			&AIFUnitCharacter::ExecutePendingRangedRelease,
+			ReleaseDelay,
+			false);
+	}
+
+	return true;
+}
+
+void AIFUnitCharacter::CancelPendingRangedAttack()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RangedReleaseTimerHandle);
+	}
+	bIsRangedAttackPending = false;
+	PendingRangedTarget.Reset();
+
+	if (UAnimInstance* const AnimInst = IsValid(GetMesh()) ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		if (UAnimMontage* const ActiveMontage = AnimInst->GetCurrentActiveMontage(); IsValid(ActiveMontage))
+		{
+			for (const TSoftObjectPtr<UAnimMontage>& FireMontage : RangedAttackConfig.FireMontages)
+			{
+				if (FireMontage.Get() == ActiveMontage)
+				{
+					AnimInst->Montage_Stop(0.15f, ActiveMontage);
+					break;
+				}
+			}
+		}
+	}
+}
+
+void AIFUnitCharacter::ExecutePendingRangedRelease()
+{
+	bIsRangedAttackPending = false;
+
+	UWorld* const World = GetWorld();
+	AActor* const Target = PendingRangedTarget.Get();
+	PendingRangedTarget.Reset();
+
+	if (!IsValid(World) || IsDead() || !IsValid(Target))
+	{
+		return;
+	}
+	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target))
+	{
+		return;
+	}
+
+	UIFProjectilePoolSubsystem* const Pool = World->GetSubsystem<UIFProjectilePoolSubsystem>();
+	if (!IsValid(Pool))
+	{
+		return;
+	}
+
+	const bool bIsMortar = RangedAttackConfig.bUseHighArcTrajectory || IsSiegeUnit();
+	const FVector MuzzleLoc = GetRangedMuzzleLocation();
+	FVector AimPoint = Target->GetActorLocation() + FVector(0.f, 0.f, bIsMortar ? 15.f : 55.f);
+	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
+	{
+		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc) + FVector(0.f, 0.f, bIsMortar ? 25.f : 65.f);
+	}
+
+	const float Speed = FMath::Max(300.f, RangedAttackConfig.ProjectileSpeed);
+	const float GravityScale = FMath::Max(0.f, RangedAttackConfig.ProjectileGravityScale);
+
+	// Direct-fire units lead moving targets; slow mortar shells do not lead and can miss moving units.
+	if (!bIsMortar && Cast<AIFStructure>(Target) == nullptr)
+	{
+		const float Dist = FVector::Dist(MuzzleLoc, AimPoint);
+		const float LeadTime = FMath::Clamp(Dist / Speed, 0.f, 0.85f);
+		FVector TargetVel = Target->GetVelocity();
+		TargetVel.Z = FMath::Clamp(TargetVel.Z, -150.f, 150.f);
+		AimPoint += TargetVel * LeadTime;
+	}
+
+	// Apply mortar inaccuracy scatter so siege shells visibly spread and can miss.
+	const float ScatterRadius = (RangedAttackConfig.ProjectileScatterRadiusCm > 1.f)
+		? RangedAttackConfig.ProjectileScatterRadiusCm
+		: (IsSiegeUnit() ? 155.f : 0.f);
+	if (ScatterRadius > 1.f)
+	{
+		const float AngleRad = FMath::FRandRange(0.f, 2.f * PI);
+		const float RadiusCm = FMath::Sqrt(FMath::FRand()) * ScatterRadius;
+		AimPoint.X += FMath::Cos(AngleRad) * RadiusCm;
+		AimPoint.Y += FMath::Sin(AngleRad) * RadiusCm;
+	}
+
+	FVector LaunchVelocity = FVector::ZeroVector;
+	AIFProjectile::ComputeBallisticLaunchVelocity(
+		MuzzleLoc,
+		AimPoint,
+		Speed,
+		GravityScale,
+		World->GetGravityZ(),
+		LaunchVelocity,
+		bIsMortar);
+
+	const FTransform SpawnTransform(LaunchVelocity.GetSafeNormal().Rotation(), MuzzleLoc);
+	TSubclassOf<AIFProjectile> ProjClass = RangedAttackConfig.ProjectileClass;
+	if (!IsValid(ProjClass))
+	{
+		ProjClass = AIFProjectile::StaticClass();
+	}
+
+	FIFProjectileInitParams Params;
+	Params.OwnerActor = this;
+	Params.InstigatorController = GetController();
+	Params.TeamID = GetGenericTeamId();
+	Params.BaseDamage = RangedAttackConfig.ProjectileDamage;
+	Params.StructureDamageMultiplier = RangedAttackConfig.StructureDamageMultiplier;
+	Params.SplashRadiusCm = RangedAttackConfig.ImpactSplashRadiusCm;
+	Params.LaunchVelocity = LaunchVelocity;
+	Params.GravityScale = GravityScale;
+	Params.VisualScaleOverride = RangedAttackConfig.ProjectileVisualScale;
+	Params.MaxLifeSpanSeconds = bIsMortar ? 7.5f : ((GravityScale > 0.f) ? 4.5f : 2.5f);
+
+	Pool->AcquireProjectile(ProjClass, SpawnTransform, Params);
+
+	if (!RangedAttackConfig.MuzzleFlashVFX.IsNull())
+	{
+		UParticleSystem* MuzzleFX = RangedAttackConfig.MuzzleFlashVFX.Get();
+		if (!IsValid(MuzzleFX))
+		{
+			MuzzleFX = RangedAttackConfig.MuzzleFlashVFX.LoadSynchronous();
+		}
+		if (IsValid(MuzzleFX))
+		{
+			UGameplayStatics::SpawnEmitterAtLocation(
+				World,
+				MuzzleFX,
+				MuzzleLoc,
+				SpawnTransform.Rotator(),
+				FVector(FMath::Max(0.1f, RangedAttackConfig.MuzzleFlashScale)),
+				true,
+				EPSCPoolMethod::AutoRelease,
+				true);
+		}
+	}
 }
 
 void AIFUnitCharacter::SetTacticalSelected(bool bSelected, bool bShowRingNow)
