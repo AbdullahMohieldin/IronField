@@ -108,7 +108,7 @@ void AIFStructure::InitializeStructure(
 	UIFStructureDataAsset* InStructureData,
 	FGenericTeamId InTeamID,
 	AIFTerritory* InOwningTerritory,
-	bool)
+	bool bStartUnderConstruction)
 {
 	if (IsValid(InStructureData))
 	{
@@ -118,12 +118,116 @@ void AIFStructure::InitializeStructure(
 	TeamID = InTeamID;
 	OwningTerritory = InOwningTerritory;
 	bInitializedFromSpawn = true;
-	StructureState = EIFStructureState::Active;
+	ConstructionDurationSeconds = IsValid(StructureData) ? FMath::Max(0.f, StructureData->BuildDurationSeconds) : 0.f;
+	ConstructionElapsedSeconds = 0.f;
+	StructureState = (bStartUnderConstruction && ConstructionDurationSeconds > KINDA_SMALL_NUMBER)
+		? EIFStructureState::UnderConstruction
+		: EIFStructureState::Active;
 
 	if (IsValid(HealthComponent) && IsValid(StructureData))
 	{
 		HealthComponent->InitializeHealth(StructureData->MaxHealth);
+		if (IsUnderConstruction())
+		{
+			HealthComponent->ApplyDamage(StructureData->MaxHealth * 0.75f, nullptr);
+		}
 	}
+}
+
+float AIFStructure::GetConstructionProgress() const
+{
+	if (!IsUnderConstruction() || ConstructionDurationSeconds <= KINDA_SMALL_NUMBER)
+	{
+		return 1.f;
+	}
+	return FMath::Clamp(ConstructionElapsedSeconds / ConstructionDurationSeconds, 0.f, 1.f);
+}
+
+void AIFStructure::StartConstructionRamp()
+{
+	if (!IsUnderConstruction())
+	{
+		return;
+	}
+	if (IsValid(VisualRoot) && !bConstructionVisualCaptured)
+	{
+		ConstructionBaseVisualZ = VisualRoot->GetRelativeLocation().Z;
+		bConstructionVisualCaptured = true;
+	}
+	ApplyConstructionVisualProgress(0.f);
+	UpdateOverheadWidgetVisibility();
+
+	UWorld* const World = GetWorld();
+	if (IsValid(World))
+	{
+		World->GetTimerManager().SetTimer(
+			ConstructionTimerHandle,
+			this,
+			&AIFStructure::TickConstructionStep,
+			0.1f,
+			true,
+			0.1f);
+	}
+}
+
+void AIFStructure::TickConstructionStep()
+{
+	if (!IsUnderConstruction() || !IsStructureAlive() || !IsValid(HealthComponent))
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(ConstructionTimerHandle);
+		}
+		return;
+	}
+
+	constexpr float StepSeconds = 0.1f;
+	ConstructionElapsedSeconds += StepSeconds;
+	const float Progress = GetConstructionProgress();
+	ApplyConstructionVisualProgress(Progress);
+
+	const float MaxHealth = HealthComponent->GetMaxHealth();
+	const float TargetHealth = MaxHealth * (0.25f + 0.75f * Progress);
+	if (HealthComponent->GetCurrentHealth() < TargetHealth)
+	{
+		HealthComponent->ApplyHealing(TargetHealth - HealthComponent->GetCurrentHealth());
+	}
+
+	if (ConstructionElapsedSeconds >= ConstructionDurationSeconds)
+	{
+		CompleteConstruction();
+	}
+}
+
+void AIFStructure::CompleteConstruction()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ConstructionTimerHandle);
+	}
+	ConstructionElapsedSeconds = ConstructionDurationSeconds;
+	ApplyConstructionVisualProgress(1.f);
+	SetStructureState(EIFStructureState::Active);
+	UpdateOverheadWidgetVisibility();
+	OnStructureActivated();
+}
+
+void AIFStructure::ApplyConstructionVisualProgress(float Progress)
+{
+	if (!IsValid(VisualRoot))
+	{
+		return;
+	}
+	if (!bConstructionVisualCaptured)
+	{
+		ConstructionBaseVisualZ = VisualRoot->GetRelativeLocation().Z;
+		bConstructionVisualCaptured = true;
+	}
+	const float TotalHeightCm = FMath::Max(50.f, GetFootprintExtent().Z * 2.f);
+	const float SinkCm = TotalHeightCm * 0.8f * (1.f - FMath::Clamp(Progress, 0.f, 1.f));
+	FVector VisualLocation = VisualRoot->GetRelativeLocation();
+	VisualLocation.Z = ConstructionBaseVisualZ - SinkCm;
+	VisualRoot->SetRelativeLocation(VisualLocation);
 }
 
 void AIFStructure::OnConstruction(const FTransform& Transform)
@@ -175,6 +279,11 @@ void AIFStructure::BeginPlay()
 	RequestStructureAssets();
 	RefreshOverheadWidget();
 
+	if (IsUnderConstruction())
+	{
+		StartConstructionRamp();
+	}
+
 	if (IsStructureActive())
 	{
 		OnStructureActivated();
@@ -197,6 +306,7 @@ void AIFStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	CancelRepair();
 	if (UWorld* const World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(ConstructionTimerHandle);
 		World->GetTimerManager().ClearTimer(HostCollapseTimerHandle);
 		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
@@ -602,7 +712,7 @@ FIFResourceBundle AIFStructure::ComputeRepairCost() const
 
 bool AIFStructure::CanStartRepair() const
 {
-	if (!IsStructureAlive() || bIsRepairing || !IsValid(HealthComponent))
+	if (!IsStructureAlive() || IsUnderConstruction() || bIsRepairing || !IsValid(HealthComponent))
 	{
 		return false;
 	}
@@ -955,7 +1065,44 @@ void AIFStructure::RefreshSelectionRingVisual()
 	if (!IsStructureAlive() || (!bHostileRingHighlighted && !bFriendlySelected))
 	{
 		SelectionRingComponent->SetVisibility(false);
+		if (IsValid(RangeRingComponent))
+		{
+			RangeRingComponent->SetVisibility(false);
+		}
 		return;
+	}
+
+	if (IsValid(RangeRingComponent))
+	{
+		const float RangeRadiusCm = GetRangeRingRadiusCm();
+		if (bFriendlySelected && RangeRadiusCm > 0.f && IsValid(RangeRingMeshHard) && IsValid(RangeRingMaterialHard))
+		{
+			RangeRingComponent->SetStaticMesh(RangeRingMeshHard);
+			const float HalfWidthCm = FMath::Clamp(RangeRadiusCm * 0.015f, 8.f, 22.f);
+			const float DiameterCm = RangeRadiusCm * 2.f + HalfWidthCm * 4.f;
+			RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 6.f));
+			RangeRingComponent->SetRelativeScale3D(FVector(DiameterCm / 100.f, DiameterCm / 100.f, 1.f));
+			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != RangeRingMaterialHard.Get())
+			{
+				RangeRingMID = UMaterialInstanceDynamic::Create(RangeRingMaterialHard, this);
+				LastRangeRingSourceMat = RangeRingMaterialHard;
+			}
+			if (IsValid(RangeRingMID))
+			{
+				RangeRingMID->SetScalarParameterValue(TEXT("RangeCm"), RangeRadiusCm);
+				RangeRingMID->SetScalarParameterValue(TEXT("RingHalfWidthCm"), HalfWidthCm);
+				RangeRingComponent->SetMaterial(0, RangeRingMID);
+			}
+			else
+			{
+				RangeRingComponent->SetMaterial(0, RangeRingMaterialHard);
+			}
+			RangeRingComponent->SetVisibility(true);
+		}
+		else
+		{
+			RangeRingComponent->SetVisibility(false);
+		}
 	}
 
 	if (UStaticMesh* const RingMesh = SelectionRingMesh.Get())
@@ -1016,6 +1163,7 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 	CancelRepair();
 	if (UWorld* const World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(ConstructionTimerHandle);
 		World->GetTimerManager().ClearTimer(HostCollapseTimerHandle);
 	}
 	if (AIFStructure* const Host = HostStructure.Get(); IsValid(Host))
@@ -1134,7 +1282,7 @@ void AIFStructure::ApplyTeamMaterialPalette()
 	for (USceneComponent* const Child : VisualChildren)
 	{
 		UStaticMeshComponent* const MeshComp = Cast<UStaticMeshComponent>(Child);
-		if (!IsValid(MeshComp) || MeshComp == SelectionRingComponent || !IsValid(MeshComp->GetStaticMesh()))
+		if (!IsValid(MeshComp) || MeshComp == SelectionRingComponent || MeshComp == RangeRingComponent || !IsValid(MeshComp->GetStaticMesh()))
 		{
 			continue;
 		}

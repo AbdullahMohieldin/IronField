@@ -31,7 +31,8 @@ UENUM(BlueprintType)
 enum class EIFStructureState : uint8
 {
 	Active,
-	Destroyed
+	Destroyed,
+	UnderConstruction
 };
 
 UENUM(BlueprintType)

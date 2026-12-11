@@ -630,20 +630,6 @@ bool AIFUnitCharacter::HasLineOfSightToTarget(const AActor* Target) const
 	TraceParams.AddIgnoredActor(this);
 	TraceParams.AddIgnoredActor(Target);
 
-	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
-		IsValid(Registry))
-	{
-		TArray<AIFStructure*> FriendlyStructures;
-		Registry->GetStructuresForTeam(GetGenericTeamId(), FriendlyStructures);
-		for (const AIFStructure* const Struct : FriendlyStructures)
-		{
-			if (IsValid(Struct))
-			{
-				TraceParams.AddIgnoredActor(Struct);
-			}
-		}
-	}
-
 	FHitResult Hit;
 	return !World->SweepSingleByChannel(
 		Hit,
@@ -676,6 +662,10 @@ bool AIFUnitCharacter::TryStartRangedAttack(AActor* Target)
 	UWorld* const World = GetWorld();
 	if (!CanStartRangedAttack() || !UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target)
 		|| !IsTargetWithinAttackRange(Target))
+	{
+		return false;
+	}
+	if (!IsSiegeUnit() && !RangedAttackConfig.bUseHighArcTrajectory && !HasLineOfSightToTarget(Target))
 	{
 		return false;
 	}
@@ -756,6 +746,10 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 		return;
 	}
 	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target) || !IsTargetWithinAttackRange(Target))
+	{
+		return;
+	}
+	if (!IsSiegeUnit() && !RangedAttackConfig.bUseHighArcTrajectory && !HasLineOfSightToTarget(Target))
 	{
 		return;
 	}

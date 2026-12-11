@@ -42,4 +42,8 @@ public:
 	/** When true, confirming placement keeps build mode active so players can chain segments continuously. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (DisplayName = "Continuous Placement"))
 	bool bContinuousPlacement = false;
+
+	/** Seconds for a newly placed structure to self-assemble from 25% to 100% HP. Zero completes instantly. Pre-placed level structures always start complete. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0"))
+	float BuildDurationSeconds = 0.f;
 };

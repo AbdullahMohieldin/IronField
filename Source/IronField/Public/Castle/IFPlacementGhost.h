@@ -6,6 +6,7 @@
 
 class UIFBuildingComponent;
 class UIFStructureDataAsset;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USceneComponent;
 class UStaticMesh;
@@ -29,7 +30,10 @@ public:
 		const UIFStructureDataAsset* InStructureData,
 		UStaticMesh* InFallbackCubeMesh,
 		UMaterialInterface* InValidMaterial,
-		UMaterialInterface* InInvalidMaterial);
+		UMaterialInterface* InInvalidMaterial,
+		UStaticMesh* InRangeRingMesh = nullptr,
+		UMaterialInterface* InRangeRingMaterial = nullptr,
+		float InRangeRingRadiusCm = 0.f);
 
 	void EndPreview();
 
@@ -46,9 +50,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Build|Ghost")
 	TObjectPtr<UStaticMeshComponent> PrimaryPreviewMesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Build|Ghost")
+	TObjectPtr<UStaticMeshComponent> RangeRingPreviewMesh;
+
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> DefaultCubeMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RangeRingMID;
+
+	TWeakObjectPtr<UMaterialInterface> LastRangeRingSourceMat;
+	float RangeRingRadiusCm = 0.f;
 
 	TWeakObjectPtr<UIFBuildingComponent> OwningBuildingComponent;
 	TWeakObjectPtr<UMaterialInterface> ValidMaterial;

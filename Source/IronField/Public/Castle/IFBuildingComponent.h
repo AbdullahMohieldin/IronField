@@ -8,7 +8,6 @@
 #include "Engine/HitResult.h"
 #include "GenericTeamAgentInterface.h"
 #include "Tactical/IFTacticalTypes.h"
-#include "UObject/SoftObjectPtr.h"
 #include "IFBuildingComponent.generated.h"
 
 class AActor;
@@ -19,7 +18,6 @@ class AIFTerritory;
 class UIFStructureDataAsset;
 class UMaterialInterface;
 class UStaticMesh;
-struct FStreamableHandle;
 
 /**
  * Controller-owned castle building, placement, snapping, rotation, and structure management component.
@@ -96,8 +94,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Build")
 	UIFStructureDataAsset* GetBuildableStructureByType(EIFStructureType StructureType) const;
 
-	const TArray<TObjectPtr<UIFStructureDataAsset>>& GetLoadedBuildableStructures() const { return LoadedBuildableStructures; }
-	void EnsureBuildableStructuresLoaded();
+	const TArray<TObjectPtr<UIFStructureDataAsset>>& GetLoadedBuildableStructures() const { return BuildableStructuresHard; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Build|Selection")
 	AIFStructure* GetSelectedStructure() const { return SelectedStructure.Get(); }
@@ -128,16 +125,22 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
-	TArray<TSoftObjectPtr<UIFStructureDataAsset>> BuildableStructures;
+	TArray<TObjectPtr<UIFStructureDataAsset>> BuildableStructuresHard;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
-	TSoftObjectPtr<UStaticMesh> FallbackGhostCubeMesh;
+	TObjectPtr<UStaticMesh> FallbackGhostCubeMeshHard;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
-	TSoftObjectPtr<UMaterialInterface> PlacementGhostValidMaterial;
+	TObjectPtr<UMaterialInterface> PlacementGhostValidMaterialHard;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
-	TSoftObjectPtr<UMaterialInterface> PlacementGhostInvalidMaterial;
+	TObjectPtr<UMaterialInterface> PlacementGhostInvalidMaterialHard;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
+	TObjectPtr<UStaticMesh> GuardTowerRangeRingMeshHard;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
+	TObjectPtr<UMaterialInterface> GuardTowerRangeRingMaterialHard;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build", meta = (ClampMin = "50.0"))
 	float SnapRadiusCm = 110.f;
@@ -164,9 +167,6 @@ private:
 	UFUNCTION()
 	void HandleRelocatingStructureDestroyed(AIFStructure* DestroyedStructure, AActor* KillerActor);
 
-	void RequestBuildAssets();
-	void HandleBuildAssetsLoaded();
-	void ResolveGhostMaterials();
 	void UnbindRelocatingStructureDelegate();
 	void UpdateBonusPadHighlights(const UIFStructureDataAsset* ActiveData) const;
 	bool BeginBuildPlacementInternal(UIFStructureDataAsset* StructureData, AIFStructure* InRelocatingStructure);
@@ -177,23 +177,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<AIFPlacementGhost> PlacementGhost;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UIFStructureDataAsset>> LoadedBuildableStructures;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> CachedValidGhostMaterial;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> CachedInvalidGhostMaterial;
-
-	TSharedPtr<FStreamableHandle> BuildAssetsLoadHandle;
-	TSharedPtr<FStreamableHandle> BuildClassLoadHandle;
-
 	TWeakObjectPtr<UIFStructureDataAsset> ActiveBuildData;
 	TWeakObjectPtr<AIFStructure> SelectedStructure;
 	TWeakObjectPtr<AIFStructure> RelocatingStructure;
 	TWeakObjectPtr<AIFTerritory> SelectedStructureTerritory;
-	TWeakObjectPtr<AIFStructure> LastSnapHostStructure;
+	TWeakObjectPtr<const AIFStructure> LastSnapHostStructure;
 	TWeakObjectPtr<AIFTerritory> LastValidBuildTerritory;
 	TWeakObjectPtr<AActor> LastGroundActor;
 
@@ -212,13 +200,12 @@ private:
 	int32 LastPreviewConnectorFlipIndex = INDEX_NONE;
 	int32 LastKnownStructureCount = INDEX_NONE;
 	double LastValidationRealTime = 0.0;
-	TWeakObjectPtr<UIFStructureDataAsset> LastPreviewBuildData;
+	TWeakObjectPtr<const UIFStructureDataAsset> LastPreviewBuildData;
 	TWeakObjectPtr<AIFStructure> LastPreviewRelocatingStructure;
 
 	int32 FreeYawIndex = 0;
 	int32 ConnectorFlipIndex = 0;
 
-	bool bBuildableStructuresInitialized = false;
 	bool bIsInBuildPlacementMode = false;
 	bool bIsRelocatingMode = false;
 	bool bIsCurrentlySnapped = false;

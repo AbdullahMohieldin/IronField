@@ -5,6 +5,7 @@
 #include "Castle/IFStructureDataAsset.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
+#include "Combat/IFTeamTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Core/IFGameState.h"
@@ -159,6 +160,10 @@ namespace IFBuildingSnapInternal
 				{
 					continue;
 				}
+				if (Candidate.bWallToGateSwap && Existing == Candidate.SwappedWallStructure.Get())
+				{
+					continue;
+				}
 
 				const UIFStructureDataAsset* const ExistDA = Existing->GetStructureData();
 				const float BroadphaseRadius = CandRadius + EstimateFootprintRadius2D(ExistDA) + 80.f;
@@ -296,6 +301,10 @@ namespace IFBuildingSnapInternal
 							continue;
 						}
 						if (const AIFBaseCharacter* const BaseChar = Cast<AIFBaseCharacter>(HitActor); IsValid(BaseChar) && BaseChar->IsDead())
+						{
+							continue;
+						}
+						if (IFTeamUtils::SolveAttitude(Context.BuilderTeamId, IFTeamUtils::GetActorTeamId(HitActor)) != ETeamAttitude::Hostile)
 						{
 							continue;
 						}

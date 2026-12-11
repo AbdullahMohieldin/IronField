@@ -5,6 +5,7 @@
 #include "Character/IFBaseCharacter.h"
 #include "Combat/IFProjectilePoolSubsystem.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Engine/OverlapResult.h"
@@ -13,6 +14,17 @@
 
 AIFGuardTower::AIFGuardTower()
 {
+	RangeRingComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RangeRing"));
+	RangeRingComponent->SetupAttachment(StructureRoot);
+	RangeRingComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RangeRingComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
+	RangeRingComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	RangeRingComponent->SetGenerateOverlapEvents(false);
+	RangeRingComponent->SetCanEverAffectNavigation(false);
+	RangeRingComponent->SetCastShadow(false);
+	RangeRingComponent->bReceivesDecals = false;
+	RangeRingComponent->SetVisibility(false);
+
 	MuzzlePoint = CreateDefaultSubobject<USceneComponent>(TEXT("MuzzlePoint"));
 	MuzzlePoint->SetupAttachment(VisualRoot);
 	// Muzzle height (664 cm, emitter cap on SM_Citadel_GuardTower) is authored on BP_Structure_GuardTower's MuzzlePoint.

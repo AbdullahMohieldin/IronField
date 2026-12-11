@@ -1,5 +1,6 @@
 #include "Castle/IFBuildingSnapSolver.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "Castle/IFBuildingSnapInternal.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureDataAsset.h"
@@ -7,7 +8,6 @@
 #include "Core/IFGameState.h"
 #include "Economy/IFEconomyBonusZone.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 
 namespace
 {
@@ -235,9 +235,14 @@ namespace
 		const AIFEconomyBonusZone* BestPad = nullptr;
 		float BestDistSq = MaxDistSq;
 
-		for (TActorIterator<AIFEconomyBonusZone> It(Query.World); It; ++It)
+		TArray<AIFEconomyBonusZone*> BonusZones;
+		if (const UIFCombatantRegistrySubsystem* const Registry = Query.World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
 		{
-			const AIFEconomyBonusZone* const Pad = *It;
+			Registry->GetBonusZones(BonusZones);
+		}
+
+		for (const AIFEconomyBonusZone* const Pad : BonusZones)
+		{
 			if (!IsValid(Pad) || Pad->GetResourceType() != TargetResource)
 			{
 				continue;
@@ -301,6 +306,64 @@ namespace
 		OutResult.BonusPadResourceType = BestPad->GetResourceType();
 		return true;
 	}
+
+	bool TrySolveWallToGateSwap(
+		const FIFSnapQuery& Query,
+		TArrayView<const AIFStructure* const> FriendlyStructures,
+		FIFSnapSolverScratch& Scratch,
+		FIFSnapResult& OutResult)
+	{
+		if (!IsValid(Query.Data) || Query.Data->StructureType != EIFStructureType::Gate || Query.bIsRelocating)
+		{
+			return false;
+		}
+
+		const AIFStructure* BestWall = nullptr;
+		float BestDistSq = TNumericLimits<float>::Max();
+		for (const AIFStructure* const CandidateWall : FriendlyStructures)
+		{
+			if (!IsValid(CandidateWall) || CandidateWall == Query.IgnoredStructure
+				|| !CandidateWall->IsStructureAlive()
+				|| CandidateWall->GetStructureType() != EIFStructureType::WallSegment)
+			{
+				continue;
+			}
+
+			Scratch.ExistingBoxes.Reset();
+			CandidateWall->GetWorldCollisionBoxes(Scratch.ExistingBoxes);
+			for (FIFWorldCollisionBox& Box : Scratch.ExistingBoxes)
+			{
+				Box.HalfExtent.X += 25.f;
+				Box.HalfExtent.Y += 25.f;
+			}
+			if (!IsPointInsideAnyBox2D(FVector2D(Query.CursorGroundLocation), Scratch.ExistingBoxes))
+			{
+				continue;
+			}
+
+			const float DistSq = FVector::DistSquared2D(Query.CursorGroundLocation, CandidateWall->GetActorLocation());
+			if (DistSq < BestDistSq)
+			{
+				BestDistSq = DistSq;
+				BestWall = CandidateWall;
+			}
+		}
+
+		if (!IsValid(BestWall))
+		{
+			return false;
+		}
+
+		OutResult = FIFSnapResult();
+		OutResult.bSnapped = true;
+		OutResult.Location = BestWall->GetActorLocation();
+		OutResult.YawDegrees = BestWall->GetActorRotation().Yaw;
+		OutResult.HostStructure = BestWall;
+		OutResult.SnapState = EIFPlacementSnapState::SnappedToWall;
+		OutResult.bWallToGateSwap = true;
+		OutResult.SwappedWallStructure = BestWall;
+		return true;
+	}
 }
 
 void FIFBuildingSnapSolver::GatherAliveStructures(
@@ -318,17 +381,23 @@ void FIFBuildingSnapSolver::GatherAliveStructures(
 		return;
 	}
 
-	const uint8 BuilderTeamRaw = BuilderTeamId.GetId();
-	for (TActorIterator<AIFStructure> It(World); It; ++It)
+	TArray<AIFStructure*> AllStructures;
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
 	{
-		const AIFStructure* const Struct = *It;
+		Registry->GetAllStructures(AllStructures);
+	}
+
+	const uint8 BuilderTeamRaw = BuilderTeamId.GetId();
+	const bool bHasBuilderTeam = BuilderTeamId != FGenericTeamId::NoTeam;
+	for (const AIFStructure* const Struct : AllStructures)
+	{
 		if (!IsValid(Struct) || Struct == IgnoredStructure || !Struct->IsStructureAlive())
 		{
 			continue;
 		}
 
 		OutAllAlive.Add(Struct);
-		if (Struct->GetGenericTeamId().GetId() == BuilderTeamRaw)
+		if (bHasBuilderTeam && Struct->GetGenericTeamId().GetId() == BuilderTeamRaw)
 		{
 			OutFriendly.Add(Struct);
 		}
@@ -348,6 +417,12 @@ FIFSnapResult FIFBuildingSnapSolver::SolvePlacementTransform(
 	if (!IsValid(Query.World) || !IsValid(Query.Data))
 	{
 		return Result;
+	}
+
+	FIFSnapResult SwapResult;
+	if (TrySolveWallToGateSwap(Query, FriendlyStructures, Scratch, SwapResult))
+	{
+		return SwapResult;
 	}
 
 	if (IFStructureBounds::HasSnapConnectors(Query.Data))

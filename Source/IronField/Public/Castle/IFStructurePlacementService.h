@@ -30,7 +30,15 @@ public:
 		const AActor* GroundActor = nullptr,
 		const FVector& GroundNormal = FVector::UpVector,
 		const AIFPlacementGhost* PlacementGhost = nullptr,
-		const AActor* PlayerPawn = nullptr,
+		AActor* PlayerPawn = nullptr,
 		bool bRequireHeroInTerritory = false,
 		float MaxPlacementSlopeDegrees = 25.f);
+
+	static void NudgeFriendlyPawnsOutOfFootprint(
+		UWorld* World,
+		FGenericTeamId TeamId,
+		const UIFStructureDataAsset* StructureData,
+		const FVector& Location,
+		float YawDegrees,
+		AActor* PlayerPawn = nullptr);
 };

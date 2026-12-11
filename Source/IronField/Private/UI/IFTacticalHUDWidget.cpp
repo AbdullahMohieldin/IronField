@@ -181,7 +181,6 @@ void UIFTacticalHUDWidget::RefreshBuildBar()
 		return;
 	}
 
-	Building->EnsureBuildableStructuresLoaded();
 	BuildPaletteWidget->PopulateFromBuildables(Building->GetLoadedBuildableStructures(), StyleAsset);
 	BuildPaletteWidget->UpdateActiveStructure(
 		Building->IsInBuildPlacementMode() && !Building->IsRelocatingStructure(),

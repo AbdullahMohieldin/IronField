@@ -36,6 +36,7 @@ struct IRONFIELD_API FIFSnapQuery
 	FGenericTeamId BuilderTeamId = FGenericTeamId::NoTeam;
 	const AIFStructure* PreviousSnapHost = nullptr;
 	const AIFStructure* IgnoredStructure = nullptr;
+	bool bIsRelocating = false;
 };
 
 struct IRONFIELD_API FIFPlacementValidationContext

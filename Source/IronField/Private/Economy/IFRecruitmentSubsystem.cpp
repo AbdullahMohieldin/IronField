@@ -1,5 +1,6 @@
 #include "Economy/IFRecruitmentSubsystem.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFUnitAIController.h"
 #include "AIController.h"
 #include "Castle/IFBarracksStructure.h"
@@ -63,8 +64,29 @@ namespace
 				return false;
 			}
 		}
-		const FCollisionQueryParams Params(SCENE_QUERY_STAT(IFRecruitClearance), false, Ignore);
-		return !World.OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Pawn, Capsule.GetCollisionShape(), Params);
+		if (const UIFCombatantRegistrySubsystem* const Registry = World.GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
+		{
+			TArray<AIFBaseCharacter*> AllCharacters;
+			Registry->GetAllCharacters(AllCharacters);
+			for (const AIFBaseCharacter* const Character : AllCharacters)
+			{
+				if (!IsValid(Character) || !Character->IsAlive() || Character == Ignore)
+				{
+					continue;
+				}
+				const float CharHalfHeight = Character->GetSimpleCollisionHalfHeight();
+				const FVector CharFeet = Character->GetActorLocation() - FVector(0.f, 0.f, CharHalfHeight);
+				const float Clearance = Capsule.GetScaledCapsuleRadius() + Character->GetSimpleCollisionRadius() + 16.f;
+				if (FMath::Abs(CharFeet.Z - Feet.Z) < Capsule.GetScaledCapsuleHalfHeight() + CharHalfHeight
+					&& FVector::DistSquared2D(CharFeet, Feet) < FMath::Square(Clearance))
+				{
+					return false;
+				}
+			}
+		}
+
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(IFRecruitClearance), false, Ignore);
+	return !World.OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Pawn, Capsule.GetCollisionShape(), Params);
 	}
 }
 
@@ -810,10 +832,12 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 		const float ArchLandingHeight = Capsule.GetScaledCapsuleHalfHeight() + 4.f;
 		const float ArchSpawnHeight = FMath::Max(Def.SpawnZOffsetCm, ArchLandingHeight);
 		const FCollisionShape ArchShape = Capsule.GetCollisionShape();
+		// Step strictly forward out of the archway first; lateral fans only begin well outside the wings.
 		constexpr float ArchFans[][2] = {
-			{0.f, 0.f}, {110.f, 0.f}, {-110.f, 0.f}, {0.f, 110.f}, {0.f, -110.f},
-			{220.f, 0.f}, {110.f, 110.f}, {110.f, -110.f}, {-110.f, 110.f}, {-110.f, -110.f},
-			{330.f, 0.f}, {0.f, 220.f}, {0.f, -220.f}
+			{0.f, 0.f}, {140.f, 0.f}, {280.f, 0.f}, {420.f, 0.f}, {560.f, 0.f},
+			{280.f, -140.f}, {280.f, 140.f}, {420.f, -140.f}, {420.f, 140.f},
+			{560.f, -140.f}, {560.f, 140.f}, {280.f, -280.f}, {280.f, 280.f},
+			{420.f, -280.f}, {420.f, 280.f}
 		};
 		for (int32 FanIndex = 0; FanIndex < UE_ARRAY_COUNT(ArchFans); ++FanIndex)
 		{
@@ -931,7 +955,7 @@ bool UIFRecruitmentSubsystem::ComputeNonOverlappingRallyPoint(
 	constexpr int32 RallyRows = 7;
 	constexpr int32 TotalRallySlots = RallyColumns * RallyRows;
 	const float RallySpacingCm = FMath::Max(120.f, Capsule->GetScaledCapsuleRadius() * 2.f + 24.f);
-	const FVector BaseRally = ProjectedSpawn.Location + ForwardDir * 130.f;
+	const FVector BaseRally = ProjectedSpawn.Location + ForwardDir * 420.f;
 
 	for (int32 Attempt = 0; Attempt < TotalRallySlots; ++Attempt)
 	{

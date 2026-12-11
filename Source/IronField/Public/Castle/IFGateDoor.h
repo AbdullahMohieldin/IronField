@@ -48,6 +48,7 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnStructureDestroyedFeedback() override;
+	virtual void OnStructureActivated() override;
 	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::Gate; }
 	virtual bool IsFootprintColliderBox(const UBoxComponent* Box) const override;
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const override;

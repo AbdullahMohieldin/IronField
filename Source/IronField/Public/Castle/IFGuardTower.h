@@ -19,7 +19,11 @@ class IRONFIELD_API AIFGuardTower : public AIFStructure
 public:
 	AIFGuardTower();
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Guard Tower|Combat")
+	float GetAttackRange() const { return AttackRange; }
+
 protected:
+	virtual float GetRangeRingRadiusCm() const override { return AttackRange; }
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const override;
 	virtual void OnStructureActivated() override;

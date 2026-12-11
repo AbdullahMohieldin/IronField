@@ -1,7 +1,9 @@
 #include "Castle/IFBuildingComponent.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "Castle/IFBuildingSnapSolver.h"
 #include "Castle/IFGateDoor.h"
+#include "Castle/IFGuardTower.h"
 #include "Castle/IFPlacementGhost.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureBounds.h"
@@ -15,11 +17,8 @@
 #include "Core/IFPlayerController.h"
 #include "Economy/IFEconomyBonusZone.h"
 #include "Economy/IFEconomySubsystem.h"
-#include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInterface.h"
@@ -39,27 +38,12 @@ UIFBuildingComponent::UIFBuildingComponent()
 void UIFBuildingComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	RequestBuildAssets();
 }
 
 void UIFBuildingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (BuildAssetsLoadHandle.IsValid())
-	{
-		BuildAssetsLoadHandle->CancelHandle();
-		BuildAssetsLoadHandle.Reset();
-	}
-	if (BuildClassLoadHandle.IsValid())
-	{
-		BuildClassLoadHandle->CancelHandle();
-		BuildClassLoadHandle.Reset();
-	}
-
 	CancelBuildPlacement();
 	ClearSelectedStructure();
-
-	CachedValidGhostMaterial = nullptr;
-	CachedInvalidGhostMaterial = nullptr;
 
 	if (IsValid(PlacementGhost))
 	{
@@ -70,117 +54,13 @@ void UIFBuildingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void UIFBuildingComponent::RequestBuildAssets()
-{
-	TArray<FSoftObjectPath> AssetPaths;
-	auto AddIfValid = [&AssetPaths](const auto& SoftRef)
-	{
-		if (!SoftRef.IsNull())
-		{
-			AssetPaths.AddUnique(SoftRef.ToSoftObjectPath());
-		}
-	};
-
-	AddIfValid(FallbackGhostCubeMesh);
-	AddIfValid(PlacementGhostValidMaterial);
-	AddIfValid(PlacementGhostInvalidMaterial);
-
-	for (const TSoftObjectPtr<UIFStructureDataAsset>& BuildSoftRef : BuildableStructures)
-	{
-		AddIfValid(BuildSoftRef);
-	}
-
-	if (AssetPaths.IsEmpty())
-	{
-		return;
-	}
-
-	BuildAssetsLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
-		AssetPaths,
-		FStreamableDelegate::CreateUObject(this, &UIFBuildingComponent::HandleBuildAssetsLoaded));
-}
-
-void UIFBuildingComponent::HandleBuildAssetsLoaded()
-{
-	// Retain BuildAssetsLoadHandle until EndPlay so soft-referenced ghost materials and cube mesh stay resident.
-	ResolveGhostMaterials();
-	EnsureBuildableStructuresLoaded();
-}
-
-void UIFBuildingComponent::ResolveGhostMaterials()
-{
-	if (!IsValid(CachedValidGhostMaterial) && !PlacementGhostValidMaterial.IsNull())
-	{
-		CachedValidGhostMaterial = PlacementGhostValidMaterial.Get();
-		if (!IsValid(CachedValidGhostMaterial))
-		{
-			CachedValidGhostMaterial = PlacementGhostValidMaterial.LoadSynchronous();
-		}
-	}
-
-	if (!IsValid(CachedInvalidGhostMaterial) && !PlacementGhostInvalidMaterial.IsNull())
-	{
-		CachedInvalidGhostMaterial = PlacementGhostInvalidMaterial.Get();
-		if (!IsValid(CachedInvalidGhostMaterial))
-		{
-			CachedInvalidGhostMaterial = PlacementGhostInvalidMaterial.LoadSynchronous();
-		}
-	}
-}
-
-void UIFBuildingComponent::EnsureBuildableStructuresLoaded()
-{
-	if (bBuildableStructuresInitialized)
-	{
-		return;
-	}
-
-	bBuildableStructuresInitialized = true;
-	LoadedBuildableStructures.Reset();
-	TArray<FSoftObjectPath> StructureClassPaths;
-
-	for (const TSoftObjectPtr<UIFStructureDataAsset>& BuildSoftRef : BuildableStructures)
-	{
-		UIFStructureDataAsset* LoadedData = BuildSoftRef.Get();
-		if (!IsValid(LoadedData) && !BuildSoftRef.IsNull())
-		{
-			LoadedData = BuildSoftRef.LoadSynchronous();
-		}
-
-		if (IsValid(LoadedData))
-		{
-			LoadedBuildableStructures.Add(LoadedData);
-			// StructureClassHard is a hard reference: the class loads with the asset, no async preload needed.
-		}
-	}
-
-	if (BuildClassLoadHandle.IsValid())
-	{
-		BuildClassLoadHandle->CancelHandle();
-		BuildClassLoadHandle.Reset();
-	}
-
-	if (!StructureClassPaths.IsEmpty())
-	{
-		BuildClassLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(StructureClassPaths);
-	}
-}
-
 UIFStructureDataAsset* UIFBuildingComponent::GetBuildableStructureByType(EIFStructureType StructureType) const
 {
-	for (UIFStructureDataAsset* const LoadedData : LoadedBuildableStructures)
+	for (const TObjectPtr<UIFStructureDataAsset>& HardData : BuildableStructuresHard)
 	{
-		if (IsValid(LoadedData) && LoadedData->StructureType == StructureType)
+		if (IsValid(HardData) && HardData->StructureType == StructureType)
 		{
-			return LoadedData;
-		}
-	}
-
-	for (const TSoftObjectPtr<UIFStructureDataAsset>& SoftRef : BuildableStructures)
-	{
-		if (UIFStructureDataAsset* const Data = SoftRef.Get(); IsValid(Data) && Data->StructureType == StructureType)
-		{
-			return Data;
+			return HardData;
 		}
 	}
 
@@ -346,8 +226,6 @@ bool UIFBuildingComponent::BeginBuildPlacementInternal(UIFStructureDataAsset* St
 		InRelocatingStructure->OnStructureDestroyed.AddUniqueDynamic(this, &UIFBuildingComponent::HandleRelocatingStructureDestroyed);
 	}
 
-	ResolveGhostMaterials();
-
 	if (AIFPlacementGhost* const Ghost = EnsurePlacementGhostSpawned())
 	{
 		if (const AIFPlayerController* const PC = GetOwningPlayerController())
@@ -361,11 +239,22 @@ bool UIFBuildingComponent::BeginBuildPlacementInternal(UIFStructureDataAsset* St
 				}
 			}
 		}
+		float GuardTowerRangeRadiusCm = 0.f;
+		if (StructureData->StructureType == EIFStructureType::GuardTower && IsValid(StructureData->StructureClassHard))
+		{
+			if (const AIFGuardTower* const TowerDefaults = Cast<AIFGuardTower>(StructureData->StructureClassHard->GetDefaultObject()))
+			{
+				GuardTowerRangeRadiusCm = TowerDefaults->GetAttackRange();
+			}
+		}
 		Ghost->BeginPreview(
 			StructureData,
-			FallbackGhostCubeMesh.Get(),
-			CachedValidGhostMaterial,
-			CachedInvalidGhostMaterial);
+			FallbackGhostCubeMeshHard.Get(),
+			PlacementGhostValidMaterialHard.Get(),
+			PlacementGhostInvalidMaterialHard.Get(),
+			GuardTowerRangeRingMeshHard.Get(),
+			GuardTowerRangeRingMaterialHard.Get(),
+			GuardTowerRangeRadiusCm);
 	}
 
 	OnBuildPlacementModeChanged.Broadcast(true, StructureData);
@@ -401,9 +290,14 @@ void UIFBuildingComponent::UpdateBonusPadHighlights(const UIFStructureDataAsset*
 	const AIFGameState* const GS = World->GetGameState<AIFGameState>();
 	const FGenericTeamId BuilderTeamId = ResolveBuilderTeamId();
 
-	for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
+	TArray<AIFEconomyBonusZone*> BonusZones;
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
 	{
-		AIFEconomyBonusZone* const Pad = *It;
+		Registry->GetBonusZones(BonusZones);
+	}
+
+	for (AIFEconomyBonusZone* const Pad : BonusZones)
+	{
 		if (!IsValid(Pad))
 		{
 			continue;
@@ -573,7 +467,7 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		LastPreviewRayDir = RayDir;
 		LastPreviewFreeYawIndex = FreeYawIndex;
 		LastPreviewConnectorFlipIndex = ConnectorFlipIndex;
-		LastPreviewBuildData = const_cast<UIFStructureDataAsset*>(Data);
+		LastPreviewBuildData = Data;
 		LastPreviewRelocatingStructure = RelocatingStructure;
 		bHasPreviewCache = true;
 
@@ -624,6 +518,7 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		SnapQuery.BuilderTeamId = BuilderTeamId;
 		SnapQuery.PreviousSnapHost = LastSnapHostStructure.Get();
 		SnapQuery.IgnoredStructure = RelocatingStructure.Get();
+		SnapQuery.bIsRelocating = bIsRelocatingMode;
 
 		CachedSnapResult = FIFBuildingSnapSolver::SolvePlacementTransform(
 			SnapQuery,
@@ -669,7 +564,18 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 	{
 		if (const UIFEconomySubsystem* const EconomySubsystem = World->GetSubsystem<UIFEconomySubsystem>())
 		{
-			const FIFResourceBundle Cost = EconomySubsystem->ResolveStructureCost(Data->StructureType, Data);
+			FIFResourceBundle Cost = EconomySubsystem->ResolveStructureCost(Data->StructureType, Data);
+			if (CachedSnapResult.bWallToGateSwap && Data->StructureType == EIFStructureType::Gate)
+			{
+				if (const AIFStructure* const SwappedWall = CachedSnapResult.SwappedWallStructure.Get();
+					IsValid(SwappedWall) && SwappedWall->IsStructureAlive())
+				{
+					const FIFResourceBundle WallCost = EconomySubsystem->ResolveStructureCost(
+						SwappedWall->GetStructureType(), SwappedWall->GetStructureData());
+					Cost.Supplies = FMath::Max(0, Cost.Supplies - WallCost.Supplies);
+					Cost.Power = FMath::Max(0, Cost.Power - WallCost.Power);
+				}
+			}
 			if (!EconomySubsystem->CanAffordBundle(BuilderTeamId.GetId(), Cost))
 			{
 				bIsValidPlacement = false;
@@ -679,7 +585,7 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 	}
 
 	bIsCurrentPlacementValid = bIsValidPlacement;
-	LastSnapHostStructure = const_cast<AIFStructure*>(CachedSnapResult.HostStructure.Get());
+	LastSnapHostStructure = CachedSnapResult.HostStructure;
 	LastValidBuildTerritory = ValidTerritory;
 
 	if (IsValid(PlacementGhost))
@@ -735,6 +641,16 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 			return false;
 		}
 
+		{
+			const AIFPlayerController* const RelocatePC = GetOwningPlayerController();
+			FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
+				World,
+				ResolveBuilderTeamId(),
+				Data,
+				CurrentPreviewLocation,
+				CurrentPreviewYaw,
+				IsValid(RelocatePC) ? RelocatePC->GetPawn() : nullptr);
+		}
 		MovingStruct->RelocateStructure(CurrentPreviewLocation, CurrentPreviewYaw, Territory);
 		MovingStruct->SetHostStructure(nullptr);
 		CancelBuildPlacement();
@@ -896,8 +812,13 @@ FGenericTeamId UIFBuildingComponent::ResolveBuilderTeamId() const
 				return PawnTeam;
 			}
 		}
+		const FGenericTeamId ControllerTeam = IFTeamUtils::GetActorTeamId(PC);
+		if (ControllerTeam != FGenericTeamId::NoTeam)
+		{
+			return ControllerTeam;
+		}
 	}
-	return FGenericTeamId(IFTeamIds::TeamA);
+	return FGenericTeamId::NoTeam;
 }
 
 AIFPlayerController* UIFBuildingComponent::GetOwningPlayerController() const

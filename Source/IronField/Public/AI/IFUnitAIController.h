@@ -81,6 +81,7 @@ private:
 	void OnCombatTimer();
 	void UpdateSiegeEngagement(AIFUnitCharacter& Unit, const UIFCombatantRegistrySubsystem* Registry, AActor* OrderedTarget);
 	void AttackFromPosition(AIFUnitCharacter& Unit, AActor& Target);
+	bool TryFindLineOfSightReposition(const AActor& Target, const AIFUnitCharacter& Unit, const FVector& TargetApproachPoint, FVector& OutApproach) const;
 	void LeaveAttackPosition();
 
 	void SetTravelGoal(const FTravelGoal& Goal);

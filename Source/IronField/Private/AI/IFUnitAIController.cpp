@@ -785,6 +785,19 @@ void AIFUnitAIController::OnScanTimer()
 				Registry->FindNearestHostileForRole(Unit->GetActorLocation(), Unit->GetBaseAttackRange(), Unit->GetMinAttackRange(),
 					GetGenericTeamId(), Hostile, Leader->GetActorLocation(), Tuning.FollowLeashRadius, false, false, Unit, true);
 			}
+			else if (Unit->IsRangedUnit() && !Unit->IsSiegeUnit())
+			{
+				if (!Registry->FindNearestHostileForRole(Unit->GetActorLocation(), Unit->GetBaseAttackRange(), Unit->GetMinAttackRange(),
+					GetGenericTeamId(), Hostile, Leader->GetActorLocation(), Tuning.FollowLeashRadius, false, true, Unit, true))
+				{
+					if (!Registry->FindNearestHostileForRole(Leader->GetActorLocation(), Unit->GetBaseAttackRange(), Unit->GetMinAttackRange(),
+						GetGenericTeamId(), Hostile, Leader->GetActorLocation(), Tuning.FollowLeashRadius, false, true, Unit, true))
+					{
+						Registry->FindNearestHostileBounded(Unit->GetActorLocation(), Tuning.FollowDefendRadius, GetGenericTeamId(),
+							Hostile, Leader->GetActorLocation(), Tuning.FollowLeashRadius, true, Unit);
+					}
+				}
+			}
 			else if (!Registry->FindNearestHostileBounded(Unit->GetActorLocation(), Tuning.FollowDefendRadius, GetGenericTeamId(),
 				Hostile, Leader->GetActorLocation(), Tuning.FollowLeashRadius, true, Unit))
 			{
@@ -857,11 +870,24 @@ void AIFUnitAIController::OnCombatTimer()
 	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target))
 	{
 		AActor* Next = nullptr;
-		const bool bFound = bExplicitAttackOrder && IsValid(Registry)
-			&& (Registry->FindNearestHostileBounded(LastKnownTargetLocation, Tuning.LocalReacquireRadius, GetGenericTeamId(), Next,
-				EngagementAnchor, Tuning.ExplicitAttackLeash, true, Unit)
-				|| Registry->FindNearestHostileBounded(Unit->GetActorLocation(), Tuning.LocalReacquireRadius, GetGenericTeamId(), Next,
-					EngagementAnchor, Tuning.ExplicitAttackLeash, true, Unit));
+		bool bFound = false;
+		if (bExplicitAttackOrder && IsValid(Registry))
+		{
+			if (Unit->IsRangedUnit() && !Unit->IsSiegeUnit())
+			{
+				bFound = Registry->FindNearestHostileForRole(LastKnownTargetLocation, Tuning.LocalReacquireRadius, Unit->GetMinAttackRange(), GetGenericTeamId(), Next,
+					EngagementAnchor, Tuning.ExplicitAttackLeash, false, true, Unit, true)
+					|| Registry->FindNearestHostileForRole(Unit->GetActorLocation(), Tuning.LocalReacquireRadius, Unit->GetMinAttackRange(), GetGenericTeamId(), Next,
+						EngagementAnchor, Tuning.ExplicitAttackLeash, false, true, Unit, true);
+			}
+			else
+			{
+				bFound = Registry->FindNearestHostileBounded(LastKnownTargetLocation, Tuning.LocalReacquireRadius, GetGenericTeamId(), Next,
+					EngagementAnchor, Tuning.ExplicitAttackLeash, true, Unit)
+					|| Registry->FindNearestHostileBounded(Unit->GetActorLocation(), Tuning.LocalReacquireRadius, GetGenericTeamId(), Next,
+						EngagementAnchor, Tuning.ExplicitAttackLeash, true, Unit);
+			}
+		}
 		if (!bFound)
 		{
 			if (bExplicitAttackOrder)
@@ -924,9 +950,17 @@ void AIFUnitAIController::OnCombatTimer()
 		}
 	}
 	LastKnownTargetLocation = Target->GetActorLocation();
-	if (Unit->IsTargetWithinAttackRange(Target, bAtAttackPosition) && (!Unit->IsRangedUnit() || Unit->HasLineOfSightToTarget(Target)))
+	const bool bInAttackRange = Unit->IsTargetWithinAttackRange(Target, bAtAttackPosition);
+	const bool bHasLineOfSight = !Unit->IsRangedUnit() || Unit->HasLineOfSightToTarget(Target);
+	if (bInAttackRange && bHasLineOfSight)
 	{
 		AttackFromPosition(*Unit, *Target);
+	}
+	else if (Unit->IsRangedUnit() && bInAttackRange && !bHasLineOfSight)
+	{
+		// In range but wall-occluded: reposition around the obstacle instead of firing into it.
+		LeaveAttackPosition();
+		IssueApproachMove(*Target, *Unit);
 	}
 	else if (Unit->IsRangedUnit() && !bExplicitAttackOrder && ReturnState == EIFUnitAIState::Returning)
 	{
@@ -1006,7 +1040,7 @@ void AIFUnitAIController::AttackFromPosition(AIFUnitCharacter& Unit, AActor& Tar
 	const double DeltaYaw = FMath::Abs(FRotator::NormalizeAxis(DesiredYaw - Unit.GetActorRotation().Yaw));
 	if (Unit.IsRangedUnit())
 	{
-		if (DeltaYaw <= Unit.GetFireArcHalfAngleDeg())
+		if (DeltaYaw <= Unit.GetFireArcHalfAngleDeg() && Unit.HasLineOfSightToTarget(&Target))
 		{
 			Unit.TryStartRangedAttack(&Target);
 		}
@@ -1031,6 +1065,83 @@ void AIFUnitAIController::LeaveAttackPosition()
 		Unit->SetPlantedState(false);
 	}
 	bAtAttackPosition = false;
+}
+
+bool AIFUnitAIController::TryFindLineOfSightReposition(
+	const AActor& Target,
+	const AIFUnitCharacter& Unit,
+	const FVector& TargetApproachPoint,
+	FVector& OutApproach) const
+{
+	UWorld* const World = GetWorld();
+	const UNavigationSystemV1* const NavSys = IsValid(World) ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	if (!IsValid(World) || !IsValid(NavSys) || Unit.IsSiegeUnit())
+	{
+		return false;
+	}
+
+	const float MaxRange = Unit.GetBaseAttackRange();
+	const float MinRange = Unit.GetMinAttackRange();
+	const float RangeMargin = FMath::Clamp(0.25f * (MaxRange - MinRange), 0.f, 55.f);
+	const float PreferredRange = FMath::Clamp(
+		0.72f * MaxRange,
+		MinRange + RangeMargin,
+		FMath::Max(MinRange + RangeMargin, MaxRange - RangeMargin));
+
+	const FVector BaseDir = (Unit.GetActorLocation() - TargetApproachPoint).GetSafeNormal2D();
+	if (BaseDir.IsNearlyZero())
+	{
+		return false;
+	}
+
+	const float HalfHeight = Unit.GetSimpleCollisionHalfHeight();
+	const FVector MuzzleOffset = Unit.GetRangedAttackConfig().MuzzleFallbackOffset;
+	constexpr float CandidateAngles[] = { 35.f, -35.f, 70.f, -70.f, 105.f, -105.f, 150.f, -150.f, 180.f };
+
+	for (const float AngleDeg : CandidateAngles)
+	{
+		const FVector Dir = BaseDir.RotateAngleAxis(AngleDeg, FVector::UpVector);
+		const FVector Candidate = TargetApproachPoint + Dir * PreferredRange;
+		FNavLocation Projected;
+		if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(250.f, 250.f, 300.f)))
+		{
+			continue;
+		}
+
+		const FVector ToTargetDir = (TargetApproachPoint - Projected.Location).GetSafeNormal2D();
+		if (ToTargetDir.IsNearlyZero())
+		{
+			continue;
+		}
+		const FVector MuzzleSim = Projected.Location + FVector(0.f, 0.f, HalfHeight)
+			+ FRotator(0.f, ToTargetDir.Rotation().Yaw, 0.f).RotateVector(MuzzleOffset);
+
+		FVector AimPoint = Target.GetActorLocation();
+		if (const AIFStructure* const StructTarget = Cast<AIFStructure>(&Target))
+		{
+			AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleSim);
+		}
+
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFUnitLOSReposition), false);
+		TraceParams.AddIgnoredActor(&Unit);
+		TraceParams.AddIgnoredActor(&Target);
+		FHitResult Hit;
+		if (World->SweepSingleByChannel(
+			Hit,
+			MuzzleSim,
+			AimPoint,
+			FQuat::Identity,
+			ECC_Visibility,
+			FCollisionShape::MakeSphere(10.f),
+			TraceParams))
+		{
+			continue;
+		}
+
+		OutApproach = Projected.Location + FVector(0.f, 0.f, HalfHeight);
+		return true;
+	}
+	return false;
 }
 
 void AIFUnitAIController::IssueApproachMove(AActor& Target, AIFUnitCharacter& Unit)
@@ -1059,6 +1170,14 @@ void AIFUnitAIController::IssueApproachMove(AActor& Target, AIFUnitCharacter& Un
 				Outward = -Unit.GetActorForwardVector().GetSafeNormal2D();
 			}
 			Approach += Outward * (bTooClose ? MinRange + RangeMargin : MaxRange - RangeMargin);
+		}
+		if (!bTooClose && Distance <= MaxRange && !Unit.IsSiegeUnit() && !Unit.HasLineOfSightToTarget(&Target))
+		{
+			FVector RepositionPoint = FVector::ZeroVector;
+			if (TryFindLineOfSightReposition(Target, Unit, Approach, RepositionPoint))
+			{
+				Approach = RepositionPoint;
+			}
 		}
 		Approach.Z = Unit.GetCrowdAgentLocation().Z;
 	}

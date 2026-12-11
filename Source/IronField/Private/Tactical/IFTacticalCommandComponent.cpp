@@ -192,11 +192,6 @@ void UIFTacticalCommandComponent::RequestTacticalAssets()
 void UIFTacticalCommandComponent::HandleTacticalAssetsLoaded()
 {
 	// Retain TacticalAssetsLoadHandle until EndPlay so soft-referenced tactical inputs, meshes, and VFX stay resident.
-	if (UIFBuildingComponent* const Building = GetBuildingComponent())
-	{
-		Building->EnsureBuildableStructuresLoaded();
-	}
-
 	BindTacticalInputActions();
 	EnsureTacticalHUDWidgetCreated();
 	if (IsValid(TacticalHUDWidget))
@@ -364,10 +359,6 @@ void UIFTacticalCommandComponent::EnterTacticalMode()
 	SelectionState.SetSelectedUnitRingsVisible(true);
 	WarmFormationPreviewDecals();
 
-	if (UIFBuildingComponent* const Building = GetBuildingComponent())
-	{
-		Building->EnsureBuildableStructuresLoaded();
-	}
 	ShowTacticalHUDWidget();
 	OnTacticalModeChanged.Broadcast(true);
 	RefreshFiringArcIndicators();

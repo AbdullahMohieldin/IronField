@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
 AIFPlacementGhost::AIFPlacementGhost()
@@ -31,6 +32,18 @@ AIFPlacementGhost::AIFPlacementGhost()
 	PrimaryPreviewMesh->bReceivesDecals = false;
 	PrimaryPreviewMesh->SetVisibility(false);
 
+	RangeRingPreviewMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RangeRingPreviewMesh"));
+	RangeRingPreviewMesh->SetupAttachment(GhostRoot);
+	RangeRingPreviewMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RangeRingPreviewMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	RangeRingPreviewMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	RangeRingPreviewMesh->SetGenerateOverlapEvents(false);
+	RangeRingPreviewMesh->SetCanEverAffectNavigation(false);
+	RangeRingPreviewMesh->SetCastShadow(false);
+	RangeRingPreviewMesh->bReceivesDecals = false;
+	RangeRingPreviewMesh->SetRelativeLocation(FVector(0.f, 0.f, 6.f));
+	RangeRingPreviewMesh->SetVisibility(false);
+
 	SetActorHiddenInGame(true);
 }
 
@@ -43,7 +56,10 @@ void AIFPlacementGhost::BeginPreview(
 	const UIFStructureDataAsset* InStructureData,
 	UStaticMesh* InFallbackCubeMesh,
 	UMaterialInterface* InValidMaterial,
-	UMaterialInterface* InInvalidMaterial)
+	UMaterialInterface* InInvalidMaterial,
+	UStaticMesh* InRangeRingMesh,
+	UMaterialInterface* InRangeRingMaterial,
+	float InRangeRingRadiusCm)
 {
 	ValidMaterial = InValidMaterial;
 	InvalidMaterial = InInvalidMaterial;
@@ -96,6 +112,38 @@ void AIFPlacementGhost::BeginPreview(
 		PrimaryPreviewMesh->SetVisibility(true);
 	}
 
+	RangeRingRadiusCm = InRangeRingRadiusCm;
+	if (IsValid(RangeRingPreviewMesh))
+	{
+		if (RangeRingRadiusCm > 0.f && IsValid(InRangeRingMesh) && IsValid(InRangeRingMaterial))
+		{
+			RangeRingPreviewMesh->SetStaticMesh(InRangeRingMesh);
+			const float HalfWidthCm = FMath::Clamp(RangeRingRadiusCm * 0.015f, 8.f, 22.f);
+			const float DiameterCm = RangeRingRadiusCm * 2.f + HalfWidthCm * 4.f;
+			RangeRingPreviewMesh->SetRelativeScale3D(FVector(DiameterCm / 100.f, DiameterCm / 100.f, 1.f));
+			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != InRangeRingMaterial)
+			{
+				RangeRingMID = UMaterialInstanceDynamic::Create(InRangeRingMaterial, this);
+				LastRangeRingSourceMat = InRangeRingMaterial;
+			}
+			if (IsValid(RangeRingMID))
+			{
+				RangeRingMID->SetScalarParameterValue(TEXT("RangeCm"), RangeRingRadiusCm);
+				RangeRingMID->SetScalarParameterValue(TEXT("RingHalfWidthCm"), HalfWidthCm);
+				RangeRingPreviewMesh->SetMaterial(0, RangeRingMID);
+			}
+			else
+			{
+				RangeRingPreviewMesh->SetMaterial(0, InRangeRingMaterial);
+			}
+			RangeRingPreviewMesh->SetVisibility(true);
+		}
+		else
+		{
+			RangeRingPreviewMesh->SetVisibility(false);
+		}
+	}
+
 	bPreviewActive = true;
 	SetActorHiddenInGame(false);
 	SetActorTickEnabled(true);
@@ -113,6 +161,10 @@ void AIFPlacementGhost::EndPreview()
 	{
 		PrimaryPreviewMesh->SetVisibility(false);
 	}
+	if (IsValid(RangeRingPreviewMesh))
+	{
+		RangeRingPreviewMesh->SetVisibility(false);
+	}
 }
 
 void AIFPlacementGhost::SetPreviewMeshVisible(bool bVisible)
@@ -120,6 +172,10 @@ void AIFPlacementGhost::SetPreviewMeshVisible(bool bVisible)
 	if (IsValid(PrimaryPreviewMesh))
 	{
 		PrimaryPreviewMesh->SetVisibility(bVisible);
+	}
+	if (IsValid(RangeRingPreviewMesh))
+	{
+		RangeRingPreviewMesh->SetVisibility(bVisible && RangeRingRadiusCm > 0.f);
 	}
 }
 

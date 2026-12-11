@@ -1,5 +1,6 @@
 #include "Castle/IFTerritory.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
 #include "Components/SceneComponent.h"
@@ -241,9 +242,14 @@ bool AIFTerritory::HasFriendlyBuildPresence(FGenericTeamId CheckTeamId, const AA
 		return false;
 	}
 
-	for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+	TArray<AIFBaseCharacter*> TeamCharacters;
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
 	{
-		const AIFBaseCharacter* const Char = *It;
+		Registry->GetCharactersForTeam(CheckTeamId, TeamCharacters);
+	}
+
+	for (const AIFBaseCharacter* const Char : TeamCharacters)
+	{
 		if (IsValid(Char)
 			&& Char->IsAlive()
 			&& Char->GetGenericTeamId().GetId() == TargetTeamRaw

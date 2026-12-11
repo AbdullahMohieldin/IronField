@@ -43,7 +43,7 @@ public:
 		UIFStructureDataAsset* InStructureData,
 		FGenericTeamId InTeamID,
 		AIFTerritory* InOwningTerritory,
-		bool bStartActive = true);
+		bool bStartUnderConstruction = false);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	UIFStructureDataAsset* GetStructureData() const { return StructureData; }
@@ -59,6 +59,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	bool IsStructureActive() const { return StructureState == EIFStructureState::Active; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
+	bool IsUnderConstruction() const { return StructureState == EIFStructureState::UnderConstruction; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
+	float GetConstructionProgress() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	bool IsKeep() const { return GetStructureType() == EIFStructureType::Keep; }
@@ -178,6 +184,7 @@ protected:
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const { return false; }
 	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const { return false; }
 	virtual bool ShouldBlockNavigation() const { return IsStructureAlive(); }
+	virtual float GetRangeRingRadiusCm() const { return 0.f; }
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const;
 
 	void SetStructureState(EIFStructureState NewState);
@@ -212,6 +219,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
 	TObjectPtr<UStaticMeshComponent> SelectionRingComponent;
+
+	/** Flat ground range-ring shown while a ranged structure (Guard Tower) is friendly-selected. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
+	TObjectPtr<UStaticMeshComponent> RangeRingComponent;
 
 	/** Gameplay and economy definition asset for this structure (type, max health, build cost). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Config")
@@ -253,6 +264,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical", meta = (ClampMin = "0.0", DisplayName = "Selection Outline Margin (cm)"))
 	float SelectionOutlineMarginCm = 18.f;
 
+	/** Flat 100 cm plane mesh scaled to the structure attack range for the ground range ring. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	TObjectPtr<UStaticMesh> RangeRingMeshHard;
+
+	/** Range-ring material instance (RangeCm / RingHalfWidthCm scalar parameters driven from C++). */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	TObjectPtr<UMaterialInterface> RangeRingMaterialHard;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBoxComponent>> FootprintCollisionBoxes;
 
@@ -267,6 +286,10 @@ private:
 	void HandleHostStructureDestroyed(AIFStructure* DestroyedHost, AActor* KillerActor);
 
 	void HandleStructureDestroyedInternal(AActor* KillerActor);
+	void StartConstructionRamp();
+	void TickConstructionStep();
+	void CompleteConstruction();
+	void ApplyConstructionVisualProgress(float Progress);
 	void RequestStructureAssets();
 	void HandleStructureAssetsLoaded();
 	void ApplyTeamMaterialPalette();
@@ -275,7 +298,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SelectionOutlineMID;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RangeRingMID;
+
 	TWeakObjectPtr<UMaterialInterface> LastSelectionOutlineSourceMat;
+	TWeakObjectPtr<UMaterialInterface> LastRangeRingSourceMat;
 	TArray<FIFWorldCollisionBox> CachedWorldBoxes;
 	TArray<FIFWorldConnector> CachedWorldConnectors;
 
@@ -285,6 +312,7 @@ private:
 	TSharedPtr<FStreamableHandle> StructureAssetsLoadHandle;
 	FTimerHandle HostCollapseTimerHandle;
 	FTimerHandle RepairTimerHandle;
+	FTimerHandle ConstructionTimerHandle;
 
 	void TickRepairStep();
 	bool HasStandingFriendlyKeep() const;
@@ -294,6 +322,10 @@ private:
 
 	float RepairElapsedSeconds = 0.f;
 	float RepairHealRatePerSec = 0.f;
+	float ConstructionDurationSeconds = 0.f;
+	float ConstructionElapsedSeconds = 0.f;
+	float ConstructionBaseVisualZ = 0.f;
+	bool bConstructionVisualCaptured = false;
 	bool bIsRepairing = false;
 	bool bInitializedFromSpawn = false;
 	bool bFootprintConfigured = false;

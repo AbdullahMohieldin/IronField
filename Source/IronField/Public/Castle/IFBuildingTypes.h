@@ -129,4 +129,6 @@ struct IRONFIELD_API FIFSnapResult
 	bool bSnappedToBonusPad = false;
 	float BonusPadMultiplier = 1.f;
 	EIFResourceType BonusPadResourceType = EIFResourceType::Supplies;
+	bool bWallToGateSwap = false;
+	TWeakObjectPtr<const AIFStructure> SwappedWallStructure;
 };

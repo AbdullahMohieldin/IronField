@@ -167,7 +167,7 @@ void AIFGateDoor::ToggleGateOpen()
 
 void AIFGateDoor::SetGateOpen(bool bNewOpen)
 {
-	if (!IsStructureAlive())
+	if (!IsStructureAlive() || !IsStructureActive())
 	{
 		return;
 	}
@@ -305,7 +305,7 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 
 bool AIFGateDoor::CanInteract(AActor* Interactor) const
 {
-	if (!IsStructureAlive() || !IsValid(Interactor))
+	if (!IsStructureAlive() || !IsStructureActive() || !IsValid(Interactor))
 	{
 		return false;
 	}
@@ -364,6 +364,12 @@ void AIFGateDoor::ApplyDoorLeafPose(float Alpha)
 		RightDoorPivot->SetRelativeLocation(FVector(OffsetX, 0.f, 0.f));
 		RightDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
 	}
+}
+
+void AIFGateDoor::OnStructureActivated()
+{
+	Super::OnStructureActivated();
+	ApplyGatePassability(bIsGateOpen);
 }
 
 void AIFGateDoor::OnStructureDestroyedFeedback()
