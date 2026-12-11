@@ -4,6 +4,7 @@
 #include "Castle/IFTowerProjectile.h"
 #include "Character/IFBaseCharacter.h"
 #include "Combat/IFProjectilePoolSubsystem.h"
+#include "Components/DecalComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/IFGameState.h"
@@ -14,15 +15,14 @@
 
 AIFGuardTower::AIFGuardTower()
 {
-	RangeRingComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RangeRing"));
+	RangeRingComponent = CreateDefaultSubobject<UDecalComponent>(TEXT("RangeRing"));
 	RangeRingComponent->SetupAttachment(StructureRoot);
-	RangeRingComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	RangeRingComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
-	RangeRingComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-	RangeRingComponent->SetGenerateOverlapEvents(false);
+	// Decals project along local +X; pitch -90 lays the projection vertical (300 cm depth, centered at +150 cm).
+	RangeRingComponent->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+	RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+	RangeRingComponent->DecalSize = FVector(300.f, 2000.f, 2000.f);
+	RangeRingComponent->SetSortOrder(5);
 	RangeRingComponent->SetCanEverAffectNavigation(false);
-	RangeRingComponent->SetCastShadow(false);
-	RangeRingComponent->bReceivesDecals = false;
 	RangeRingComponent->SetVisibility(false);
 
 	MuzzlePoint = CreateDefaultSubobject<USceneComponent>(TEXT("MuzzlePoint"));

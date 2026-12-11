@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "IFPlacementGhost.generated.h"
 
+class UDecalComponent;
 class UIFBuildingComponent;
 class UIFStructureDataAsset;
 class UMaterialInstanceDynamic;
@@ -31,7 +32,6 @@ public:
 		UStaticMesh* InFallbackCubeMesh,
 		UMaterialInterface* InValidMaterial,
 		UMaterialInterface* InInvalidMaterial,
-		UStaticMesh* InRangeRingMesh = nullptr,
 		UMaterialInterface* InRangeRingMaterial = nullptr,
 		float InRangeRingRadiusCm = 0.f);
 
@@ -51,7 +51,7 @@ protected:
 	TObjectPtr<UStaticMeshComponent> PrimaryPreviewMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Build|Ghost")
-	TObjectPtr<UStaticMeshComponent> RangeRingPreviewMesh;
+	TObjectPtr<UDecalComponent> RangeRingPreviewDecal;
 
 private:
 	UPROPERTY(Transient)

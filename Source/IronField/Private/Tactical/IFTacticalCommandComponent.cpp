@@ -328,10 +328,11 @@ void UIFTacticalCommandComponent::EnterTacticalMode()
 	}
 
 	AIFPlayerCharacter* const PlayerChar = Cast<AIFPlayerCharacter>(PC->GetPawn());
-	if (!IsValid(PlayerChar) || PlayerChar->IsDead())
+	if (!IsValid(PlayerChar))
 	{
 		return;
 	}
+	// Command parity: Tactical Mode stays available while awaiting respawn (match-over is gated above).
 
 	AIFTacticalCameraRig* const Rig = EnsureCameraRigSpawned();
 	if (!IsValid(Rig))

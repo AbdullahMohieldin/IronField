@@ -12,6 +12,7 @@
 class AIFTerritory;
 class UAIPerceptionStimuliSourceComponent;
 class UBoxComponent;
+class UDecalComponent;
 class UIFHealthComponent;
 class UIFStructureDataAsset;
 class UMaterialInstanceDynamic;
@@ -218,11 +219,11 @@ protected:
 	TObjectPtr<UAIPerceptionStimuliSourceComponent> PerceptionStimuliSource;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
-	TObjectPtr<UStaticMeshComponent> SelectionRingComponent;
+	TObjectPtr<UDecalComponent> SelectionRingComponent;
 
-	/** Flat ground range-ring shown while a ranged structure (Guard Tower) is friendly-selected. */
+	/** Projected ground range-ring shown while a ranged structure (Guard Tower) is friendly-selected. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
-	TObjectPtr<UStaticMeshComponent> RangeRingComponent;
+	TObjectPtr<UDecalComponent> RangeRingComponent;
 
 	/** Gameplay and economy definition asset for this structure (type, max health, build cost). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Config")
@@ -248,29 +249,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
 	FLinearColor NeutralHealthBarColor = FLinearColor(0.254f, 0.235f, 0.198f, 1.0f);
 
-	/** Ground selection outline mesh displayed when selected or targeted in Tactical mode. */
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
-	TSoftObjectPtr<UStaticMesh> SelectionRingMesh;
-
-	/** Selection outline material used for friendly structures. */
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
-	TSoftObjectPtr<UMaterialInterface> FriendlyRingMaterial;
-
-	/** Selection outline material used when hovering or targeting hostile structures. */
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
-	TSoftObjectPtr<UMaterialInterface> HostileRingMaterial;
-
 	/** Extra horizontal padding added around the structure footprint for the tactical selection outline (cm). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical", meta = (ClampMin = "0.0", DisplayName = "Selection Outline Margin (cm)"))
 	float SelectionOutlineMarginCm = 18.f;
 
-	/** Flat 100 cm plane mesh scaled to the structure attack range for the ground range ring. */
+	/** Decal material instance for the friendly selection outline (projected, slope-safe). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
-	TObjectPtr<UStaticMesh> RangeRingMeshHard;
+	TObjectPtr<UMaterialInterface> FriendlySelectionDecalMaterialHard;
 
-	/** Range-ring material instance (RangeCm / RingHalfWidthCm scalar parameters driven from C++). */
+	/** Decal material instance for the hostile selection outline (projected, slope-safe). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
-	TObjectPtr<UMaterialInterface> RangeRingMaterialHard;
+	TObjectPtr<UMaterialInterface> HostileSelectionDecalMaterialHard;
+
+	/** Decal material instance for the ground range ring (RangeCm / RingHalfWidthCm scalar parameters driven from C++). */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	TObjectPtr<UMaterialInterface> RangeRingDecalMaterialHard;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBoxComponent>> FootprintCollisionBoxes;

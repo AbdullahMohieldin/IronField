@@ -3,6 +3,7 @@
 #include "Castle/IFBuildingComponent.h"
 #include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
+#include "Components/DecalComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -32,17 +33,15 @@ AIFPlacementGhost::AIFPlacementGhost()
 	PrimaryPreviewMesh->bReceivesDecals = false;
 	PrimaryPreviewMesh->SetVisibility(false);
 
-	RangeRingPreviewMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RangeRingPreviewMesh"));
-	RangeRingPreviewMesh->SetupAttachment(GhostRoot);
-	RangeRingPreviewMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	RangeRingPreviewMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-	RangeRingPreviewMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-	RangeRingPreviewMesh->SetGenerateOverlapEvents(false);
-	RangeRingPreviewMesh->SetCanEverAffectNavigation(false);
-	RangeRingPreviewMesh->SetCastShadow(false);
-	RangeRingPreviewMesh->bReceivesDecals = false;
-	RangeRingPreviewMesh->SetRelativeLocation(FVector(0.f, 0.f, 6.f));
-	RangeRingPreviewMesh->SetVisibility(false);
+	RangeRingPreviewDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("RangeRingPreviewDecal"));
+	RangeRingPreviewDecal->SetupAttachment(GhostRoot);
+	// Decals project along local +X; pitch -90 lays the projection vertical (300 cm depth, centered at +150 cm).
+	RangeRingPreviewDecal->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+	RangeRingPreviewDecal->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+	RangeRingPreviewDecal->DecalSize = FVector(300.f, 2000.f, 2000.f);
+	RangeRingPreviewDecal->SetSortOrder(5);
+	RangeRingPreviewDecal->SetCanEverAffectNavigation(false);
+	RangeRingPreviewDecal->SetVisibility(false);
 
 	SetActorHiddenInGame(true);
 }
@@ -57,7 +56,6 @@ void AIFPlacementGhost::BeginPreview(
 	UStaticMesh* InFallbackCubeMesh,
 	UMaterialInterface* InValidMaterial,
 	UMaterialInterface* InInvalidMaterial,
-	UStaticMesh* InRangeRingMesh,
 	UMaterialInterface* InRangeRingMaterial,
 	float InRangeRingRadiusCm)
 {
@@ -113,14 +111,13 @@ void AIFPlacementGhost::BeginPreview(
 	}
 
 	RangeRingRadiusCm = InRangeRingRadiusCm;
-	if (IsValid(RangeRingPreviewMesh))
+	if (IsValid(RangeRingPreviewDecal))
 	{
-		if (RangeRingRadiusCm > 0.f && IsValid(InRangeRingMesh) && IsValid(InRangeRingMaterial))
+		if (RangeRingRadiusCm > 0.f && IsValid(InRangeRingMaterial))
 		{
-			RangeRingPreviewMesh->SetStaticMesh(InRangeRingMesh);
 			const float HalfWidthCm = FMath::Clamp(RangeRingRadiusCm * 0.015f, 8.f, 22.f);
 			const float DiameterCm = RangeRingRadiusCm * 2.f + HalfWidthCm * 4.f;
-			RangeRingPreviewMesh->SetRelativeScale3D(FVector(DiameterCm / 100.f, DiameterCm / 100.f, 1.f));
+			RangeRingPreviewDecal->DecalSize = FVector(300.f, DiameterCm, DiameterCm);
 			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != InRangeRingMaterial)
 			{
 				RangeRingMID = UMaterialInstanceDynamic::Create(InRangeRingMaterial, this);
@@ -130,17 +127,17 @@ void AIFPlacementGhost::BeginPreview(
 			{
 				RangeRingMID->SetScalarParameterValue(TEXT("RangeCm"), RangeRingRadiusCm);
 				RangeRingMID->SetScalarParameterValue(TEXT("RingHalfWidthCm"), HalfWidthCm);
-				RangeRingPreviewMesh->SetMaterial(0, RangeRingMID);
+				RangeRingPreviewDecal->SetDecalMaterial(RangeRingMID);
 			}
 			else
 			{
-				RangeRingPreviewMesh->SetMaterial(0, InRangeRingMaterial);
+				RangeRingPreviewDecal->SetDecalMaterial(InRangeRingMaterial);
 			}
-			RangeRingPreviewMesh->SetVisibility(true);
+			RangeRingPreviewDecal->SetVisibility(true);
 		}
 		else
 		{
-			RangeRingPreviewMesh->SetVisibility(false);
+			RangeRingPreviewDecal->SetVisibility(false);
 		}
 	}
 
@@ -161,9 +158,9 @@ void AIFPlacementGhost::EndPreview()
 	{
 		PrimaryPreviewMesh->SetVisibility(false);
 	}
-	if (IsValid(RangeRingPreviewMesh))
+	if (IsValid(RangeRingPreviewDecal))
 	{
-		RangeRingPreviewMesh->SetVisibility(false);
+		RangeRingPreviewDecal->SetVisibility(false);
 	}
 }
 
@@ -173,9 +170,9 @@ void AIFPlacementGhost::SetPreviewMeshVisible(bool bVisible)
 	{
 		PrimaryPreviewMesh->SetVisibility(bVisible);
 	}
-	if (IsValid(RangeRingPreviewMesh))
+	if (IsValid(RangeRingPreviewDecal))
 	{
-		RangeRingPreviewMesh->SetVisibility(bVisible && RangeRingRadiusCm > 0.f);
+		RangeRingPreviewDecal->SetVisibility(bVisible && RangeRingRadiusCm > 0.f);
 	}
 }
 

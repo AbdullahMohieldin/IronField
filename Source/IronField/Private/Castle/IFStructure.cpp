@@ -7,6 +7,7 @@
 #include "Castle/IFStructureDataAsset.h"
 #include "Castle/IFTerritory.h"
 #include "Components/BoxComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -92,15 +93,14 @@ AIFStructure::AIFStructure()
 	PerceptionStimuliSource->bAutoRegister = true;
 	PerceptionStimuliSource->RegisterForSense(UAISense_Sight::StaticClass());
 
-	SelectionRingComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SelectionRing"));
+	SelectionRingComponent = CreateDefaultSubobject<UDecalComponent>(TEXT("SelectionRing"));
 	SelectionRingComponent->SetupAttachment(StructureRoot);
-	SelectionRingComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SelectionRingComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
-	SelectionRingComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-	SelectionRingComponent->SetGenerateOverlapEvents(false);
+	// Decals project along local +X; pitch -90 lays the projection vertical with the Y/Z extents flat on the ground.
+	SelectionRingComponent->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+	SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+	SelectionRingComponent->DecalSize = FVector(300.f, 200.f, 200.f);
+	SelectionRingComponent->SetSortOrder(10);
 	SelectionRingComponent->SetCanEverAffectNavigation(false);
-	SelectionRingComponent->SetCastShadow(false);
-	SelectionRingComponent->bReceivesDecals = false;
 	SelectionRingComponent->SetVisibility(false);
 }
 
@@ -980,16 +980,11 @@ void AIFStructure::ApplyFootprintConfiguration()
 
 	if (IsValid(SelectionRingComponent))
 	{
+		// Local +X projects down (pitch -90): DecalSize = (depth, world-Y extent, world-X extent).
 		const float OutlineWidth = (Extent.X + SelectionOutlineMarginCm) * 2.f;
 		const float OutlineHeight = (Extent.Y + SelectionOutlineMarginCm) * 2.f;
-		SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 5.f));
-		SelectionRingComponent->SetRelativeScale3D(FVector(FMath::Max(0.2f, OutlineWidth / 100.f), FMath::Max(0.2f, OutlineHeight / 100.f), 0.02f));
-
-		if (IsValid(SelectionOutlineMID))
-		{
-			SelectionOutlineMID->SetScalarParameterValue(TEXT("OutlineWidth"), OutlineWidth);
-			SelectionOutlineMID->SetScalarParameterValue(TEXT("OutlineHeight"), OutlineHeight);
-		}
+		SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+		SelectionRingComponent->DecalSize = FVector(300.f, FMath::Max(40.f, OutlineHeight), FMath::Max(40.f, OutlineWidth));
 	}
 }
 
@@ -1076,27 +1071,26 @@ void AIFStructure::RefreshSelectionRingVisual()
 	if (IsValid(RangeRingComponent))
 	{
 		const float RangeRadiusCm = GetRangeRingRadiusCm();
-		if (bFriendlySelected && RangeRadiusCm > 0.f && IsValid(RangeRingMeshHard) && IsValid(RangeRingMaterialHard))
+		if (bFriendlySelected && RangeRadiusCm > 0.f && IsValid(RangeRingDecalMaterialHard))
 		{
-			RangeRingComponent->SetStaticMesh(RangeRingMeshHard);
 			const float HalfWidthCm = FMath::Clamp(RangeRadiusCm * 0.015f, 8.f, 22.f);
 			const float DiameterCm = RangeRadiusCm * 2.f + HalfWidthCm * 4.f;
-			RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 6.f));
-			RangeRingComponent->SetRelativeScale3D(FVector(DiameterCm / 100.f, DiameterCm / 100.f, 1.f));
-			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != RangeRingMaterialHard.Get())
+			RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+			RangeRingComponent->DecalSize = FVector(300.f, DiameterCm, DiameterCm);
+			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != RangeRingDecalMaterialHard.Get())
 			{
-				RangeRingMID = UMaterialInstanceDynamic::Create(RangeRingMaterialHard, this);
-				LastRangeRingSourceMat = RangeRingMaterialHard;
+				RangeRingMID = UMaterialInstanceDynamic::Create(RangeRingDecalMaterialHard, this);
+				LastRangeRingSourceMat = RangeRingDecalMaterialHard;
 			}
 			if (IsValid(RangeRingMID))
 			{
 				RangeRingMID->SetScalarParameterValue(TEXT("RangeCm"), RangeRadiusCm);
 				RangeRingMID->SetScalarParameterValue(TEXT("RingHalfWidthCm"), HalfWidthCm);
-				RangeRingComponent->SetMaterial(0, RangeRingMID);
+				RangeRingComponent->SetDecalMaterial(RangeRingMID);
 			}
 			else
 			{
-				RangeRingComponent->SetMaterial(0, RangeRingMaterialHard);
+				RangeRingComponent->SetDecalMaterial(RangeRingDecalMaterialHard);
 			}
 			RangeRingComponent->SetVisibility(true);
 		}
@@ -1106,19 +1100,14 @@ void AIFStructure::RefreshSelectionRingVisual()
 		}
 	}
 
-	if (UStaticMesh* const RingMesh = SelectionRingMesh.Get())
-	{
-		SelectionRingComponent->SetStaticMesh(RingMesh);
-	}
-
 	UMaterialInterface* SourceMat = nullptr;
 	if (bHostileRingHighlighted)
 	{
-		SourceMat = HostileRingMaterial.Get();
+		SourceMat = HostileSelectionDecalMaterialHard.Get();
 	}
 	else if (bFriendlySelected)
 	{
-		SourceMat = FriendlyRingMaterial.Get();
+		SourceMat = FriendlySelectionDecalMaterialHard.Get();
 	}
 
 	if (IsValid(SourceMat))
@@ -1127,24 +1116,8 @@ void AIFStructure::RefreshSelectionRingVisual()
 		{
 			SelectionOutlineMID = UMaterialInstanceDynamic::Create(SourceMat, this);
 			LastSelectionOutlineSourceMat = SourceMat;
-			if (IsValid(SelectionOutlineMID))
-			{
-				SelectionRingComponent->SetMaterial(0, SelectionOutlineMID);
-			}
 		}
-
-		if (IsValid(SelectionOutlineMID))
-		{
-			const FVector Extent = GetFootprintExtent();
-			const float OutlineWidth = (Extent.X + SelectionOutlineMarginCm) * 2.f;
-			const float OutlineHeight = (Extent.Y + SelectionOutlineMarginCm) * 2.f;
-			SelectionOutlineMID->SetScalarParameterValue(TEXT("OutlineWidth"), OutlineWidth);
-			SelectionOutlineMID->SetScalarParameterValue(TEXT("OutlineHeight"), OutlineHeight);
-		}
-		else
-		{
-			SelectionRingComponent->SetMaterial(0, SourceMat);
-		}
+		SelectionRingComponent->SetDecalMaterial(IsValid(SelectionOutlineMID) ? SelectionOutlineMID : SourceMat);
 	}
 	SelectionRingComponent->SetVisibility(true);
 }
@@ -1225,17 +1198,8 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 
 void AIFStructure::GatherStructureAssetPaths(TArray<FSoftObjectPath>& AssetPaths) const
 {
-	auto AddIfSet = [&AssetPaths](const auto& SoftRef)
-	{
-		if (!SoftRef.IsNull())
-		{
-			AssetPaths.AddUnique(SoftRef.ToSoftObjectPath());
-		}
-	};
-
-	AddIfSet(SelectionRingMesh);
-	AddIfSet(FriendlyRingMaterial);
-	AddIfSet(HostileRingMaterial);
+	// Selection/range ring decal materials are hard references and load with the Blueprint.
+	(void)AssetPaths;
 }
 
 void AIFStructure::RequestStructureAssets()
@@ -1283,7 +1247,7 @@ void AIFStructure::ApplyTeamMaterialPalette()
 	for (USceneComponent* const Child : VisualChildren)
 	{
 		UStaticMeshComponent* const MeshComp = Cast<UStaticMeshComponent>(Child);
-		if (!IsValid(MeshComp) || MeshComp == SelectionRingComponent || MeshComp == RangeRingComponent || !IsValid(MeshComp->GetStaticMesh()))
+		if (!IsValid(MeshComp) || !IsValid(MeshComp->GetStaticMesh()))
 		{
 			continue;
 		}

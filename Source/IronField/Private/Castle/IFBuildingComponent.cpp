@@ -252,8 +252,7 @@ bool UIFBuildingComponent::BeginBuildPlacementInternal(UIFStructureDataAsset* St
 			FallbackGhostCubeMeshHard.Get(),
 			PlacementGhostValidMaterialHard.Get(),
 			PlacementGhostInvalidMaterialHard.Get(),
-			GuardTowerRangeRingMeshHard.Get(),
-			GuardTowerRangeRingMaterialHard.Get(),
+			GuardTowerRangeRingDecalMaterialHard.Get(),
 			GuardTowerRangeRadiusCm);
 	}
 

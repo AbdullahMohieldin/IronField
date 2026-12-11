@@ -23,7 +23,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Stats/IFHealthComponent.h"
 #include "Stats/IFStaminaComponent.h"
-#include "Tactical/IFTacticalCommandComponent.h"
 #include "TimerManager.h"
 
 AIFPlayerCharacter::AIFPlayerCharacter(const FObjectInitializer& ObjectInitializer)
@@ -556,13 +555,8 @@ void AIFPlayerCharacter::OnDeathStarted()
 	CachedMovementInput = FVector2D::ZeroVector;
 	UpdateSprintState();
 
-	if (AIFPlayerController* const PC = Cast<AIFPlayerController>(GetController()))
-	{
-		if (UIFTacticalCommandComponent* const Tactical = PC->GetTacticalCommandComponent())
-		{
-			Tactical->ExitTacticalMode(true);
-		}
-	}
+	// Command parity: Tactical Mode intentionally persists through death so the player can keep
+	// commanding units and managing structures while awaiting respawn (mirrors AI commanders).
 
 	RefreshInteractionPrompt();
 

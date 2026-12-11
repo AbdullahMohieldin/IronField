@@ -137,10 +137,7 @@ protected:
 	TObjectPtr<UMaterialInterface> PlacementGhostInvalidMaterialHard;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
-	TObjectPtr<UStaticMesh> GuardTowerRangeRingMeshHard;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
-	TObjectPtr<UMaterialInterface> GuardTowerRangeRingMaterialHard;
+	TObjectPtr<UMaterialInterface> GuardTowerRangeRingDecalMaterialHard;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build", meta = (ClampMin = "50.0"))
 	float SnapRadiusCm = 110.f;
