@@ -8,7 +8,6 @@
 
 AIFEconomyStructure::AIFEconomyStructure()
 {
-	PrimaryActorTick.bCanEverTick = false;
 }
 
 void AIFEconomyStructure::BeginPlay()

@@ -116,8 +116,9 @@ void AIFPlacementGhost::BeginPreview(
 		if (RangeRingRadiusCm > 0.f && IsValid(InRangeRingMaterial))
 		{
 			const float HalfWidthCm = FMath::Clamp(RangeRingRadiusCm * 0.015f, 8.f, 22.f);
-			const float DiameterCm = RangeRingRadiusCm * 2.f + HalfWidthCm * 4.f;
-			RangeRingPreviewDecal->DecalSize = FVector(300.f, DiameterCm, DiameterCm);
+			// DecalSize is a half-extent (radius), not full diameter.
+			const float HalfExtentCm = RangeRingRadiusCm + HalfWidthCm * 2.f;
+			RangeRingPreviewDecal->DecalSize = FVector(300.f, HalfExtentCm, HalfExtentCm);
 			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != InRangeRingMaterial)
 			{
 				RangeRingMID = UMaterialInstanceDynamic::Create(InRangeRingMaterial, this);

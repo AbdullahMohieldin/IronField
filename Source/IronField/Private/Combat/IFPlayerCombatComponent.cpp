@@ -7,6 +7,7 @@
 #include "Core/IFLog.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
+#include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Particles/ParticleSystem.h"
 #include "Stats/IFStaminaComponent.h"
@@ -141,7 +142,7 @@ bool UIFPlayerCombatComponent::TryBlockIncomingDamage(float DamageAmount, AActor
 			const FVector BlockLocation = OwnerChar->GetActorLocation()
 				+ ToAttacker2D * BlockConfig.BlockVFXOffset.X
 				+ FVector(0.f, 0.f, BlockConfig.BlockVFXOffset.Z);
-			UGameplayStatics::SpawnEmitterAtLocation(World, BlockVFX, BlockLocation, ToAttacker2D.Rotation(), true);
+			UCascadeFunctionLibrary::SpawnEmitterAtLocation(World, BlockVFX, BlockLocation, ToAttacker2D.Rotation(), true);
 		}
 	}
 

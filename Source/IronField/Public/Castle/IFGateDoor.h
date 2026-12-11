@@ -54,6 +54,7 @@ protected:
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const override;
 	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const override;
 	virtual bool ShouldBlockNavigation() const override { return IsStructureAlive(); }
+	virtual bool WantsActorTick() const override { return Super::WantsActorTick() || !FMath::IsNearlyEqual(CurrentOpenAlpha, TargetOpenAlpha, 0.001f); }
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")

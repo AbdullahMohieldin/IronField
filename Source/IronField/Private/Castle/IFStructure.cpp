@@ -23,6 +23,10 @@
 #include "EngineUtils.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "GeometryCollection/GeometryCollectionActor.h"
+#include "GeometryCollection/GeometryCollectionComponent.h"
+#include "GeometryCollection/GeometryCollectionObject.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NavAreas/NavArea_Default.h"
@@ -57,7 +61,8 @@ namespace
 
 AIFStructure::AIFStructure()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	StructureRoot = CreateDefaultSubobject<USceneComponent>(TEXT("StructureRoot"));
 	SetRootComponent(StructureRoot);
@@ -156,33 +161,35 @@ void AIFStructure::StartConstructionRamp()
 	}
 	ApplyConstructionVisualProgress(0.f);
 	UpdateOverheadWidgetVisibility();
+	SetActorTickEnabled(true);
+}
 
-	UWorld* const World = GetWorld();
-	if (IsValid(World))
+void AIFStructure::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (IsUnderConstruction() && IsStructureAlive())
 	{
-		World->GetTimerManager().SetTimer(
-			ConstructionTimerHandle,
-			this,
-			&AIFStructure::TickConstructionStep,
-			0.1f,
-			true,
-			0.1f);
+		TickConstructionStep(DeltaSeconds);
+	}
+	else if (!WantsActorTick())
+	{
+		SetActorTickEnabled(false);
 	}
 }
 
-void AIFStructure::TickConstructionStep()
+void AIFStructure::TickConstructionStep(float DeltaSeconds)
 {
 	if (!IsUnderConstruction() || !IsStructureAlive() || !IsValid(HealthComponent))
 	{
-		if (UWorld* const World = GetWorld())
+		if (!WantsActorTick())
 		{
-			World->GetTimerManager().ClearTimer(ConstructionTimerHandle);
+			SetActorTickEnabled(false);
 		}
 		return;
 	}
 
-	constexpr float StepSeconds = 0.1f;
-	ConstructionElapsedSeconds += StepSeconds;
+	ConstructionElapsedSeconds += FMath::Max(0.f, DeltaSeconds);
 	const float Progress = GetConstructionProgress();
 	ApplyConstructionVisualProgress(Progress);
 
@@ -207,7 +214,15 @@ void AIFStructure::CompleteConstruction()
 	}
 	ConstructionElapsedSeconds = ConstructionDurationSeconds;
 	ApplyConstructionVisualProgress(1.f);
+	if (IsValid(HealthComponent) && HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - KINDA_SMALL_NUMBER)
+	{
+		bReceivedCombatDamage = false;
+	}
 	SetStructureState(EIFStructureState::Active);
+	if (!WantsActorTick())
+	{
+		SetActorTickEnabled(false);
+	}
 	UpdateOverheadWidgetVisibility();
 	OnStructureActivated();
 }
@@ -836,6 +851,7 @@ float AIFStructure::TakeDamage(
 	const float AppliedDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
 	if (AppliedDamage > 0.f)
 	{
+		bReceivedCombatDamage = true;
 		if (UWorld* const World = GetWorld())
 		{
 			if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
@@ -1034,7 +1050,33 @@ void AIFStructure::UpdateOverheadWidgetVisibility()
 
 	const bool bDamaged = IsValid(HealthComponent)
 		&& (HealthComponent->GetCurrentHealth() < HealthComponent->GetMaxHealth() - KINDA_SMALL_NUMBER);
-	const bool bShouldShow = bDamaged || bFriendlySelected || bHostileRingHighlighted;
+	if (!bDamaged)
+	{
+		bReceivedCombatDamage = false;
+	}
+
+	bool bShouldShow = false;
+	if (IsUnderConstruction())
+	{
+		FGenericTeamId LocalPlayerTeam(IFTeamIds::TeamA);
+		if (const UWorld* const World = GetWorld())
+		{
+			if (const APlayerController* const LocalPC = World->GetFirstPlayerController())
+			{
+				const FGenericTeamId ResolvedTeam = IFTeamUtils::GetActorTeamId(LocalPC);
+				if (ResolvedTeam != FGenericTeamId::NoTeam)
+				{
+					LocalPlayerTeam = ResolvedTeam;
+				}
+			}
+		}
+		const bool bIsFriendlyToLocalPlayer = (TeamID == LocalPlayerTeam);
+		bShouldShow = bIsFriendlyToLocalPlayer || bReceivedCombatDamage || bHostileRingHighlighted;
+	}
+	else
+	{
+		bShouldShow = bDamaged || bFriendlySelected || bHostileRingHighlighted;
+	}
 
 	// Toggle inner Slate visibility while keeping the Screen UWidgetComponent active so UE 5.8
 	// never triggers RemoveWidgetFromScreen -> NativeDestruct on full-HP structures.
@@ -1074,9 +1116,10 @@ void AIFStructure::RefreshSelectionRingVisual()
 		if (bFriendlySelected && RangeRadiusCm > 0.f && IsValid(RangeRingDecalMaterialHard))
 		{
 			const float HalfWidthCm = FMath::Clamp(RangeRadiusCm * 0.015f, 8.f, 22.f);
-			const float DiameterCm = RangeRadiusCm * 2.f + HalfWidthCm * 4.f;
+			// DecalSize is a half-extent (radius), not full diameter.
+			const float HalfExtentCm = RangeRadiusCm + HalfWidthCm * 2.f;
 			RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
-			RangeRingComponent->DecalSize = FVector(300.f, DiameterCm, DiameterCm);
+			RangeRingComponent->DecalSize = FVector(300.f, HalfExtentCm, HalfExtentCm);
 			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != RangeRingDecalMaterialHard.Get())
 			{
 				RangeRingMID = UMaterialInstanceDynamic::Create(RangeRingDecalMaterialHard, this);
@@ -1149,6 +1192,7 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 	// Mark Destroyed and tear down collision/NavMesh BEFORE broadcasting so Keep collapse,
 	// host collapse chains, and AI retargeting observe consistent dead state synchronously.
 	SetStructureState(EIFStructureState::Destroyed);
+	SetActorTickEnabled(false);
 	if (IsValid(HealthComponent) && !HealthComponent->IsDead())
 	{
 		HealthComponent->ApplyDamage(HealthComponent->GetCurrentHealth(), KillerActor);
@@ -1191,9 +1235,98 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 		VisualRoot->SetVisibility(false, true);
 	}
 
+	SpawnFracturedDestructionDebris(KillerActor);
 	OnStructureDestroyedFeedback();
 	OnStructureDestroyed.Broadcast(this, KillerActor);
 	Destroy();
+}
+
+void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
+{
+	if (!IsValid(FracturedGeometryCollection) || !IsValid(StructureMesh))
+	{
+		return;
+	}
+
+	UWorld* const World = GetWorld();
+	if (!IsValid(World) || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	const FTransform SpawnTransform = StructureMesh->GetComponentTransform();
+	AGeometryCollectionActor* const DebrisActor = World->SpawnActorDeferred<AGeometryCollectionActor>(
+		AGeometryCollectionActor::StaticClass(),
+		SpawnTransform,
+		nullptr,
+		nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!IsValid(DebrisActor))
+	{
+		return;
+	}
+
+	UGeometryCollectionComponent* const GCComp = DebrisActor->GetGeometryCollectionComponent();
+	if (IsValid(GCComp))
+	{
+		GCComp->SetRestCollection(FracturedGeometryCollection, true);
+
+		const int32 SourceMatCount = StructureMesh->GetNumMaterials();
+		const int32 DestMatCount = GCComp->GetNumMaterials();
+		const int32 CopyCount = FMath::Min(SourceMatCount, DestMatCount);
+		for (int32 SlotIdx = 0; SlotIdx < CopyCount; ++SlotIdx)
+		{
+			if (UMaterialInterface* const Mat = StructureMesh->GetMaterial(SlotIdx); IsValid(Mat))
+			{
+				GCComp->SetMaterial(SlotIdx, Mat);
+			}
+		}
+
+		GCComp->SetCanEverAffectNavigation(false);
+		GCComp->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		GCComp->SetCollisionObjectType(ECC_PhysicsBody);
+		GCComp->SetCollisionResponseToAllChannels(ECR_Ignore);
+		GCComp->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		GCComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		GCComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+		GCComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		GCComp->SetSimulatePhysics(true);
+		GCComp->SetEnableGravity(true);
+		GCComp->SetLinearDamping(0.45f);
+		GCComp->SetAngularDamping(0.85f);
+		GCComp->SetNotifyRigidBodyCollision(false);
+	}
+
+	DebrisActor->FinishSpawning(SpawnTransform);
+
+	if (IsValid(GCComp))
+	{
+		GCComp->RemoveAllAnchors();
+		GCComp->CrumbleActiveClusters();
+
+		// Heavy architectural collapse: buckle the base outward gently and drive upper mass downward
+		// instead of blasting chunks outward like a light explosion.
+		const FVector BaseOrigin = SpawnTransform.GetLocation() + FVector(0.f, 0.f, 55.f);
+		FVector ImpulseOrigin = BaseOrigin;
+		FVector ToppleVelocity(0.f, 0.f, -240.f);
+		if (IsValid(KillerActor))
+		{
+			const FVector AwayFromKiller = (BaseOrigin - KillerActor->GetActorLocation()).GetSafeNormal2D();
+			ImpulseOrigin -= AwayFromKiller * 50.f;
+			ToppleVelocity += AwayFromKiller * 110.f;
+		}
+
+		GCComp->ApplyExternalStrain(GCComp->GetRootIndex(), ImpulseOrigin, DestructionImpulseRadiusCm * 2.f, 3, 1.f, 1000000.f);
+		GCComp->AddRadialImpulse(
+			ImpulseOrigin,
+			DestructionImpulseRadiusCm,
+			DestructionImpulseVelocity * 0.32f,
+			ERadialImpulseFalloff::RIF_Linear,
+			true);
+		GCComp->AddImpulse(ToppleVelocity, NAME_None, true);
+	}
+
+	DebrisActor->SetLifeSpan(FMath::Max(12.0f, DestructionDebrisLifespanSeconds));
 }
 
 void AIFStructure::GatherStructureAssetPaths(TArray<FSoftObjectPath>& AssetPaths) const

@@ -16,6 +16,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/Pawn.h"
+#include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -767,7 +768,7 @@ void UIFCombatComponent::OpenHitWindow()
 		const FName EndSocket = LoadedCombatData->TrailEndSocket.IsNone() ? Step->HitEndSocket : LoadedCombatData->TrailEndSocket;
 		if (IsValid(Trail) && StartSocket != EndSocket && Mesh->DoesSocketExist(StartSocket) && Mesh->DoesSocketExist(EndSocket))
 		{
-			UParticleSystemComponent* const Effect = UGameplayStatics::SpawnEmitterAttached(Trail, Mesh, NAME_None,
+			UParticleSystemComponent* const Effect = UCascadeFunctionLibrary::SpawnEmitterAttached(Trail, Mesh, NAME_None,
 				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true, EPSCPoolMethod::AutoRelease, false);
 			if (IsValid(Effect))
 			{
@@ -992,7 +993,7 @@ void UIFCombatComponent::ProcessHit(AActor* Target, const FVector& HitLocation)
 		}
 		else if (UParticleSystem* const HitCascadeVFX = Step->HitCascadeVFX.Get())
 		{
-			UGameplayStatics::SpawnEmitterAtLocation(World, HitCascadeVFX, EffectLocation, HitRotation,
+			UCascadeFunctionLibrary::SpawnEmitterAtLocation(World, HitCascadeVFX, EffectLocation, HitRotation,
 				FVector::OneVector, true, EPSCPoolMethod::AutoRelease);
 		}
 

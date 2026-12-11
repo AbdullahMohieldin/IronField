@@ -13,7 +13,8 @@ public class IronField : ModuleRules
 			"EnhancedInput",
 			"UMG",
 			"AIModule",
-			"GameplayTasks"
+			"GameplayTasks",
+			"CascadeRuntime"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

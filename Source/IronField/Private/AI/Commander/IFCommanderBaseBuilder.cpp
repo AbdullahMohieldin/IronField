@@ -3,6 +3,7 @@
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/Commander/IFCommanderBuildCatalog.h"
 #include "AI/Commander/IFFortressTemplateDataAsset.h"
+#include "Castle/IFBarracksStructure.h"
 #include "Castle/IFBuildingSnapSolver.h"
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
@@ -13,6 +14,7 @@
 #include "Character/IFBaseCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/BoxComponent.h"
+#include "Components/SceneComponent.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameMode.h"
 #include "Core/IFLog.h"
@@ -20,6 +22,7 @@
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "NavigationSystem.h"
 #include "Stats/IFHealthComponent.h"
 
 namespace
@@ -291,9 +294,43 @@ namespace
 		return false;
 	}
 
-	bool IsPointInsideBarracksRallyCorridor(const FVector& BarracksLoc, const FVector& TestPoint)
+	float ResolveBarracksDoorYawOffsetDegrees(const UIFStructureDataAsset* BarracksData)
 	{
-		const FVector ForwardDir = ComputeBattlefieldForwardDir(BarracksLoc);
+		if (!IsValid(BarracksData) || !IsValid(BarracksData->StructureClassHard))
+		{
+			return 0.f;
+		}
+		if (AIFBarracksStructure* const CDO = Cast<AIFBarracksStructure>(BarracksData->StructureClassHard->GetDefaultObject()))
+		{
+			if (const USceneComponent* const SpawnPoint = Cast<USceneComponent>(CDO->GetDefaultSubobjectByName(TEXT("RecruitSpawnPoint"))))
+			{
+				return SpawnPoint->GetRelativeRotation().Yaw;
+			}
+		}
+		return 0.f;
+	}
+
+	FVector ResolveExistingBarracksExitDir(const AIFStructure* Struct)
+	{
+		if (const AIFBarracksStructure* const Barracks = Cast<AIFBarracksStructure>(Struct);
+			IsValid(Barracks) && Barracks->HasRecruitSpawnPoint())
+		{
+			const FVector ExitDir = Barracks->GetRecruitSpawnWorldTransform().GetUnitAxis(EAxis::X).GetSafeNormal2D();
+			if (!ExitDir.IsNearlyZero())
+			{
+				return ExitDir;
+			}
+		}
+		return ComputeBattlefieldForwardDir(IsValid(Struct) ? Struct->GetActorLocation() : FVector::ZeroVector);
+	}
+
+	bool IsPointInsideBarracksRallyCorridor(const FVector& BarracksLoc, const FVector& ExitDir, const FVector& TestPoint)
+	{
+		const FVector ForwardDir = ExitDir.GetSafeNormal2D();
+		if (ForwardDir.IsNearlyZero())
+		{
+			return false;
+		}
 		const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
 		const FVector Delta = TestPoint - BarracksLoc;
 		const float Fwd = FVector::DotProduct(Delta, ForwardDir);
@@ -355,7 +392,8 @@ namespace
 				{
 					return true;
 				}
-				if (bCheckBarracksRallyCorridor && IsPointInsideBarracksRallyCorridor(StructLoc, CandidateLocation))
+				if (bCheckBarracksRallyCorridor
+					&& IsPointInsideBarracksRallyCorridor(StructLoc, ResolveExistingBarracksExitDir(Struct), CandidateLocation))
 				{
 					return true;
 				}
@@ -398,11 +436,18 @@ namespace
 	}
 
 	bool DoesProspectiveBarracksHaveClearRally(
-		const UWorld* World,
+		UWorld* World,
 		const FVector& CandidateBarracksLoc,
+		const FVector& ExitDir,
 		TArrayView<const FIFReservedTemplateSlot> ReservedSlots)
 	{
 		if (!IsValid(World))
+		{
+			return false;
+		}
+
+		const FVector NormExit = ExitDir.GetSafeNormal2D();
+		if (NormExit.IsNearlyZero())
 		{
 			return false;
 		}
@@ -424,7 +469,7 @@ namespace
 			{
 				continue;
 			}
-			if (IsPointInsideBarracksRallyCorridor(CandidateBarracksLoc, Existing->GetActorLocation()))
+			if (IsPointInsideBarracksRallyCorridor(CandidateBarracksLoc, NormExit, Existing->GetActorLocation()))
 			{
 				return false;
 			}
@@ -437,7 +482,22 @@ namespace
 			{
 				continue;
 			}
-			if (IsPointInsideBarracksRallyCorridor(CandidateBarracksLoc, Reserved.WorldLocation))
+			if (IsPointInsideBarracksRallyCorridor(CandidateBarracksLoc, NormExit, Reserved.WorldLocation))
+			{
+				return false;
+			}
+		}
+
+		// Verify the doorway exit lane lands on navigable ground (distances derived from BarracksRallyForwardLengthCm).
+		if (const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+			IsValid(NavSys))
+		{
+			const float NearProbeDist = BarracksRallyForwardLengthCm * 0.25f;
+			const float MidProbeDist = BarracksRallyForwardLengthCm * 0.50f;
+			const FVector QueryExtent(80.f, 80.f, 220.f);
+			FNavLocation Projected;
+			if (!NavSys->ProjectPointToNavigation(CandidateBarracksLoc + NormExit * NearProbeDist, Projected, QueryExtent)
+				|| !NavSys->ProjectPointToNavigation(CandidateBarracksLoc + NormExit * MidProbeDist, Projected, QueryExtent))
 			{
 				return false;
 			}
@@ -1077,7 +1137,8 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 	const FVector KeepLoc = IsValid(Keep) ? Keep->GetActorLocation() : TerrCenter;
 	const FVector ForwardDir = ComputeTerritoryForwardDir(TargetTerritory);
 	const FVector RightDir(-ForwardDir.Y, ForwardDir.X, 0.f);
-	const float BaseYaw = ForwardDir.Rotation().Yaw;
+	const float DoorYawOffset = ResolveBarracksDoorYawOffsetDegrees(BarracksData);
+	const float BarracksYaw = FRotator::NormalizeAxis(ForwardDir.Rotation().Yaw - DoorYawOffset);
 	const float BarracksRadius = EstimateStructureFootprintRadius(BarracksData);
 	const float FlagClearRadiusSq = FMath::Square(TargetTerritory->GetFlagCaptureRadius() + BarracksRadius + 65.f);
 
@@ -1106,11 +1167,11 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 		{
 			continue;
 		}
-		if (OverlapsReservedTemplateSlot(BarracksData, Cand, BaseYaw, BarracksRadius, ReservedSlots, 30.f))
+		if (OverlapsReservedTemplateSlot(BarracksData, Cand, BarracksYaw, BarracksRadius, ReservedSlots, 30.f))
 		{
 			continue;
 		}
-		if (!DoesProspectiveBarracksHaveClearRally(World, Cand, ReservedSlots))
+		if (!DoesProspectiveBarracksHaveClearRally(World, Cand, ForwardDir, ReservedSlots))
 		{
 			continue;
 		}
@@ -1142,7 +1203,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 	{
 		EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
 		if (AIFStructure* const Built = TryPlaceSnappedCandidate(
-			World, Snapshot.TeamId, BarracksData, Site.Location, BaseYaw, true, true, InvalidReason))
+			World, Snapshot.TeamId, BarracksData, Site.Location, BarracksYaw, true, true, InvalidReason))
 		{
 			return Built;
 		}

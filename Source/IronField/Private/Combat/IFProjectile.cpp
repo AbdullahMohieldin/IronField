@@ -15,6 +15,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -457,7 +458,7 @@ void AIFProjectile::SpawnImpactVFX(const FVector& Location, const FVector& Norma
 	}
 	if (IsValid(CascadeImpact))
 	{
-		UGameplayStatics::SpawnEmitterAtLocation(
+		UCascadeFunctionLibrary::SpawnEmitterAtLocation(
 			World,
 			CascadeImpact,
 			SpawnLoc,

@@ -1,6 +1,6 @@
 # IronField
 
-A third-person Action-RTS prototype built in **Unreal Engine 5.8 (C++)**. Fight directly as a melee hero with directional blocking and combos, then switch into an overhead tactical mode to command squads, arrange formations, and build modular castles to control territories across the map.
+A third-person Action-RTS prototype built in **Unreal Engine 5.9 (C++)**. Fight directly as a melee hero with directional blocking and combos, then switch into an overhead tactical mode to command squads, arrange formations, and build modular castles to control territories across the map.
 
 ## Core Systems
 
@@ -28,6 +28,6 @@ A third-person Action-RTS prototype built in **Unreal Engine 5.8 (C++)**. Fight 
 
 ## Tech & Repo Notes
 
-- **Engine & Toolchain:** Unreal Engine 5.8 on Windows, Visual Studio 2022 (MSVC).
+- **Engine & Toolchain:** Unreal Engine 5.9 on Windows, Visual Studio 2022 (MSVC).
 - **C++ vs. Blueprints:** All gameplay systems live in `Source/IronField/`. Blueprints are used strictly for meshes, data assets, animation graphs, and UMG layouts—no EventGraph gameplay logic.
-- **Excluded Third-Party Assets:** External Fab/Marketplace packs (`Content/Paragon*/`, `Content/ModularFantasyCastle/`, `Content/MedievalAssets/`), heavy local mesh packs (`Content/IronField/Assets/`, `Content/IronField_Merged/`), and Chaos Geometry Collections (`Content/IronField/Structures/Destruction/GC_*.uasset`) are gitignored. All C++ source, configs, data assets, and UI assets are tracked and compile cleanly in UE 5.8.
+- **Excluded Third-Party Assets:** External Fab/Marketplace packs (`Content/Paragon*/`, `Content/ModularFantasyCastle/`, `Content/MedievalAssets/`), heavy local mesh packs (`Content/IronField/Assets/`, `Content/IronField_Merged/`), and Chaos Geometry Collections (`Content/IronField/Structures/Destruction/GC_*.uasset`) are gitignored. All C++ source, configs, data assets, and UI assets are tracked and compile cleanly in UE 5.9.

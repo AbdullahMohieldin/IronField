@@ -11,6 +11,7 @@
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFProjectile.h"
 #include "Combat/IFProjectilePoolSubsystem.h"
+#include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Particles/ParticleSystem.h"
 #include "Components/CapsuleComponent.h"
@@ -845,7 +846,7 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 			// The flash follows the barrel; the shell follows the independently solved mortar arc.
 			FlashRotation = GetMesh()->GetSocketRotation(RangedAttackConfig.MuzzleSocketName);
 		}
-		UGameplayStatics::SpawnEmitterAtLocation(World, MuzzleFX, MuzzleLoc, FlashRotation,
+		UCascadeFunctionLibrary::SpawnEmitterAtLocation(World, MuzzleFX, MuzzleLoc, FlashRotation,
 			FVector(FMath::Max(0.1f, RangedAttackConfig.MuzzleFlashScale)), true, EPSCPoolMethod::AutoRelease);
 	}
 }

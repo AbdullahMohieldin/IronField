@@ -13,6 +13,7 @@ class AIFTerritory;
 class UAIPerceptionStimuliSourceComponent;
 class UBoxComponent;
 class UDecalComponent;
+class UGeometryCollection;
 class UIFHealthComponent;
 class UIFStructureDataAsset;
 class UMaterialInstanceDynamic;
@@ -170,6 +171,8 @@ public:
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
+	virtual void Tick(float DeltaSeconds) override;
+
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
@@ -185,6 +188,7 @@ protected:
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const { return false; }
 	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const { return false; }
 	virtual bool ShouldBlockNavigation() const { return IsStructureAlive(); }
+	virtual bool WantsActorTick() const { return IsUnderConstruction() && IsStructureAlive(); }
 	virtual float GetRangeRingRadiusCm() const { return 0.f; }
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const;
 
@@ -265,6 +269,22 @@ protected:
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TObjectPtr<UMaterialInterface> RangeRingDecalMaterialHard;
 
+	/** Optional Chaos Geometry Collection spawned and shattered when this structure is demolished or destroyed. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
+	TObjectPtr<UGeometryCollection> FracturedGeometryCollection;
+
+	/** Lifetime in seconds for the fractured debris actor before cleanup. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Destruction", meta = (ClampMin = "0.5", DisplayName = "Debris Lifespan (s)"))
+	float DestructionDebrisLifespanSeconds = 4.5f;
+
+	/** Radius (cm) for the outward crumble impulse applied when the structure fractures. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Destruction", meta = (ClampMin = "50.0", DisplayName = "Destruction Impulse Radius (cm)"))
+	float DestructionImpulseRadiusCm = 550.f;
+
+	/** Radial velocity (cm/s) imparted to fractured pieces on demolition or destruction. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Destruction", meta = (ClampMin = "0.0", DisplayName = "Destruction Impulse Velocity (cm/s)"))
+	float DestructionImpulseVelocity = 420.f;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBoxComponent>> FootprintCollisionBoxes;
 
@@ -280,13 +300,14 @@ private:
 
 	void HandleStructureDestroyedInternal(AActor* KillerActor);
 	void StartConstructionRamp();
-	void TickConstructionStep();
+	void TickConstructionStep(float DeltaSeconds);
 	void CompleteConstruction();
 	void ApplyConstructionVisualProgress(float Progress);
 	void RequestStructureAssets();
 	void HandleStructureAssetsLoaded();
 	void ApplyTeamMaterialPalette();
 	void EnforceCameraIgnoreOnVisuals();
+	void SpawnFracturedDestructionDebris(AActor* KillerActor) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SelectionOutlineMID;
@@ -324,4 +345,5 @@ private:
 	bool bFootprintConfigured = false;
 	bool bFriendlySelected = false;
 	bool bHostileRingHighlighted = false;
+	bool bReceivedCombatDamage = false;
 };

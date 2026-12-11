@@ -4,8 +4,6 @@
 
 AIFBarracksStructure::AIFBarracksStructure()
 {
-	PrimaryActorTick.bCanEverTick = false;
-
 	RecruitSpawnPoint = CreateDefaultSubobject<USceneComponent>(TEXT("RecruitSpawnPoint"));
 	RecruitSpawnPoint->SetupAttachment(StructureRoot);
 	// Courtyard center just outside the archway (mesh front faces actor +Y), facing outward.

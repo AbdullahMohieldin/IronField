@@ -307,7 +307,8 @@ void AIFPlayerCharacter::ExitTacticalStandby()
 
 	bIsInTacticalStandby = false;
 
-	if (!IsDead() && IsValid(GetController()))
+	// Re-add IMC_Default even while dead so Tab (IA_ToggleTacticalMode) and death-cam Look remain active during respawn wait.
+	if (IsValid(GetController()))
 	{
 		AddDefaultMappingContext();
 	}

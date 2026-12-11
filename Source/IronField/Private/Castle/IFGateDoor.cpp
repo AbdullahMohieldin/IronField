@@ -348,7 +348,10 @@ void AIFGateDoor::Tick(float DeltaSeconds)
 	{
 		CurrentOpenAlpha = TargetOpenAlpha;
 		ApplyDoorLeafPose(TargetOpenAlpha);
-		SetActorTickEnabled(false);
+		if (!WantsActorTick())
+		{
+			SetActorTickEnabled(false);
+		}
 	}
 }
 

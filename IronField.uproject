@@ -1,8 +1,8 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.8",
+	"EngineAssociation": "5.9",
 	"Category": "",
-	"Description": "IronField - Unreal Engine 5.8 C++ Action-RTS & Modular Castle Battle",
+	"Description": "IronField - Unreal Engine 5.9 C++ Action-RTS & Modular Castle Battle",
 	"Modules": [
 		{
 			"Name": "IronField",
@@ -20,12 +20,16 @@
 			"Enabled": true
 		},
 		{
+			"Name": "Cascade",
+			"Enabled": true
+		},
+		{
 			"Name": "AndroidFileServer",
 			"Enabled": false
 		},
 		{
 			"Name": "GraphPrinter",
-			"Enabled": true,
+			"Enabled": false,
 			"MarketplaceURL": "com.epicgames.launcher://ue/marketplace/content/466303b6cd724968b3ee0a1a1b623f4b"
 		}
 	]

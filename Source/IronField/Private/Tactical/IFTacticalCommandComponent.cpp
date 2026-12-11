@@ -27,6 +27,7 @@
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
+#include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Particles/ParticleSystem.h"
@@ -1564,7 +1565,7 @@ void UIFTacticalCommandComponent::SpawnOrderMarkerVFX(EIFTacticalOrderType Order
 			}
 		}
 
-		SpawnedPSC = UGameplayStatics::SpawnEmitterAttached(
+		SpawnedPSC = UCascadeFunctionLibrary::SpawnEmitterAttached(
 			ParticleAsset,
 			AttachTarget->GetRootComponent(),
 			NAME_None,
@@ -1599,7 +1600,7 @@ void UIFTacticalCommandComponent::SpawnOrderMarkerVFX(EIFTacticalOrderType Order
 			SpawnLocation = SurfaceHit.ImpactPoint + FVector(0.f, 0.f, 5.f);
 		}
 
-		SpawnedPSC = UGameplayStatics::SpawnEmitterAtLocation(
+		SpawnedPSC = UCascadeFunctionLibrary::SpawnEmitterAtLocation(
 			World,
 			ParticleAsset,
 			SpawnLocation,
