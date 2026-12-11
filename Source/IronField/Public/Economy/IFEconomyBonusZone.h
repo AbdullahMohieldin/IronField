@@ -82,17 +82,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
 	TSoftObjectPtr<UStaticMesh> PowerPadMesh;
 
-	/** Emissive glow material applied to the pad's PadGlow slot (configured on BP_EconomyBonusZone). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
-	TSoftObjectPtr<UMaterialInterface> PadGlowMaterial;
+	/** Saved Material Instance applied to the PadGlow slot when ResourceType is Supplies. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Bonus Pad|Visuals")
+	TSoftObjectPtr<UMaterialInterface> SuppliesPadGlowMaterial;
 
-	/** Emissive accent color used when ResourceType is Supplies. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
-	FLinearColor SuppliesPadColor = FLinearColor(0.95f, 0.62f, 0.10f, 1.0f);
-
-	/** Emissive accent color used when ResourceType is Power. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
-	FLinearColor PowerPadColor = FLinearColor(0.10f, 0.78f, 1.0f, 1.0f);
+	/** Saved Material Instance applied to the PadGlow slot when ResourceType is Power. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Bonus Pad|Visuals")
+	TSoftObjectPtr<UMaterialInterface> PowerPadGlowMaterial;
 
 	/** Base emissive strength for the pad glow material (scaled up during build-mode highlight). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals", meta = (ClampMin = "0.0"))

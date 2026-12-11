@@ -7,6 +7,7 @@
 #include "IFGameState.generated.h"
 
 class AIFTerritory;
+class UIFFactionRegistryDataAsset;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnTerritoryCountsChanged, int32, TeamACount, int32, NeutralCount, int32, TeamBCount);
 
@@ -45,6 +46,15 @@ public:
 	AIFTerritory* FindTerritoryAtLocation(const FVector& WorldLocation) const;
 	AIFTerritory* FindTerritoryContainingBox(const FVector& WorldCenter, const FVector2D& HalfExtents, float YawDegrees) const;
 	AIFTerritory* FindNearestOwnedTerritoryWithKeep(FGenericTeamId TeamID, const FVector& ReferenceLocation) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
+	const UIFFactionRegistryDataAsset* GetFactionRegistry() const { return FactionRegistry; }
+
+	static const UIFFactionRegistryDataAsset* ResolveFactionRegistry(const UWorld* World);
+
+protected:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Faction")
+	TObjectPtr<UIFFactionRegistryDataAsset> FactionRegistry;
 
 private:
 	UFUNCTION()

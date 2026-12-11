@@ -8,6 +8,7 @@
 #include "IFUIStyleDataAsset.generated.h"
 
 class UFont;
+class UIFFactionRegistryDataAsset;
 class UMaterialInterface;
 class UTexture2D;
 
@@ -73,6 +74,14 @@ public:
 	/** Low-contrast text color for disabled buttons and unavailable actions. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Text")
 	FLinearColor TextMutedDisabled = FLinearColor(0.125f, 0.114f, 0.098f, 0.85f);
+
+	/** Default outline color applied to outlined sans-serif HUD labels. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Text")
+	FLinearColor TextOutlineColor = FLinearColor(0.f, 0.f, 0.f, 0.90f);
+
+	/** Shared faction visual & roster registry referenced by HUD team indicators. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Faction")
+	TObjectPtr<UIFFactionRegistryDataAsset> FactionRegistry;
 
 	/** Primary fill color for the Player's health bar. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Vitals")

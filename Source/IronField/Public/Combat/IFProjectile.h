@@ -98,69 +98,37 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Projectile|Components")
 	TObjectPtr<UProjectileMovementComponent> ProjectileMovement;
 
-	/** Emissive material applied to ProjectileMesh and tinted by team color. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UMaterialInterface> BoltCoreMaterial;
-
-	/** Niagara trail system used by Team A and neutral projectiles. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UNiagaraSystem> TrailVFXSystem;
-
-	/** Niagara trail system used by Team B projectiles (falls back to TrailVFXSystem if unset). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UNiagaraSystem> TrailVFXSystemTeamB;
-
-	/** Niagara burst system spawned on impact for Team A and neutral projectiles. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UNiagaraSystem> ImpactVFXSystem;
-
-	/** Niagara burst system spawned on impact for Team B projectiles. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UNiagaraSystem> ImpactVFXSystemTeamB;
-
-	/** Optional Cascade projectile/trail particle system (overrides Niagara ribbon trail when set). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UParticleSystem> CascadeTrailVFX;
-
-	/** Optional Cascade projectile/trail particle system for Team B (falls back to CascadeTrailVFX). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UParticleSystem> CascadeTrailVFXTeamB;
-
 	/** Uniform scale applied to CascadeTrailComponent. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX", meta = (ClampMin = "0.1"))
 	float CascadeTrailScale = 1.0f;
 
-	/** When true and CascadeTrailVFX is active, hides ProjectileMesh so the particle system provides the full projectile visual. */
+	/** When true and a Cascade trail is active, hides ProjectileMesh so the particle system provides the full projectile visual. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
 	bool bHideMeshWhenUsingCascadeTrail = false;
 
-	/** Optional Cascade impact explosion/burst particle system (overrides Niagara impact when set, pooled AutoRelease). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UParticleSystem> CascadeImpactVFX;
-
-	/** Optional Cascade impact particle system for Team B (falls back to CascadeImpactVFX). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	TSoftObjectPtr<UParticleSystem> CascadeImpactVFXTeamB;
-
-	/** Uniform scale applied to CascadeImpactVFX on detonation. */
+	/** Uniform scale applied to Cascade impact VFX on detonation. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX", meta = (ClampMin = "0.1"))
 	float CascadeImpactScale = 1.0f;
 
-	/** Core bolt color applied when fired by Team A. */
+	/** Optional per-team saved bolt Material Instances overriding DA_FactionRegistry. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	FLinearColor TeamABoltColor = FLinearColor(0.08f, 0.72f, 1.0f, 1.0f);
+	TMap<uint8, TSoftObjectPtr<UMaterialInterface>> TeamBoltMaterials;
 
-	/** Core bolt color applied when fired by Team B. */
+	/** Optional per-team Niagara trail systems overriding DA_FactionRegistry. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	FLinearColor TeamBBoltColor = FLinearColor(1.0f, 0.10f, 0.06f, 1.0f);
+	TMap<uint8, TSoftObjectPtr<UNiagaraSystem>> TeamTrailNiagaraVFX;
 
-	/** Core bolt color applied when fired by neutral sources. */
+	/** Optional per-team Niagara impact systems overriding DA_FactionRegistry. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
-	FLinearColor NeutralBoltColor = FLinearColor(0.95f, 0.68f, 0.18f, 1.0f);
+	TMap<uint8, TSoftObjectPtr<UNiagaraSystem>> TeamImpactNiagaraVFX;
 
-	/** Emissive brightness multiplier for the projectile core material. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX", meta = (ClampMin = "1.0"))
-	float BoltEmissiveIntensity = 8.0f;
+	/** Optional per-team Cascade trail systems overriding DA_FactionRegistry. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
+	TMap<uint8, TSoftObjectPtr<UParticleSystem>> TeamTrailCascadeVFX;
+
+	/** Optional per-team Cascade impact systems overriding DA_FactionRegistry. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Projectile|VFX")
+	TMap<uint8, TSoftObjectPtr<UParticleSystem>> TeamImpactCascadeVFX;
 
 	/** Default linear launch speed of this projectile (cm/s). */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Projectile", meta = (ClampMin = "100.0", DisplayName = "Projectile Speed (cm/s)"))
@@ -175,9 +143,6 @@ protected:
 	float MaxLifeSpanSeconds = 3.0f;
 
 private:
-	FLinearColor ResolveTeamBoltColor() const;
-	UNiagaraSystem* ResolveTeamVFXSystem(const TSoftObjectPtr<UNiagaraSystem>& DefaultSystem, const TSoftObjectPtr<UNiagaraSystem>& TeamBSystem) const;
-	UParticleSystem* ResolveTeamCascadeSystem(const TSoftObjectPtr<UParticleSystem>& DefaultSystem, const TSoftObjectPtr<UParticleSystem>& TeamBSystem) const;
 	void ApplyProjectileVisuals();
 	void SpawnImpactVFX(const FVector& Location, const FVector& Normal) const;
 	void ApplyDirectAndSplashDamage(AActor* DirectHitActor, const FVector& ImpactLocation);
@@ -199,9 +164,6 @@ private:
 		UPrimitiveComponent* OtherComp,
 		FVector NormalImpulse,
 		const FHitResult& Hit);
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> BoltMID;
 
 	TWeakObjectPtr<AActor> FiringOwner;
 	TWeakObjectPtr<AController> FiringInstigatorController;

@@ -136,25 +136,15 @@ void AIFEconomyBonusZone::ApplyPadVisuals()
 		GlowSlotIndex = (MatCount > 0) ? (MatCount - 1) : 0;
 	}
 
-	UMaterialInterface* BaseGlowMat = nullptr;
-	if (!PadGlowMaterial.IsNull())
+	const TSoftObjectPtr<UMaterialInterface>& SavedMatRef = (ResourceType == EIFResourceType::Power)
+		? PowerPadGlowMaterial
+		: SuppliesPadGlowMaterial;
+	if (!SavedMatRef.IsNull())
 	{
-		BaseGlowMat = PadGlowMaterial.LoadSynchronous();
-	}
-	if (!IsValid(BaseGlowMat))
-	{
-		BaseGlowMat = PadVisualMesh->GetMaterial(GlowSlotIndex);
-	}
-
-	if (IsValid(BaseGlowMat))
-	{
-		if (!IsValid(PadGlowMID) || PadGlowMID->Parent != BaseGlowMat)
+		if (UMaterialInterface* const SavedMat = SavedMatRef.LoadSynchronous(); IsValid(SavedMat))
 		{
-			PadGlowMID = UMaterialInstanceDynamic::Create(BaseGlowMat, this);
-		}
-		if (IsValid(PadGlowMID))
-		{
-			PadVisualMesh->SetMaterial(GlowSlotIndex, PadGlowMID);
+			PadGlowMID = nullptr;
+			PadVisualMesh->SetMaterial(GlowSlotIndex, SavedMat);
 			RefreshHighlightVisual();
 		}
 	}
@@ -162,26 +152,42 @@ void AIFEconomyBonusZone::ApplyPadVisuals()
 
 void AIFEconomyBonusZone::RefreshHighlightVisual()
 {
-	if (!IsValid(PadGlowMID))
+	const TSoftObjectPtr<UMaterialInterface>& SavedMatRef = (ResourceType == EIFResourceType::Power)
+		? PowerPadGlowMaterial
+		: SuppliesPadGlowMaterial;
+	if (SavedMatRef.IsNull() || !IsValid(PadVisualMesh))
 	{
 		return;
 	}
 
-	const FLinearColor ActiveColor = (ResourceType == EIFResourceType::Power)
-		? PowerPadColor
-		: SuppliesPadColor;
-
-	float IntensityScale = 1.0f;
-	if (HighlightState == EIFBonusPadHighlightState::Highlighted)
+	int32 GlowSlotIndex = PadVisualMesh->GetMaterialIndex(PadGlowSlotName);
+	if (GlowSlotIndex == INDEX_NONE)
 	{
-		IntensityScale = 2.4f;
-	}
-	else if (HighlightState == EIFBonusPadHighlightState::Dimmed)
-	{
-		IntensityScale = 0.22f;
+		const int32 MatCount = PadVisualMesh->GetNumMaterials();
+		GlowSlotIndex = (MatCount > 0) ? (MatCount - 1) : 0;
 	}
 
-	PadGlowMID->SetVectorParameterValue(TEXT("PadColor"), ActiveColor);
-	PadGlowMID->SetVectorParameterValue(TEXT("GlowColor"), ActiveColor);
-	PadGlowMID->SetScalarParameterValue(TEXT("EmissiveIntensity"), PadEmissiveIntensity * IntensityScale);
+	UMaterialInterface* const SavedMat = SavedMatRef.Get();
+	if (!IsValid(SavedMat))
+	{
+		return;
+	}
+
+	if (HighlightState == EIFBonusPadHighlightState::Normal)
+	{
+		PadGlowMID = nullptr;
+		PadVisualMesh->SetMaterial(GlowSlotIndex, SavedMat);
+		return;
+	}
+
+	if (!IsValid(PadGlowMID) || PadGlowMID->Parent != SavedMat)
+	{
+		PadGlowMID = UMaterialInstanceDynamic::Create(SavedMat, this);
+	}
+	if (IsValid(PadGlowMID))
+	{
+		const float IntensityScale = (HighlightState == EIFBonusPadHighlightState::Highlighted) ? 2.4f : 0.22f;
+		PadGlowMID->SetScalarParameterValue(TEXT("EmissiveIntensity"), PadEmissiveIntensity * IntensityScale);
+		PadVisualMesh->SetMaterial(GlowSlotIndex, PadGlowMID);
+	}
 }

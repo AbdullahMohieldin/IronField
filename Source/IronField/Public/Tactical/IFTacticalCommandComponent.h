@@ -189,6 +189,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
 	TSoftObjectPtr<UMaterialInterface> FiringArcMaterial;
 
+	/** Saved Material Instance for formation slot preview decals. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Tactical|Indicators")
+	TSoftObjectPtr<UMaterialInterface> SlotPreviewMaterial;
+
+	/** Saved Material Instance for Ranged unit firing arc decals. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Tactical|Indicators")
+	TSoftObjectPtr<UMaterialInterface> RangedRangeConeMaterial;
+
+	/** Saved Material Instance for Siege unit firing arc decals. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Tactical|Indicators")
+	TSoftObjectPtr<UMaterialInterface> SiegeRangeConeMaterial;
+
 	/** Tint color for the Marksman (Ranged) firing arc decal. */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
 	FLinearColor RangedFiringArcColor = FLinearColor(0.12f, 0.84f, 1.0f, 1.0f);

@@ -45,7 +45,7 @@ FSlateFontInfo UIFUIStyleDataAsset::MakeSansFont(FName TypefaceName, float Size,
 	if (OutlineSize > 0)
 	{
 		FontInfo.OutlineSettings.OutlineSize = OutlineSize;
-		FontInfo.OutlineSettings.OutlineColor = FLinearColor(0.f, 0.f, 0.f, 0.90f);
+		FontInfo.OutlineSettings.OutlineColor = TextOutlineColor;
 	}
 	return FontInfo;
 }

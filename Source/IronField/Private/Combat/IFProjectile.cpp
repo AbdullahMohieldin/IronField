@@ -6,6 +6,8 @@
 #include "Combat/IFProjectilePoolSubsystem.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/IFFactionRegistryDataAsset.h"
+#include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/OverlapResult.h"
@@ -342,85 +344,49 @@ void AIFProjectile::GatherProjectileAssetPaths(TArray<FSoftObjectPath>& OutAsset
 			OutAssetPaths.AddUnique(SoftPtr.ToSoftObjectPath());
 		}
 	};
-	AddPath(BoltCoreMaterial);
-	AddPath(TrailVFXSystem);
-	AddPath(TrailVFXSystemTeamB);
-	AddPath(ImpactVFXSystem);
-	AddPath(ImpactVFXSystemTeamB);
-	AddPath(CascadeTrailVFX);
-	AddPath(CascadeTrailVFXTeamB);
-	AddPath(CascadeImpactVFX);
-	AddPath(CascadeImpactVFXTeamB);
-}
-
-FLinearColor AIFProjectile::ResolveTeamBoltColor() const
-{
-	const uint8 RawTeamId = TeamID.GetId();
-	if (RawTeamId == IFTeamIds::TeamA)
-	{
-		return TeamABoltColor;
-	}
-	if (RawTeamId == IFTeamIds::TeamB)
-	{
-		return TeamBBoltColor;
-	}
-	return NeutralBoltColor;
-}
-
-UNiagaraSystem* AIFProjectile::ResolveTeamVFXSystem(
-	const TSoftObjectPtr<UNiagaraSystem>& DefaultSystem,
-	const TSoftObjectPtr<UNiagaraSystem>& TeamBSystem) const
-{
-	const TSoftObjectPtr<UNiagaraSystem>& ChosenRef = (TeamID.GetId() == IFTeamIds::TeamB && !TeamBSystem.IsNull())
-		? TeamBSystem
-		: DefaultSystem;
-
-	return ChosenRef.Get();
-}
-
-UParticleSystem* AIFProjectile::ResolveTeamCascadeSystem(
-	const TSoftObjectPtr<UParticleSystem>& DefaultSystem,
-	const TSoftObjectPtr<UParticleSystem>& TeamBSystem) const
-{
-	const TSoftObjectPtr<UParticleSystem>& ChosenRef = (TeamID.GetId() == IFTeamIds::TeamB && !TeamBSystem.IsNull())
-		? TeamBSystem
-		: DefaultSystem;
-
-	return ChosenRef.Get();
+	for (const TPair<uint8, TSoftObjectPtr<UMaterialInterface>>& Pair : TeamBoltMaterials) { AddPath(Pair.Value); }
+	for (const TPair<uint8, TSoftObjectPtr<UNiagaraSystem>>& Pair : TeamTrailNiagaraVFX) { AddPath(Pair.Value); }
+	for (const TPair<uint8, TSoftObjectPtr<UNiagaraSystem>>& Pair : TeamImpactNiagaraVFX) { AddPath(Pair.Value); }
+	for (const TPair<uint8, TSoftObjectPtr<UParticleSystem>>& Pair : TeamTrailCascadeVFX) { AddPath(Pair.Value); }
+	for (const TPair<uint8, TSoftObjectPtr<UParticleSystem>>& Pair : TeamImpactCascadeVFX) { AddPath(Pair.Value); }
 }
 
 void AIFProjectile::ApplyProjectileVisuals()
 {
-	const FLinearColor BoltColor = ResolveTeamBoltColor();
+	const uint8 RawTeamId = TeamID.GetId();
+	const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld());
+	const FIFFactionConfig* const FactionConfig = Registry ? &Registry->GetFactionConfig(RawTeamId) : nullptr;
+	const FLinearColor BoltColor = FactionConfig ? FactionConfig->EnergyAccentColor : FLinearColor::White;
 
 	if (IsValid(ProjectileMesh))
 	{
-		UMaterialInterface* const BaseMat = BoltCoreMaterial.Get();
-
-		if (IsValid(BaseMat))
+		UMaterialInterface* SavedBoltMat = nullptr;
+		if (const TSoftObjectPtr<UMaterialInterface>* const OverrideMat = TeamBoltMaterials.Find(RawTeamId);
+			OverrideMat && OverrideMat->IsValid())
 		{
-			if (!IsValid(BoltMID) || BoltMID->Parent != BaseMat)
-			{
-				BoltMID = UMaterialInstanceDynamic::Create(BaseMat, this);
-				if (IsValid(BoltMID))
-				{
-					ProjectileMesh->SetMaterial(0, BoltMID);
-				}
-			}
+			SavedBoltMat = OverrideMat->Get();
 		}
-		else if (!IsValid(BoltMID))
+		else if (FactionConfig && IsValid(FactionConfig->ProjectileBoltMaterial))
 		{
-			BoltMID = ProjectileMesh->CreateAndSetMaterialInstanceDynamic(0);
+			SavedBoltMat = FactionConfig->ProjectileBoltMaterial;
 		}
 
-		if (IsValid(BoltMID))
+		if (IsValid(SavedBoltMat))
 		{
-			BoltMID->SetVectorParameterValue(TEXT("BoltColor"), BoltColor);
-			BoltMID->SetScalarParameterValue(TEXT("EmissiveIntensity"), BoltEmissiveIntensity);
+			ProjectileMesh->SetMaterial(0, SavedBoltMat);
 		}
 	}
 
-	UParticleSystem* const CascadeTrailAsset = ResolveTeamCascadeSystem(CascadeTrailVFX, CascadeTrailVFXTeamB);
+	UParticleSystem* CascadeTrailAsset = nullptr;
+	if (const TSoftObjectPtr<UParticleSystem>* const OverrideCascade = TeamTrailCascadeVFX.Find(RawTeamId);
+		OverrideCascade && OverrideCascade->IsValid())
+	{
+		CascadeTrailAsset = OverrideCascade->Get();
+	}
+	else if (FactionConfig && IsValid(FactionConfig->ProjectileTrailCascade))
+	{
+		CascadeTrailAsset = FactionConfig->ProjectileTrailCascade;
+	}
 	const bool bUseCascadeTrail = IsValid(CascadeTrailAsset) && IsValid(CascadeTrailComponent);
 
 	if (IsValid(ProjectileMesh))
@@ -434,10 +400,7 @@ void AIFProjectile::ApplyProjectileVisuals()
 		{
 			TrailEffectComponent->DeactivateImmediate();
 		}
-		if (CascadeTrailComponent->Template != CascadeTrailAsset)
-		{
-			CascadeTrailComponent->SetTemplate(CascadeTrailAsset);
-		}
+		CascadeTrailComponent->SetTemplate(CascadeTrailAsset);
 		CascadeTrailComponent->SetRelativeScale3D(FVector(FMath::Max(0.1f, CascadeTrailScale)));
 		CascadeTrailComponent->ResetParticles(true);
 		CascadeTrailComponent->ActivateSystem(true);
@@ -448,12 +411,19 @@ void AIFProjectile::ApplyProjectileVisuals()
 		{
 			CascadeTrailComponent->DeactivateImmediate();
 		}
-		if (UNiagaraSystem* const TrailAsset = ResolveTeamVFXSystem(TrailVFXSystem, TrailVFXSystemTeamB))
+		UNiagaraSystem* TrailAsset = nullptr;
+		if (const TSoftObjectPtr<UNiagaraSystem>* const OverrideNiagara = TeamTrailNiagaraVFX.Find(RawTeamId);
+			OverrideNiagara && OverrideNiagara->IsValid())
 		{
-			if (TrailEffectComponent->GetAsset() != TrailAsset)
-			{
-				TrailEffectComponent->SetAsset(TrailAsset);
-			}
+			TrailAsset = OverrideNiagara->Get();
+		}
+		else if (FactionConfig && IsValid(FactionConfig->ProjectileTrailNiagara))
+		{
+			TrailAsset = FactionConfig->ProjectileTrailNiagara;
+		}
+		if (IsValid(TrailAsset))
+		{
+			TrailEffectComponent->SetAsset(TrailAsset);
 			TrailEffectComponent->SetColorParameter(TEXT("TeamColor"), BoltColor);
 			TrailEffectComponent->Activate(true);
 		}
@@ -468,10 +438,23 @@ void AIFProjectile::SpawnImpactVFX(const FVector& Location, const FVector& Norma
 		return;
 	}
 
+	const uint8 RawTeamId = TeamID.GetId();
+	const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(World);
+	const FIFFactionConfig* const FactionConfig = Registry ? &Registry->GetFactionConfig(RawTeamId) : nullptr;
 	const FRotator SpawnRot = Normal.IsNearlyZero() ? GetActorRotation() : Normal.Rotation();
 	const FVector SpawnLoc = Location + Normal.GetSafeNormal() * 10.f;
 
-	if (UParticleSystem* const CascadeImpact = ResolveTeamCascadeSystem(CascadeImpactVFX, CascadeImpactVFXTeamB))
+	UParticleSystem* CascadeImpact = nullptr;
+	if (const TSoftObjectPtr<UParticleSystem>* const OverrideCascade = TeamImpactCascadeVFX.Find(RawTeamId);
+		OverrideCascade && OverrideCascade->IsValid())
+	{
+		CascadeImpact = OverrideCascade->Get();
+	}
+	else if (FactionConfig && IsValid(FactionConfig->ProjectileImpactCascade))
+	{
+		CascadeImpact = FactionConfig->ProjectileImpactCascade;
+	}
+	if (IsValid(CascadeImpact))
 	{
 		UGameplayStatics::SpawnEmitterAtLocation(
 			World,
@@ -485,7 +468,16 @@ void AIFProjectile::SpawnImpactVFX(const FVector& Location, const FVector& Norma
 		return;
 	}
 
-	UNiagaraSystem* const ImpactAsset = ResolveTeamVFXSystem(ImpactVFXSystem, ImpactVFXSystemTeamB);
+	UNiagaraSystem* ImpactAsset = nullptr;
+	if (const TSoftObjectPtr<UNiagaraSystem>* const OverrideNiagara = TeamImpactNiagaraVFX.Find(RawTeamId);
+		OverrideNiagara && OverrideNiagara->IsValid())
+	{
+		ImpactAsset = OverrideNiagara->Get();
+	}
+	else if (FactionConfig && IsValid(FactionConfig->ProjectileImpactNiagara))
+	{
+		ImpactAsset = FactionConfig->ProjectileImpactNiagara;
+	}
 	if (!IsValid(ImpactAsset))
 	{
 		return;
@@ -501,7 +493,8 @@ void AIFProjectile::SpawnImpactVFX(const FVector& Location, const FVector& Norma
 		false,
 		ENCPoolMethod::AutoRelease))
 	{
-		Effect->SetColorParameter(TEXT("TeamColor"), ResolveTeamBoltColor());
+		const FLinearColor ImpactColor = FactionConfig ? FactionConfig->EnergyAccentColor : FLinearColor::White;
+		Effect->SetColorParameter(TEXT("TeamColor"), ImpactColor);
 		Effect->Activate(true);
 	}
 }

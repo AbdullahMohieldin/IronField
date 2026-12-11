@@ -22,48 +22,6 @@ class UStaticMeshComponent;
 class UWidgetComponent;
 struct FStreamableHandle;
 
-USTRUCT(BlueprintType)
-struct IRONFIELD_API FIFStructureMaterialPalette
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
-	FLinearColor ArmorBaseColor = FLinearColor(0.36f, 0.40f, 0.46f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
-	FLinearColor ArmorGroundTint = FLinearColor(0.11f, 0.12f, 0.14f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
-	float ArmorMetallic = 0.44f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
-	float ArmorRoughnessMin = 0.36f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Armor")
-	float ArmorRoughnessMax = 0.58f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Plinth")
-	FLinearColor PlinthBaseColor = FLinearColor(0.10f, 0.11f, 0.125f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Plinth")
-	FLinearColor PlinthGroundTint = FLinearColor(0.055f, 0.06f, 0.065f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Trim")
-	FLinearColor TrimBaseColor = FLinearColor(0.36f, 0.24f, 0.095f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Trim")
-	FLinearColor TrimGroundTint = FLinearColor(0.15f, 0.10f, 0.05f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Trim")
-	float TrimMetallic = 0.88f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Glow")
-	FLinearColor GlowColor = FLinearColor(0.04f, 0.55f, 1.0f, 1.0f);
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Glow")
-	float GlowEmissiveIntensity = 2.6f;
-};
-
 /**
  * Base class for tactical RTS structures (Keep, Barracks, Farm, GoldMine, WallSegment, WallCorner, Gate, GuardTower).
  * Zero idle tick, event-driven health/destruction, data-driven footprint collision with NavMesh carving,
@@ -282,18 +240,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
 	FLinearColor NeutralHealthBarColor = FLinearColor(0.254f, 0.235f, 0.198f, 1.0f);
 
-	/** Team A material tint and emissive glow overrides applied to named Citadel material slots. */
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
-	FIFStructureMaterialPalette TeamAPalette;
-
-	/** Team B material tint and emissive glow overrides applied to named Citadel material slots. */
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
-	FIFStructureMaterialPalette TeamBPalette;
-
-	/** Neutral material tint and emissive glow overrides applied to named Citadel material slots. */
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Visuals")
-	FIFStructureMaterialPalette NeutralPalette;
-
 	/** Ground selection outline mesh displayed when selected or targeted in Tactical mode. */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TSoftObjectPtr<UStaticMesh> SelectionRingMesh;
@@ -327,11 +273,7 @@ private:
 	void RequestStructureAssets();
 	void HandleStructureAssetsLoaded();
 	void ApplyTeamMaterialPalette();
-	const FIFStructureMaterialPalette& ResolveTeamMaterialPalette() const;
 	void EnforceCameraIgnoreOnVisuals();
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> TeamMaterialMIDs;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SelectionOutlineMID;

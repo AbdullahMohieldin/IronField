@@ -17,6 +17,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Core/IFFactionRegistryDataAsset.h"
+#include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/CollisionProfile.h"
@@ -195,8 +197,12 @@ void AIFUnitCharacter::BeginPlay()
 		if (UIFVitalBarsWidget* const OverheadWidget = Cast<UIFVitalBarsWidget>(OverheadWidgetComponent->GetUserWidgetObject()))
 		{
 			OverheadWidget->BindToVitalComponents(GetHealthComponent(), StaminaComponent);
-			OverheadWidget->SetHealthBarColor(
-				(GetGenericTeamId().GetId() == IFTeamIds::TeamA) ? AllyHealthBarColor : EnemyHealthBarColor);
+			FLinearColor BarColor = (GetGenericTeamId().GetId() == IFTeamIds::TeamA) ? AllyHealthBarColor : EnemyHealthBarColor;
+			if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld()))
+			{
+				BarColor = Registry->GetFactionConfig(GetGenericTeamId()).HealthBarColor;
+			}
+			OverheadWidget->SetHealthBarColor(BarColor);
 		}
 	}
 	UpdateOverheadWidgetVisibility();

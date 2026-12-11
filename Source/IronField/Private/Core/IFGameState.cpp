@@ -3,8 +3,11 @@
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
 #include "Combat/IFTeamTypes.h"
+#include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameMode.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 
 void AIFGameState::ApplyMatchResult(EIFGameResult NewResult, EIFMatchEndReason NewReason)
 {
@@ -162,4 +165,32 @@ AIFTerritory* AIFGameState::FindNearestOwnedTerritoryWithKeep(FGenericTeamId Tea
 	}
 
 	return BestTerritory;
+}
+
+const UIFFactionRegistryDataAsset* AIFGameState::ResolveFactionRegistry(const UWorld* World)
+{
+	if (!IsValid(World))
+	{
+		return nullptr;
+	}
+
+	if (const AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
+	{
+		return GS->GetFactionRegistry();
+	}
+
+	// Editor OnConstruction has no live GameState instance; read from WorldSettings' DefaultGameMode CDO.
+	if (const AWorldSettings* const WS = World->GetWorldSettings(); IsValid(WS) && IsValid(WS->DefaultGameMode))
+	{
+		if (const AGameModeBase* const DefaultGM = WS->DefaultGameMode->GetDefaultObject<AGameModeBase>();
+			IsValid(DefaultGM) && IsValid(DefaultGM->GameStateClass))
+		{
+			if (const AIFGameState* const DefaultGS = Cast<AIFGameState>(DefaultGM->GameStateClass->GetDefaultObject()))
+			{
+				return DefaultGS->GetFactionRegistry();
+			}
+		}
+	}
+
+	return nullptr;
 }

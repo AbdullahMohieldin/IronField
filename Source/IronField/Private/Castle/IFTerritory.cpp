@@ -1,11 +1,11 @@
 #include "Castle/IFTerritory.h"
-#include "Castle/IFFactionColors.h"
 
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameMode.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
@@ -41,8 +41,6 @@ namespace
 AIFTerritory::AIFTerritory()
 {
 	PrimaryActorTick.bCanEverTick = false;
-	TeamARingColor = IFFactionColors::DawnEnergy;
-	TeamBRingColor = IFFactionColors::DuskEnergy;
 
 	TerritoryRoot = CreateDefaultSubobject<USceneComponent>(TEXT("TerritoryRoot"));
 	SetRootComponent(TerritoryRoot);
@@ -97,6 +95,7 @@ void AIFTerritory::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	UpdatePerimeterGeometry();
+	ApplyFactionVisuals();
 }
 
 void AIFTerritory::BeginPlay()
@@ -728,28 +727,14 @@ void AIFTerritory::UpdatePerimeterGeometry()
 
 void AIFTerritory::ApplyFactionVisuals()
 {
-	auto ResolveLoadedMaterial = [](const TSoftObjectPtr<UMaterialInterface>& SoftMat) -> UMaterialInterface*
-	{
-		return SoftMat.IsNull() ? nullptr : SoftMat.Get();
-	};
-
-	const uint8 RawTeamId = TeamID.GetId();
 	UMaterialInterface* BorderMat = nullptr;
 	UMaterialInterface* FlagMat = nullptr;
-	if (RawTeamId == IFTeamIds::TeamA)
+
+	if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld()))
 	{
-		BorderMat = ResolveLoadedMaterial(TeamABorderMaterial);
-		FlagMat = ResolveLoadedMaterial(TeamAFlagMaterial);
-	}
-	else if (RawTeamId == IFTeamIds::TeamB)
-	{
-		BorderMat = ResolveLoadedMaterial(TeamBBorderMaterial);
-		FlagMat = ResolveLoadedMaterial(TeamBFlagMaterial);
-	}
-	else
-	{
-		BorderMat = ResolveLoadedMaterial(NeutralBorderMaterial);
-		FlagMat = ResolveLoadedMaterial(NeutralFlagMaterial);
+		const FIFFactionConfig& Config = Registry->GetFactionConfig(TeamID);
+		BorderMat = Config.TerritoryBorderMaterial.Get();
+		FlagMat = Config.TerritoryFlagMaterial.Get();
 	}
 
 	if (IsValid(BorderMat))
@@ -831,45 +816,16 @@ void AIFTerritory::UpdateFlagRingMaterial()
 
 FLinearColor AIFTerritory::GetTeamRingColor(FGenericTeamId InTeamID) const
 {
-	const uint8 RawId = InTeamID.GetId();
-	if (RawId == IFTeamIds::TeamA)
+	if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld()))
 	{
-		return TeamARingColor;
+		return Registry->GetFactionConfig(InTeamID).TerritoryRingColor;
 	}
-	if (RawId == IFTeamIds::TeamB)
-	{
-		return TeamBRingColor;
-	}
-	return NeutralRingColor;
+	return FallbackRingColor;
 }
 
 void AIFTerritory::RequestTerritoryAssets()
 {
 	TArray<FSoftObjectPath> AssetPaths;
-	if (!TeamABorderMaterial.IsNull())
-	{
-		AssetPaths.AddUnique(TeamABorderMaterial.ToSoftObjectPath());
-	}
-	if (!TeamBBorderMaterial.IsNull())
-	{
-		AssetPaths.AddUnique(TeamBBorderMaterial.ToSoftObjectPath());
-	}
-	if (!NeutralBorderMaterial.IsNull())
-	{
-		AssetPaths.AddUnique(NeutralBorderMaterial.ToSoftObjectPath());
-	}
-	if (!TeamAFlagMaterial.IsNull())
-	{
-		AssetPaths.AddUnique(TeamAFlagMaterial.ToSoftObjectPath());
-	}
-	if (!TeamBFlagMaterial.IsNull())
-	{
-		AssetPaths.AddUnique(TeamBFlagMaterial.ToSoftObjectPath());
-	}
-	if (!NeutralFlagMaterial.IsNull())
-	{
-		AssetPaths.AddUnique(NeutralFlagMaterial.ToSoftObjectPath());
-	}
 	if (!FlagCaptureRingMaterial.IsNull())
 	{
 		AssetPaths.AddUnique(FlagCaptureRingMaterial.ToSoftObjectPath());

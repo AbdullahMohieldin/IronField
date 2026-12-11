@@ -1,5 +1,4 @@
 #include "Castle/IFStructure.h"
-#include "Castle/IFFactionColors.h"
 
 AIFStructure::FOnAnyStructureDamaged AIFStructure::OnAnyStructureDamaged;
 
@@ -14,6 +13,7 @@ AIFStructure::FOnAnyStructureDamaged AIFStructure::OnAnyStructureDamaged;
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Economy/IFEconomySubsystem.h"
@@ -105,48 +105,6 @@ AIFStructure::AIFStructure()
 	SelectionRingComponent->SetCastShadow(false);
 	SelectionRingComponent->bReceivesDecals = false;
 	SelectionRingComponent->SetVisibility(false);
-
-	// Dawn: warm ivory enameled armor, silver stone footings, gold and cyan accents.
-	TeamAPalette.ArmorBaseColor = FLinearColor(0.80f, 0.79f, 0.73f);
-	TeamAPalette.ArmorGroundTint = FLinearColor(0.42f, 0.44f, 0.46f);
-	TeamAPalette.ArmorMetallic = 0.24f;
-	TeamAPalette.ArmorRoughnessMin = 0.36f;
-	TeamAPalette.ArmorRoughnessMax = 0.57f;
-	TeamAPalette.PlinthBaseColor = FLinearColor(0.43f, 0.48f, 0.54f);
-	TeamAPalette.PlinthGroundTint = FLinearColor(0.22f, 0.25f, 0.28f);
-	TeamAPalette.TrimBaseColor = FLinearColor(0.72f, 0.44f, 0.14f);
-	TeamAPalette.TrimGroundTint = FLinearColor(0.33f, 0.19f, 0.055f);
-	TeamAPalette.TrimMetallic = 0.82f;
-	TeamAPalette.GlowColor = IFFactionColors::DawnEnergy;
-	TeamAPalette.GlowEmissiveIntensity = 2.8f;
-
-	// Dusk: charcoal panels and dark iron. The trim is lighter than the armor so the bevels read from above.
-	TeamBPalette.ArmorBaseColor = FLinearColor(0.052f, 0.060f, 0.075f);
-	TeamBPalette.ArmorGroundTint = FLinearColor(0.024f, 0.028f, 0.037f);
-	TeamBPalette.ArmorMetallic = 0.36f;
-	TeamBPalette.ArmorRoughnessMin = 0.36f;
-	TeamBPalette.ArmorRoughnessMax = 0.56f;
-	TeamBPalette.PlinthBaseColor = FLinearColor(0.043f, 0.049f, 0.062f);
-	TeamBPalette.PlinthGroundTint = FLinearColor(0.021f, 0.025f, 0.031f);
-	TeamBPalette.TrimBaseColor = FLinearColor(0.135f, 0.157f, 0.188f);
-	TeamBPalette.TrimGroundTint = FLinearColor(0.066f, 0.076f, 0.094f);
-	TeamBPalette.TrimMetallic = 0.77f;
-	TeamBPalette.GlowColor = IFFactionColors::DuskEnergy;
-	TeamBPalette.GlowEmissiveIntensity = 2.8f;
-
-	// Neutral: Weathered neutral slate gray armor, dark iron trim, muted amber glow.
-	NeutralPalette.ArmorBaseColor = FLinearColor(0.18f, 0.195f, 0.21f, 1.0f);
-	NeutralPalette.ArmorGroundTint = FLinearColor(0.075f, 0.08f, 0.08f, 1.0f);
-	NeutralPalette.ArmorMetallic = 0.38f;
-	NeutralPalette.ArmorRoughnessMin = 0.40f;
-	NeutralPalette.ArmorRoughnessMax = 0.64f;
-	NeutralPalette.PlinthBaseColor = FLinearColor(0.09f, 0.09f, 0.095f, 1.0f);
-	NeutralPalette.PlinthGroundTint = FLinearColor(0.05f, 0.05f, 0.05f, 1.0f);
-	NeutralPalette.TrimBaseColor = FLinearColor(0.18f, 0.17f, 0.16f, 1.0f);
-	NeutralPalette.TrimGroundTint = FLinearColor(0.08f, 0.075f, 0.07f, 1.0f);
-	NeutralPalette.TrimMetallic = 0.80f;
-	NeutralPalette.GlowColor = FLinearColor(0.85f, 0.60f, 0.20f, 1.0f);
-	NeutralPalette.GlowEmissiveIntensity = 1.6f;
 }
 
 void AIFStructure::InitializeStructure(
@@ -938,7 +896,11 @@ void AIFStructure::RefreshOverheadWidget()
 
 		FLinearColor BarColor = NeutralHealthBarColor;
 		const uint8 RawTeamId = TeamID.GetId();
-		if (RawTeamId == IFTeamIds::TeamA)
+		if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld()))
+		{
+			BarColor = Registry->GetFactionConfig(RawTeamId).HealthBarColor;
+		}
+		else if (RawTeamId == IFTeamIds::TeamA)
 		{
 			BarColor = TeamAHealthBarColor;
 		}
@@ -1149,20 +1111,6 @@ void AIFStructure::HandleStructureAssetsLoaded()
 	RefreshSelectionRingVisual();
 }
 
-const FIFStructureMaterialPalette& AIFStructure::ResolveTeamMaterialPalette() const
-{
-	const uint8 RawTeamId = TeamID.GetId();
-	if (RawTeamId == IFTeamIds::TeamA)
-	{
-		return TeamAPalette;
-	}
-	if (RawTeamId == IFTeamIds::TeamB)
-	{
-		return TeamBPalette;
-	}
-	return NeutralPalette;
-}
-
 void AIFStructure::ApplyTeamMaterialPalette()
 {
 	if (!IsValid(VisualRoot))
@@ -1170,36 +1118,17 @@ void AIFStructure::ApplyTeamMaterialPalette()
 		return;
 	}
 
-	const FIFStructureMaterialPalette& Palette = ResolveTeamMaterialPalette();
-
-	static const FName ArmorSlotA(TEXT("MAT_Citadel_Armor"));
-	static const FName ArmorSlotB(TEXT("MAT_SciFi_Armor_Primary"));
-	static const FName PlinthSlotA(TEXT("MAT_Citadel_Plinth"));
-	static const FName PlinthSlotB(TEXT("MAT_SciFi_Base_Composite"));
-	static const FName TrimSlotA(TEXT("MAT_Citadel_BronzeTrim"));
-	static const FName TrimSlotB(TEXT("MAT_SciFi_Trim_Steel"));
-	static const FName GlowSlotA(TEXT("TeamGlow"));
-	static const FName GlowSlotB(TEXT("MAT_SciFi_Emissive_Team"));
-
-	static const FName ParamBaseColor(TEXT("BaseColor"));
-	static const FName ParamGroundTint(TEXT("GroundTint"));
-	static const FName ParamMetallic(TEXT("Metallic"));
-	static const FName ParamRoughnessMin(TEXT("RoughnessMin"));
-	static const FName ParamRoughnessMax(TEXT("RoughnessMax"));
-	static const FName ParamTeamGlowColor(TEXT("TeamGlowColor"));
-	static const FName ParamEmissiveIntensity(TEXT("EmissiveIntensity"));
-
-	TeamMaterialMIDs.Reset();
-
-	auto GetOrCreateSlotMID = [](UStaticMeshComponent* MeshComp, int32 SlotIdx) -> UMaterialInstanceDynamic*
+	const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld());
+	if (!IsValid(Registry))
 	{
-		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(MeshComp->GetMaterial(SlotIdx));
-		if (!IsValid(MID))
-		{
-			MID = MeshComp->CreateAndSetMaterialInstanceDynamic(SlotIdx);
-		}
-		return MID;
-	};
+		return;
+	}
+
+	const FIFFactionConfig& Config = Registry->GetFactionConfig(TeamID);
+	if (Config.StructureSlotMaterials.IsEmpty())
+	{
+		return;
+	}
 
 	TArray<USceneComponent*> VisualChildren;
 	VisualRoot->GetChildrenComponents(true, VisualChildren);
@@ -1214,46 +1143,10 @@ void AIFStructure::ApplyTeamMaterialPalette()
 		const TArray<FName> SlotNames = MeshComp->GetMaterialSlotNames();
 		for (int32 SlotIdx = 0; SlotIdx < SlotNames.Num(); ++SlotIdx)
 		{
-			const FName SlotName = SlotNames[SlotIdx];
-			if (SlotName == ArmorSlotA || SlotName == ArmorSlotB)
+			if (const TObjectPtr<UMaterialInterface>* const FoundMat = Config.StructureSlotMaterials.Find(SlotNames[SlotIdx]);
+				FoundMat && IsValid(*FoundMat))
 			{
-				if (UMaterialInstanceDynamic* const MID = GetOrCreateSlotMID(MeshComp, SlotIdx))
-				{
-					MID->SetVectorParameterValue(ParamBaseColor, Palette.ArmorBaseColor);
-					MID->SetVectorParameterValue(ParamGroundTint, Palette.ArmorGroundTint);
-					MID->SetScalarParameterValue(ParamMetallic, Palette.ArmorMetallic);
-					MID->SetScalarParameterValue(ParamRoughnessMin, Palette.ArmorRoughnessMin);
-					MID->SetScalarParameterValue(ParamRoughnessMax, Palette.ArmorRoughnessMax);
-					TeamMaterialMIDs.Add(MID);
-				}
-			}
-			else if (SlotName == PlinthSlotA || SlotName == PlinthSlotB)
-			{
-				if (UMaterialInstanceDynamic* const MID = GetOrCreateSlotMID(MeshComp, SlotIdx))
-				{
-					MID->SetVectorParameterValue(ParamBaseColor, Palette.PlinthBaseColor);
-					MID->SetVectorParameterValue(ParamGroundTint, Palette.PlinthGroundTint);
-					TeamMaterialMIDs.Add(MID);
-				}
-			}
-			else if (SlotName == TrimSlotA || SlotName == TrimSlotB)
-			{
-				if (UMaterialInstanceDynamic* const MID = GetOrCreateSlotMID(MeshComp, SlotIdx))
-				{
-					MID->SetVectorParameterValue(ParamBaseColor, Palette.TrimBaseColor);
-					MID->SetVectorParameterValue(ParamGroundTint, Palette.TrimGroundTint);
-					MID->SetScalarParameterValue(ParamMetallic, Palette.TrimMetallic);
-					TeamMaterialMIDs.Add(MID);
-				}
-			}
-			else if (SlotName == GlowSlotA || SlotName == GlowSlotB)
-			{
-				if (UMaterialInstanceDynamic* const MID = GetOrCreateSlotMID(MeshComp, SlotIdx))
-				{
-					MID->SetVectorParameterValue(ParamTeamGlowColor, Palette.GlowColor);
-					MID->SetScalarParameterValue(ParamEmissiveIntensity, Palette.GlowEmissiveIntensity);
-					TeamMaterialMIDs.Add(MID);
-				}
+				MeshComp->SetMaterial(SlotIdx, *FoundMat);
 			}
 		}
 	}

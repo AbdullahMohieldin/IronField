@@ -159,36 +159,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Capture", meta = (ClampMin = "0.02", DisplayName = "Capture Tick Interval (s)"))
 	float CaptureTickIntervalSeconds = 0.05f;
 
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> TeamABorderMaterial;
-
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> TeamBBorderMaterial;
-
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> NeutralBorderMaterial;
-
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> TeamAFlagMaterial;
-
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> TeamBFlagMaterial;
-
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> NeutralFlagMaterial;
-
 	/** Radial capture ring material driving CaptureProgress, BaseRingColor, FillRingColor, and IsContested. */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	TSoftObjectPtr<UMaterialInterface> FlagCaptureRingMaterial;
 
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	FLinearColor TeamARingColor;
-
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	FLinearColor TeamBRingColor;
-
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	FLinearColor NeutralRingColor = FLinearColor(0.75f, 0.78f, 0.82f, 1.0f);
+	FLinearColor FallbackRingColor = FLinearColor(0.75f, 0.78f, 0.82f, 1.0f);
 
 private:
 	UFUNCTION()

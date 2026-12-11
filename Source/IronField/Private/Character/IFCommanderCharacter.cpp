@@ -5,7 +5,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameMode.h"
+#include "Core/IFGameState.h"
 #include "Core/IFLog.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
@@ -96,7 +98,12 @@ void AIFCommanderCharacter::BeginPlay()
 		{
 			// Keep Commander stamina hidden from overhead UI; only bind health.
 			OverheadWidget->BindToVitalComponents(GetHealthComponent(), nullptr);
-			OverheadWidget->SetHealthBarColor(CommanderHealthBarColor);
+			FLinearColor BarColor = CommanderHealthBarColor;
+			if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld()))
+			{
+				BarColor = Registry->GetFactionConfig(GetGenericTeamId()).HealthBarColor;
+			}
+			OverheadWidget->SetHealthBarColor(BarColor);
 		}
 	}
 

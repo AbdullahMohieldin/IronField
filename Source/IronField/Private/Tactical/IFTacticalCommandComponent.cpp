@@ -171,7 +171,9 @@ void UIFTacticalCommandComponent::RequestTacticalAssets()
 	AddIfValid(FormationLineAction);
 	AddIfValid(FormationSquareAction);
 	AddIfValid(FormationCircleAction);
-	AddIfValid(FiringArcMaterial);
+	AddIfValid(SlotPreviewMaterial);
+	AddIfValid(RangedRangeConeMaterial);
+	AddIfValid(SiegeRangeConeMaterial);
 	AddIfValid(MoveOrderCascadeVFX);
 	AddIfValid(AttackOrderCascadeVFX);
 	AddIfValid(FollowOrderCascadeVFX);
@@ -1672,7 +1674,7 @@ void UIFTacticalCommandComponent::CleanupOrderMarkerVFX()
 
 void UIFTacticalCommandComponent::WarmFormationPreviewDecals()
 {
-	if (!bIsTacticalModeActive || !IsValid(TacticalCameraRig) || !FiringArcMaterial.IsValid())
+	if (!bIsTacticalModeActive || !IsValid(TacticalCameraRig) || !SlotPreviewMaterial.IsValid())
 	{
 		return;
 	}
@@ -1694,7 +1696,9 @@ UDecalComponent* UIFTacticalCommandComponent::GetOrCreateIndicatorDecal(
 		return Decals[Index];
 	}
 
-	UMaterialInterface* const Material = FiringArcMaterial.Get();
+	UMaterialInterface* const Material = bSlotPreview
+		? SlotPreviewMaterial.Get()
+		: RangedRangeConeMaterial.Get();
 	AIFTacticalCameraRig* const Rig = TacticalCameraRig;
 	if (!IsValid(Material) || !IsValid(Rig))
 	{
@@ -1711,18 +1715,8 @@ UDecalComponent* UIFTacticalCommandComponent::GetOrCreateIndicatorDecal(
 	Decal->SortOrder = bSlotPreview ? 3 : 2;
 	Decal->SetVisibility(false);
 	Decal->SetupAttachment(Rig->GetRootComponent());
-	if (bSlotPreview && !IsValid(FormationPreviewMaterial))
-	{
-		FormationPreviewMaterial = UMaterialInstanceDynamic::Create(Material, this);
-		if (IsValid(FormationPreviewMaterial))
-		{
-			FormationPreviewMaterial->SetScalarParameterValue(TEXT("SlotPreview"), 1.f);
-			FormationPreviewMaterial->SetScalarParameterValue(TEXT("FillOpacity"), 0.28f);
-			FormationPreviewMaterial->SetScalarParameterValue(TEXT("BorderIntensity"), 0.95f);
-			FormationPreviewMaterial->SetVectorParameterValue(TEXT("ArcColor"), FLinearColor(0.34f, 0.85f, 1.f));
-		}
-	}
-	UMaterialInterface* const IndicatorMaterial = bSlotPreview ? FormationPreviewMaterial.Get()
+	UMaterialInterface* const IndicatorMaterial = bSlotPreview
+		? Material
 		: UMaterialInstanceDynamic::Create(Material, Decal);
 	if (!IsValid(IndicatorMaterial))
 	{
@@ -1785,13 +1779,22 @@ void UIFTacticalCommandComponent::RefreshFiringArcIndicators()
 			}
 			const double ProjectionRadius = Range / ArcRimRatio;
 			Decal->SetWorldScale3D(FVector(FiringArcProjectionDepthCm, ProjectionRadius, ProjectionRadius));
-			if (UMaterialInstanceDynamic* const MID = Cast<UMaterialInstanceDynamic>(Decal->GetDecalMaterial()))
+			UMaterialInterface* const DesiredConeMat = Unit->IsSiegeUnit()
+				? SiegeRangeConeMaterial.Get()
+				: RangedRangeConeMaterial.Get();
+			if (IsValid(DesiredConeMat))
 			{
-				MID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), FMath::DegreesToRadians(Unit->GetFireArcHalfAngleDeg()));
-				MID->SetScalarParameterValue(TEXT("InnerRangeRatio"), Unit->GetMinAttackRange() / Range);
-				MID->SetScalarParameterValue(TEXT("FillOpacity"), Unit->IsSiegeUnit() ? 0.065f : 0.035f);
-				MID->SetScalarParameterValue(TEXT("BorderIntensity"), Unit->IsSiegeUnit() ? 0.38f : 0.10f);
-				MID->SetVectorParameterValue(TEXT("ArcColor"), Unit->IsSiegeUnit() ? SiegeFiringArcColor : RangedFiringArcColor);
+				UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Decal->GetDecalMaterial());
+				if (!IsValid(MID) || MID->Parent != DesiredConeMat)
+				{
+					MID = UMaterialInstanceDynamic::Create(DesiredConeMat, Decal);
+					Decal->SetDecalMaterial(MID);
+				}
+				if (IsValid(MID))
+				{
+					MID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), FMath::DegreesToRadians(Unit->GetFireArcHalfAngleDeg()));
+					MID->SetScalarParameterValue(TEXT("InnerRangeRatio"), Unit->GetMinAttackRange() / Range);
+				}
 			}
 			Decal->SetVisibility(true);
 		}
