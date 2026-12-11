@@ -20,6 +20,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Particles/ParticleSystem.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "Sound/SoundBase.h"
 #include "Stats/IFStaminaComponent.h"
 #include "TimerManager.h"
@@ -108,6 +109,13 @@ void UIFCombatComponent::GatherRequiredAssetPaths(TArray<FSoftObjectPath>& OutAs
 		if (!Step.HitSound.IsNull())
 		{
 			OutAssetPaths.Add(Step.HitSound.ToSoftObjectPath());
+		}
+	}
+	for (const TSoftObjectPtr<UParticleSystem>& Trail : { LoadedCombatData->AttackTrail, LoadedCombatData->AttackTrailTeamB })
+	{
+		if (!Trail.IsNull())
+		{
+			OutAssetPaths.AddUnique(Trail.ToSoftObjectPath());
 		}
 	}
 
@@ -205,6 +213,17 @@ bool UIFCombatComponent::TryStartAttack()
 		return false;
 	}
 
+	if (LoadedCombatData->bCycleAttackStepsFromIdle && IsIdle())
+	{
+		const int32 StepCount = LoadedCombatData->ComboSteps.Num();
+		const int32 StepIndex = NextIdleAttackStep % StepCount;
+		if (!PlayStep(StepIndex))
+		{
+			return false;
+		}
+		NextIdleAttackStep = (StepIndex + 1) % StepCount;
+		return true;
+	}
 	return PlayStep(GetNextStepIndex());
 }
 
@@ -738,6 +757,25 @@ void UIFCombatComponent::OpenHitWindow()
 	HitActorsThisWindow.Reset();
 	BuildSamplePoints(PreviousSamplePoints);
 	bHitWindowOpen = true;
+	if (USkeletalMeshComponent* const Mesh = OwnerCharacter.IsValid() ? OwnerCharacter->GetMesh() : nullptr;
+		IsValid(Mesh) && IsValid(LoadedCombatData) && !ActiveAttackTrail.IsValid())
+	{
+		const bool bTeamB = OwnerCharacter->GetGenericTeamId().GetId() == IFTeamIds::TeamB;
+		UParticleSystem* const Trail = bTeamB && !LoadedCombatData->AttackTrailTeamB.IsNull()
+			? LoadedCombatData->AttackTrailTeamB.Get() : LoadedCombatData->AttackTrail.Get();
+		const FName StartSocket = LoadedCombatData->TrailStartSocket.IsNone() ? Step->HitStartSocket : LoadedCombatData->TrailStartSocket;
+		const FName EndSocket = LoadedCombatData->TrailEndSocket.IsNone() ? Step->HitEndSocket : LoadedCombatData->TrailEndSocket;
+		if (IsValid(Trail) && StartSocket != EndSocket && Mesh->DoesSocketExist(StartSocket) && Mesh->DoesSocketExist(EndSocket))
+		{
+			UParticleSystemComponent* const Effect = UGameplayStatics::SpawnEmitterAttached(Trail, Mesh, NAME_None,
+				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true, EPSCPoolMethod::AutoRelease, false);
+			if (IsValid(Effect))
+			{
+				Effect->BeginTrails(StartSocket, EndSocket, ETrailWidthMode::ETrailWidthMode_FromCentre, 1.f);
+				ActiveAttackTrail = Effect;
+			}
+		}
+	}
 
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(Step->HitRadius);
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFMeleeOverlap), false);
@@ -818,6 +856,11 @@ void UIFCombatComponent::UpdateHitWindow(float)
 
 void UIFCombatComponent::CloseHitWindow()
 {
+	if (UParticleSystemComponent* const Trail = ActiveAttackTrail.Get())
+	{
+		Trail->EndTrails();
+	}
+	ActiveAttackTrail.Reset();
 	bHitWindowOpen = false;
 	HitActorsThisWindow.Reset();
 	PreviousSamplePoints.Reset();
@@ -949,7 +992,8 @@ void UIFCombatComponent::ProcessHit(AActor* Target, const FVector& HitLocation)
 		}
 		else if (UParticleSystem* const HitCascadeVFX = Step->HitCascadeVFX.Get())
 		{
-			UGameplayStatics::SpawnEmitterAtLocation(World, HitCascadeVFX, EffectLocation, HitRotation, true);
+			UGameplayStatics::SpawnEmitterAtLocation(World, HitCascadeVFX, EffectLocation, HitRotation,
+				FVector::OneVector, true, EPSCPoolMethod::AutoRelease);
 		}
 
 		if (USoundBase* const HitSound = Step->HitSound.Get())

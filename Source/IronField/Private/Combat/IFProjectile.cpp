@@ -24,11 +24,6 @@
 
 namespace IFProjectileInternal
 {
-	constexpr TCHAR DefaultBoltCoreMaterialPath[] = TEXT("/Game/IronField/VFX/M_IF_TowerBolt.M_IF_TowerBolt");
-	constexpr TCHAR DefaultTrailVFXPath[] = TEXT("/Game/IronField/VFX/NS_TowerBolt_Trail.NS_TowerBolt_Trail");
-	constexpr TCHAR DefaultTrailVFXTeamBPath[] = TEXT("/Game/IronField/VFX/NS_TowerBolt_Trail_TeamB.NS_TowerBolt_Trail_TeamB");
-	constexpr TCHAR DefaultImpactVFXPath[] = TEXT("/Game/IronField/VFX/NS_TowerBolt_Impact.NS_TowerBolt_Impact");
-	constexpr TCHAR DefaultImpactVFXTeamBPath[] = TEXT("/Game/IronField/VFX/NS_TowerBolt_Impact_TeamB.NS_TowerBolt_Impact_TeamB");
 	const FVector PoolParkLocation(0.f, 0.f, -50000.f);
 }
 
@@ -40,7 +35,7 @@ AIFProjectile::AIFProjectile()
 	CollisionSphere = CreateDefaultSubobject<USphereComponent>(TEXT("CollisionSphere"));
 	CollisionSphere->InitSphereRadius(18.f);
 	CollisionSphere->SetCollisionObjectType(ECC_WorldDynamic);
-	CollisionSphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	CollisionSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CollisionSphere->SetCollisionResponseToAllChannels(ECR_Ignore);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	CollisionSphere->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
@@ -71,13 +66,8 @@ AIFProjectile::AIFProjectile()
 	CascadeTrailComponent->bAutoActivate = false;
 	CascadeTrailComponent->SetCanEverAffectNavigation(false);
 
-	BoltCoreMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(IFProjectileInternal::DefaultBoltCoreMaterialPath));
-	TrailVFXSystem = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(IFProjectileInternal::DefaultTrailVFXPath));
-	TrailVFXSystemTeamB = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(IFProjectileInternal::DefaultTrailVFXTeamBPath));
-	ImpactVFXSystem = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(IFProjectileInternal::DefaultImpactVFXPath));
-	ImpactVFXSystemTeamB = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(IFProjectileInternal::DefaultImpactVFXTeamBPath));
-
 	ProjectileMovement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
+	ProjectileMovement->SetAutoActivate(false);
 	ProjectileMovement->InitialSpeed = ProjectileSpeed;
 	ProjectileMovement->MaxSpeed = ProjectileSpeed;
 	ProjectileMovement->ProjectileGravityScale = DefaultGravityScale;
@@ -123,54 +113,56 @@ bool AIFProjectile::ComputeBallisticLaunchVelocity(
 	FVector& OutVelocity,
 	bool bUseHighArc)
 {
+	OutVelocity = FVector::ZeroVector;
 	const FVector Delta = Target - Start;
-	const float Speed = FMath::Max(SpeedCmPerSec, 200.f);
-	const float Gravity = FMath::Abs(WorldGravityZ * GravityScale);
+	if (Delta.ContainsNaN() || Delta.IsNearlyZero() || !FMath::IsFinite(SpeedCmPerSec)
+		|| !FMath::IsFinite(GravityScale) || !FMath::IsFinite(WorldGravityZ))
+	{
+		return false;
+	}
+
+	const double Speed = FMath::Max(SpeedCmPerSec, 200.f);
+	const double Gravity = -static_cast<double>(WorldGravityZ) * GravityScale;
 
 	if (Gravity < 1.f)
 	{
-		const FVector Dir = Delta.GetSafeNormal();
-		if (Dir.IsNearlyZero())
-		{
-			OutVelocity = FVector::ForwardVector * Speed;
-			return false;
-		}
-		OutVelocity = Dir * Speed;
+		OutVelocity = Delta.GetSafeNormal() * Speed;
 		return true;
 	}
 
 	const FVector Delta2D(Delta.X, Delta.Y, 0.f);
-	const float HorizDist = Delta2D.Size();
-	if (HorizDist < 10.f)
+	const double HorizDist = Delta2D.Size();
+	if (HorizDist < 1.0)
 	{
-		OutVelocity = FVector(0.f, 0.f, Speed);
 		return false;
 	}
 
-	const FVector HorizDir = Delta2D / HorizDist;
-	const float V2 = Speed * Speed;
-	const float V4 = V2 * V2;
-	const float Discriminant = V4 - Gravity * (Gravity * HorizDist * HorizDist + 2.f * Delta.Z * V2);
-
-	float TanAngle = 0.f;
-	if (Discriminant >= 0.f)
+	double SpeedSquared = FMath::Square(Speed);
+	if (bUseHighArc)
 	{
-		const float SqrtDisc = FMath::Sqrt(Discriminant);
-		// High-arc mortar solution lobs shells over fortress walls; low-arc solution is flatter and faster.
-		TanAngle = bUseHighArc
-			? ((V2 + SqrtDisc) / (Gravity * HorizDist))
-			: ((V2 - SqrtDisc) / (Gravity * HorizDist));
-	}
-	else
-	{
-		// Target slightly beyond max ballistic range at this speed: launch at optimal elevation.
-		TanAngle = FMath::Tan(FMath::DegreesToRadians(bUseHighArc ? 52.f : 42.f));
+		// Treat the authored mortar speed as a floor. At long range or uphill, add only enough
+		// speed to reach the scattered aim point with a distinct high-arc solution.
+		const double MinimumSpeedSquared = Gravity * (Delta.Size() + Delta.Z);
+		SpeedSquared = FMath::Max(SpeedSquared, MinimumSpeedSquared * 1.08);
 	}
 
-	const float CosAngle = 1.f / FMath::Sqrt(1.f + TanAngle * TanAngle);
-	const float SinAngle = TanAngle * CosAngle;
-	OutVelocity = HorizDir * (Speed * CosAngle) + FVector(0.f, 0.f, Speed * SinAngle);
-	return Discriminant >= 0.f;
+	const double Discriminant = FMath::Square(SpeedSquared)
+		- Gravity * (Gravity * FMath::Square(HorizDist) + 2.0 * Delta.Z * SpeedSquared);
+	if (!FMath::IsFinite(Discriminant) || Discriminant < 0.0)
+	{
+		return false;
+	}
+
+	const double Root = FMath::Sqrt(Discriminant);
+	const double TanAngle = (SpeedSquared + (bUseHighArc ? Root : -Root)) / (Gravity * HorizDist);
+	const double HorizontalSpeed = FMath::Sqrt(SpeedSquared / (1.0 + FMath::Square(TanAngle)));
+	const FVector Velocity = Delta2D * (HorizontalSpeed / HorizDist) + FVector(0.0, 0.0, HorizontalSpeed * TanAngle);
+	if (Velocity.ContainsNaN() || Velocity.IsNearlyZero())
+	{
+		return false;
+	}
+	OutVelocity = Velocity;
+	return true;
 }
 
 void AIFProjectile::ActivateFromPool(const FTransform& SpawnTransform, const FIFProjectileInitParams& Params)
@@ -201,7 +193,11 @@ void AIFProjectile::ActivateFromPool(const FTransform& SpawnTransform, const FIF
 	SplashRadiusCm = FMath::Max(0.f, Params.SplashRadiusCm);
 
 	// 1. Teleport to muzzle BEFORE resetting/activating Niagara trails so ribbons never streak from park origin.
-	SetActorTransform(SpawnTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	const FVector LaunchVel = !Params.LaunchVelocity.IsNearlyZero()
+		? Params.LaunchVelocity : SpawnTransform.GetRotation().GetForwardVector() * ProjectileSpeed;
+	FTransform LaunchTransform = SpawnTransform;
+	LaunchTransform.SetRotation(LaunchVel.ToOrientationQuat());
+	SetActorTransform(LaunchTransform, false, nullptr, ETeleportType::TeleportPhysics);
 
 	if (IsValid(ProjectileMesh))
 	{
@@ -235,25 +231,31 @@ void AIFProjectile::ActivateFromPool(const FTransform& SpawnTransform, const FIF
 		CollisionSphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		CollisionSphere->SetGenerateOverlapEvents(true);
 	}
+	if (bInPool || bHasImpacted)
+	{
+		// Enabling a sphere already touching a target can release this shot synchronously.
+		return;
+	}
 
 	// 3. Configure ballistic velocity & gravity.
 	if (IsValid(ProjectileMovement))
 	{
-		const FVector LaunchVel = !Params.LaunchVelocity.IsNearlyZero()
-			? Params.LaunchVelocity
-			: (SpawnTransform.GetRotation().GetForwardVector() * ProjectileSpeed);
 		const float LaunchSpeed = LaunchVel.Size();
 		ProjectileMovement->SetUpdatedComponent(CollisionSphere);
+		ProjectileMovement->ResetInterpolation();
+		ProjectileMovement->bRotationFollowsVelocity = true;
+		ProjectileMovement->bRotationRemainsVertical = false;
 		ProjectileMovement->ProjectileGravityScale = (Params.GravityScale >= 0.f) ? Params.GravityScale : DefaultGravityScale;
 		ProjectileMovement->InitialSpeed = LaunchSpeed;
-		ProjectileMovement->MaxSpeed = FMath::Max(LaunchSpeed * 1.5f, ProjectileSpeed);
+		// Capping a ballistic shell's descent would invalidate the launch solution.
+		ProjectileMovement->MaxSpeed = ProjectileMovement->ProjectileGravityScale > 0.f ? 0.f : LaunchSpeed;
 		ProjectileMovement->Velocity = LaunchVel;
 		ProjectileMovement->Activate(true);
 	}
 
 	// 4. Reveal and reset team-tinted visuals & trail AFTER teleport.
 	SetActorHiddenInGame(false);
-	ApplyProjectileVisuals(true);
+	ApplyProjectileVisuals();
 
 	const float LifeTime = (Params.MaxLifeSpanSeconds > 0.f) ? Params.MaxLifeSpanSeconds : MaxLifeSpanSeconds;
 	World->GetTimerManager().SetTimer(
@@ -296,11 +298,14 @@ void AIFProjectile::ReleaseToPool()
 	if (IsValid(TrailEffectComponent))
 	{
 		TrailEffectComponent->DeactivateImmediate();
+		TrailEffectComponent->SetAsset(nullptr);
 	}
 	if (IsValid(CascadeTrailComponent))
 	{
 		CascadeTrailComponent->DeactivateImmediate();
 		CascadeTrailComponent->KillParticlesForced();
+		// Tear down any ribbon endpoints before teleporting the recycled actor off-map.
+		CascadeTrailComponent->SetTemplate(nullptr);
 	}
 
 	SetActorHiddenInGame(true);
@@ -370,12 +375,7 @@ UNiagaraSystem* AIFProjectile::ResolveTeamVFXSystem(
 		? TeamBSystem
 		: DefaultSystem;
 
-	UNiagaraSystem* Asset = ChosenRef.Get();
-	if (!IsValid(Asset) && !ChosenRef.IsNull())
-	{
-		Asset = ChosenRef.LoadSynchronous();
-	}
-	return Asset;
+	return ChosenRef.Get();
 }
 
 UParticleSystem* AIFProjectile::ResolveTeamCascadeSystem(
@@ -386,25 +386,16 @@ UParticleSystem* AIFProjectile::ResolveTeamCascadeSystem(
 		? TeamBSystem
 		: DefaultSystem;
 
-	UParticleSystem* Asset = ChosenRef.Get();
-	if (!IsValid(Asset) && !ChosenRef.IsNull())
-	{
-		Asset = ChosenRef.LoadSynchronous();
-	}
-	return Asset;
+	return ChosenRef.Get();
 }
 
-void AIFProjectile::ApplyProjectileVisuals(bool bResetTrail)
+void AIFProjectile::ApplyProjectileVisuals()
 {
 	const FLinearColor BoltColor = ResolveTeamBoltColor();
 
 	if (IsValid(ProjectileMesh))
 	{
-		UMaterialInterface* BaseMat = BoltCoreMaterial.Get();
-		if (!IsValid(BaseMat) && !BoltCoreMaterial.IsNull())
-		{
-			BaseMat = BoltCoreMaterial.LoadSynchronous();
-		}
+		UMaterialInterface* const BaseMat = BoltCoreMaterial.Get();
 
 		if (IsValid(BaseMat))
 		{
@@ -448,10 +439,7 @@ void AIFProjectile::ApplyProjectileVisuals(bool bResetTrail)
 			CascadeTrailComponent->SetTemplate(CascadeTrailAsset);
 		}
 		CascadeTrailComponent->SetRelativeScale3D(FVector(FMath::Max(0.1f, CascadeTrailScale)));
-		if (bResetTrail)
-		{
-			CascadeTrailComponent->ResetParticles(true);
-		}
+		CascadeTrailComponent->ResetParticles(true);
 		CascadeTrailComponent->ActivateSystem(true);
 	}
 	else if (IsValid(TrailEffectComponent))
@@ -467,14 +455,7 @@ void AIFProjectile::ApplyProjectileVisuals(bool bResetTrail)
 				TrailEffectComponent->SetAsset(TrailAsset);
 			}
 			TrailEffectComponent->SetColorParameter(TEXT("TeamColor"), BoltColor);
-			if (bResetTrail)
-			{
-				TrailEffectComponent->ResetSystem();
-			}
-			else if (!TrailEffectComponent->IsActive())
-			{
-				TrailEffectComponent->Activate(true);
-			}
+			TrailEffectComponent->Activate(true);
 		}
 	}
 }
@@ -510,15 +491,19 @@ void AIFProjectile::SpawnImpactVFX(const FVector& Location, const FVector& Norma
 		return;
 	}
 
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+	if (UNiagaraComponent* const Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 		World,
 		ImpactAsset,
 		SpawnLoc,
 		SpawnRot,
 		FVector::OneVector,
 		true,
-		true,
-		ENCPoolMethod::AutoRelease);
+		false,
+		ENCPoolMethod::AutoRelease))
+	{
+		Effect->SetColorParameter(TEXT("TeamColor"), ResolveTeamBoltColor());
+		Effect->Activate(true);
+	}
 }
 
 void AIFProjectile::ApplyDirectAndSplashDamage(AActor* DirectHitActor, const FVector& ImpactLocation)
@@ -601,6 +586,10 @@ void AIFProjectile::ApplyDirectAndSplashDamage(AActor* DirectHitActor, const FVe
 		if (IsValid(HitStruct))
 		{
 			DistToCenter = FVector::Dist2D(ImpactLocation, HitStruct->GetClosestSurfacePoint(ImpactLocation));
+		}
+		if (BlastTarget != DirectHitActor && DistToCenter > SplashRadiusCm)
+		{
+			continue;
 		}
 
 		const float DistAlpha = FMath::Clamp(DistToCenter / SplashRadiusCm, 0.f, 1.f);

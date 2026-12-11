@@ -7,6 +7,7 @@
 #include "IFFortressTemplateDataAsset.generated.h"
 
 class UIFStructureDataAsset;
+class UIFCommanderBuildCatalog;
 
 UENUM(BlueprintType)
 enum class EIFBaseSector : uint8
@@ -97,6 +98,9 @@ public:
 	/** Allows an aggressive commander to upgrade from this lighter layout to an enclosed box under siege. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Fortress")
 	bool bEscalateToEnclosedUnderSiege = false;
+
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "IronField|Fortress|Authoring")
+	TObjectPtr<UIFCommanderBuildCatalog> AuthoringCatalog;
 
 	/** Territory half-extent visualized by AIFFortressTemplateAuthorActor guides in the Viewport (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "IronField|Fortress|Authoring", meta = (DisplayName = "Authoring Territory Half-Extent (cm)"))

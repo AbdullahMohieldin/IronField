@@ -1,19 +1,25 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/Navigation/NavigationTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "IFUnitCrowdSubsystem.generated.h"
 
 class AActor;
 class AIFBaseCharacter;
+class AIFGateDoor;
+class AIFUnitAIController;
 class AIFUnitCharacter;
+class ANavigationData;
+struct FNavigationPath;
 
-/**
- * Deterministic spatial-hashed crowd coordination subsystem:
- * - Fluid Bannerlord-style lateral parting around friendly Heroes.
- * - Soft separation between friendly units while marching/fighting, zero drift when settled.
- * - Distributed melee surround slots around characters and structures.
- */
+struct FIFGateCrossing
+{
+	TWeakObjectPtr<AIFGateDoor> Gate;
+	int32 Direction = 0;
+};
+
+/** Shared traffic and melee-position reservations. Character Movement owns all capsule movement. */
 UCLASS()
 class IRONFIELD_API UIFUnitCrowdSubsystem : public UTickableWorldSubsystem
 {
@@ -21,37 +27,66 @@ class IRONFIELD_API UIFUnitCrowdSubsystem : public UTickableWorldSubsystem
 
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Deinitialize() override;
 	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Conditional; }
-	virtual bool IsTickable() const override { return !RegisteredUnits.IsEmpty(); }
+	virtual bool IsTickable() const override { return !CorpseExpiryTimes.IsEmpty() || !PathResults.IsEmpty(); }
 	virtual TStatId GetStatId() const override;
 	virtual void Tick(float DeltaTime) override;
 
 	void RegisterCharacter(AIFBaseCharacter* Character);
 	void UnregisterCharacter(AIFBaseCharacter* Character);
+	void QueueCorpseCleanup(AIFUnitCharacter* Unit, float LifetimeSeconds);
+	void QueuePathResult(AIFUnitAIController* Controller, uint32 QueryId, ENavigationQueryResult::Type Result, FNavPathSharedPtr Path);
 
-	bool IsNearFriendlyHero(const AIFUnitCharacter* Unit, float RadiusCm) const;
-	FVector ComputeMeleeApproachPoint(const AIFUnitCharacter* Unit, const AActor* Target) const;
+	void RegisterGate(AIFGateDoor* Gate);
+	void UnregisterGate(AIFGateDoor* Gate);
+	uint32 GetNavigationRevision() const { return NavigationRevision; }
+	void FindGateCrossings(const FNavigationPath& Path, TArray<FIFGateCrossing>& OutCrossings) const;
+	bool RequestGatePassage(AIFGateDoor* Gate, AIFUnitCharacter* Unit, int32 Direction);
+	void ReleaseGatePassage(AIFGateDoor* Gate, const AIFUnitCharacter* Unit);
+	bool IsWaitingNearClosedGate(const FVector& Feet, const FVector& Destination) const;
+	bool FindYieldPosition(const AIFUnitCharacter& Unit, const FVector& TravelDirection, float Clearance, FVector& OutPosition) const;
+	bool FindGateWaitingPosition(const AIFUnitCharacter& Unit, const FIFGateCrossing& Crossing, FVector& OutPosition) const;
+
+	FVector ReserveMeleeApproach(AIFUnitCharacter& Unit, AActor& Target);
+	void ReleaseMeleeApproach(const AIFUnitCharacter* Unit, const TWeakObjectPtr<AActor>& Target);
 
 private:
-	TArray<TWeakObjectPtr<AIFUnitCharacter>> RegisteredUnits;
-	TArray<TWeakObjectPtr<AIFBaseCharacter>> RegisteredHeroes;
-	TArray<FVector> FrameGateLocations;
+	UFUNCTION()
+	void OnNavigationGenerated(ANavigationData* NavData);
 
-	TMap<FIntPoint, TArray<int32>> SpatialGrid;
-	TArray<TArray<int32>> BucketPool;
-	int32 UsedBuckets = 0;
-
-	struct FUnitSnapshot
+	struct FGateRequest
 	{
-		AIFUnitCharacter* Unit = nullptr;
-		FVector Location = FVector::ZeroVector;
-		uint8 TeamId = 255;
-		bool bSettled = false;
-		bool bInMelee = false;
-		bool bAttacking = false;
-		float CapsuleRadius = 28.f;
-		FVector2D TargetDir2D = FVector2D::ZeroVector;
+		TWeakObjectPtr<AIFUnitCharacter> Unit;
+		int32 Direction = 0;
+		bool bAdmitted = false;
 	};
 
-	TArray<FUnitSnapshot> FrameSnapshots;
+	struct FGateTraffic
+	{
+		TArray<FGateRequest, TInlineAllocator<8>> Requests;
+	};
+
+	struct FMeleePosition
+	{
+		TWeakObjectPtr<AIFUnitCharacter> Unit;
+		FVector TargetOffset = FVector::ZeroVector;
+		float Radius = 0.f;
+	};
+
+	struct FPathResult
+	{
+		TWeakObjectPtr<AIFUnitAIController> Controller;
+		uint32 QueryId;
+		ENavigationQueryResult::Type Result;
+		FNavPathSharedPtr Path;
+	};
+
+	TArray<FPathResult> PathResults;
+	TSet<TWeakObjectPtr<AIFBaseCharacter>> RegisteredHeroes;
+	TMap<TWeakObjectPtr<AIFGateDoor>, FGateTraffic> Gates;
+	TMap<TWeakObjectPtr<AActor>, TArray<FMeleePosition, TInlineAllocator<8>>> MeleePositions;
+	TMap<TWeakObjectPtr<AIFUnitCharacter>, double> CorpseExpiryTimes;
+	uint32 NavigationRevision = 0;
 };

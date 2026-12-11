@@ -26,10 +26,6 @@ void UIFTacticalHUDWidget::NativeConstruct()
 	Super::NativeConstruct();
 	SetIsFocusable(false);
 
-	if (IsValid(ModeStatusText))
-	{
-		ModeStatusText->SetText(NSLOCTEXT("IronFieldTactical", "ModeTitle", "TACTICAL COMMAND  ·  [Tab] Return"));
-	}
 
 	if (IsValid(BuildPaletteWidget))
 	{
@@ -118,7 +114,7 @@ void UIFTacticalHUDWidget::BindToTacticalComponent(UIFTacticalCommandComponent* 
 
 	if (IsValid(SquadCommandBarWidget))
 	{
-		SquadCommandBarWidget->SetSelectedUnitCount(InTacticalComponent->GetSelectedUnitCount());
+		SquadCommandBarWidget->RefreshSelectionControls(*InTacticalComponent);
 		SquadCommandBarWidget->SetActiveFormation(InTacticalComponent->GetActiveFormationType());
 	}
 
@@ -227,9 +223,12 @@ void UIFTacticalHUDWidget::HandleSelectionChanged(int32 SelectedUnitCount)
 		bUserForcedBuildTab = false;
 	}
 
-	if (IsValid(SquadCommandBarWidget))
+	if (UIFTacticalCommandComponent* const Tactical = BoundTacticalComponent.Get())
 	{
-		SquadCommandBarWidget->SetSelectedUnitCount(SelectedUnitCount);
+		if (IsValid(SquadCommandBarWidget))
+		{
+			SquadCommandBarWidget->RefreshSelectionControls(*Tactical);
+		}
 	}
 
 	RefreshActiveDockTab();
@@ -552,11 +551,11 @@ void UIFTacticalHUDWidget::UpdateControlsHintText()
 	}
 	else if (SelectedCount > 0)
 	{
-		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintSquad", "[RMB / Drag] Move  ·  [Ctrl+RMB] Attack-Move  ·  [H] Hold  ·  [1/2/3] Formation"));
+		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintSquad", "[RMB / Drag] Move  ·  [RMB Enemy] Attack  ·  [1/2/3] Formation"));
 	}
 	else
 	{
-		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintIdle", "[LMB / Drag] Select  ·  [WASD / Wheel / Q·E] Camera"));
+		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintIdle", "[LMB / Drag] Select  ·  [Double-click] Select Type  ·  [WASD / Wheel / Q·E] Camera"));
 	}
 }
 
@@ -572,8 +571,6 @@ void UIFTacticalHUDWidget::ShowOrderToast(EIFTacticalOrderType OrderType)
 	switch (OrderType)
 	{
 	case EIFTacticalOrderType::MoveTo:            Label = NSLOCTEXT("IronFieldTactical", "OrderMoveTo", "Moving in Formation"); break;
-	case EIFTacticalOrderType::AttackMove:        Label = NSLOCTEXT("IronFieldTactical", "OrderAttackMove", "Attack-Moving in Formation"); break;
-	case EIFTacticalOrderType::HoldPosition:      Label = NSLOCTEXT("IronFieldTactical", "OrderHold", "Holding Position"); break;
 	case EIFTacticalOrderType::AttackTarget:      Label = NSLOCTEXT("IronFieldTactical", "OrderAttack", "Attacking Target"); break;
 	case EIFTacticalOrderType::FollowCommander:   Label = NSLOCTEXT("IronFieldTactical", "OrderFollow", "Escorting Commander"); break;
 	case EIFTacticalOrderType::BuildStructure:    Label = NSLOCTEXT("IronFieldTactical", "OrderBuild", "Structure Constructed"); break;

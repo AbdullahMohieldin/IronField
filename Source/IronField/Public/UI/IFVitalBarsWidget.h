@@ -86,6 +86,9 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TeamBTerritoryCountText;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> TacticalModeBanner;
+
 	// Hero respawn countdown banner (optional; bound on WBP_PlayerHUD only).
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UBorder> RespawnBannerBorder;

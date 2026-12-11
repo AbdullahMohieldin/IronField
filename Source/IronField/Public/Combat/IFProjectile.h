@@ -178,7 +178,7 @@ private:
 	FLinearColor ResolveTeamBoltColor() const;
 	UNiagaraSystem* ResolveTeamVFXSystem(const TSoftObjectPtr<UNiagaraSystem>& DefaultSystem, const TSoftObjectPtr<UNiagaraSystem>& TeamBSystem) const;
 	UParticleSystem* ResolveTeamCascadeSystem(const TSoftObjectPtr<UParticleSystem>& DefaultSystem, const TSoftObjectPtr<UParticleSystem>& TeamBSystem) const;
-	void ApplyProjectileVisuals(bool bResetTrail);
+	void ApplyProjectileVisuals();
 	void SpawnImpactVFX(const FVector& Location, const FVector& Normal) const;
 	void ApplyDirectAndSplashDamage(AActor* DirectHitActor, const FVector& ImpactLocation);
 	void HandleLifeSpanExpired();

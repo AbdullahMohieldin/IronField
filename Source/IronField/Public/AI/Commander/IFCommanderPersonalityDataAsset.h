@@ -186,8 +186,6 @@ public:
 	float UrgentOverrideDelta = 0.35f;
 
 	/** Opening match duration where early expansion and fortification are favored over premature rushes (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Commander|Timing", meta = (ClampMin = "0.0", ClampMax = "120.0", DisplayName = "Opening Grace Period (s)"))
-	float OpeningGracePeriodSeconds = 20.0f;
 
 	/** Cooldown between event-driven threat re-evaluations triggered by structure damage (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Commander|Timing", meta = (ClampMin = "0.25", ClampMax = "10.0", DisplayName = "Damage Re-Eval Cooldown (s)"))

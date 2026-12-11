@@ -1,4 +1,5 @@
 #include "Castle/IFStructure.h"
+#include "Castle/IFFactionColors.h"
 
 AIFStructure::FOnAnyStructureDamaged AIFStructure::OnAnyStructureDamaged;
 
@@ -105,33 +106,33 @@ AIFStructure::AIFStructure()
 	SelectionRingComponent->bReceivesDecals = false;
 	SelectionRingComponent->SetVisibility(false);
 
-	// TeamA: Weathered bright steel-white armor, aged gilded bronze trim, cyan emissive glow.
-	TeamAPalette.ArmorBaseColor = FLinearColor(0.36f, 0.40f, 0.46f, 1.0f);
-	TeamAPalette.ArmorGroundTint = FLinearColor(0.11f, 0.12f, 0.14f, 1.0f);
-	TeamAPalette.ArmorMetallic = 0.44f;
+	// Dawn: warm ivory enameled armor, silver stone footings, gold and cyan accents.
+	TeamAPalette.ArmorBaseColor = FLinearColor(0.80f, 0.79f, 0.73f);
+	TeamAPalette.ArmorGroundTint = FLinearColor(0.42f, 0.44f, 0.46f);
+	TeamAPalette.ArmorMetallic = 0.24f;
 	TeamAPalette.ArmorRoughnessMin = 0.36f;
-	TeamAPalette.ArmorRoughnessMax = 0.58f;
-	TeamAPalette.PlinthBaseColor = FLinearColor(0.10f, 0.11f, 0.125f, 1.0f);
-	TeamAPalette.PlinthGroundTint = FLinearColor(0.055f, 0.06f, 0.065f, 1.0f);
-	TeamAPalette.TrimBaseColor = FLinearColor(0.36f, 0.24f, 0.095f, 1.0f);
-	TeamAPalette.TrimGroundTint = FLinearColor(0.15f, 0.10f, 0.05f, 1.0f);
-	TeamAPalette.TrimMetallic = 0.88f;
-	TeamAPalette.GlowColor = FLinearColor(0.04f, 0.55f, 1.0f, 1.0f);
-	TeamAPalette.GlowEmissiveIntensity = 2.6f;
+	TeamAPalette.ArmorRoughnessMax = 0.57f;
+	TeamAPalette.PlinthBaseColor = FLinearColor(0.43f, 0.48f, 0.54f);
+	TeamAPalette.PlinthGroundTint = FLinearColor(0.22f, 0.25f, 0.28f);
+	TeamAPalette.TrimBaseColor = FLinearColor(0.72f, 0.44f, 0.14f);
+	TeamAPalette.TrimGroundTint = FLinearColor(0.33f, 0.19f, 0.055f);
+	TeamAPalette.TrimMetallic = 0.82f;
+	TeamAPalette.GlowColor = IFFactionColors::DawnEnergy;
+	TeamAPalette.GlowEmissiveIntensity = 2.8f;
 
-	// TeamB: Dark iron-slate gunmetal armor (readable silhouette & bevels), burnished copper trim, scarlet emissive glow.
-	TeamBPalette.ArmorBaseColor = FLinearColor(0.17f, 0.185f, 0.21f, 1.0f);
-	TeamBPalette.ArmorGroundTint = FLinearColor(0.07f, 0.075f, 0.085f, 1.0f);
-	TeamBPalette.ArmorMetallic = 0.52f;
-	TeamBPalette.ArmorRoughnessMin = 0.34f;
-	TeamBPalette.ArmorRoughnessMax = 0.52f;
-	TeamBPalette.PlinthBaseColor = FLinearColor(0.09f, 0.09f, 0.10f, 1.0f);
-	TeamBPalette.PlinthGroundTint = FLinearColor(0.045f, 0.045f, 0.05f, 1.0f);
-	TeamBPalette.TrimBaseColor = FLinearColor(0.40f, 0.19f, 0.095f, 1.0f);
-	TeamBPalette.TrimGroundTint = FLinearColor(0.16f, 0.075f, 0.04f, 1.0f);
-	TeamBPalette.TrimMetallic = 0.88f;
-	TeamBPalette.GlowColor = FLinearColor(0.95f, 0.12f, 0.07f, 1.0f);
-	TeamBPalette.GlowEmissiveIntensity = 2.2f;
+	// Dusk: charcoal panels and dark iron. The trim is lighter than the armor so the bevels read from above.
+	TeamBPalette.ArmorBaseColor = FLinearColor(0.052f, 0.060f, 0.075f);
+	TeamBPalette.ArmorGroundTint = FLinearColor(0.024f, 0.028f, 0.037f);
+	TeamBPalette.ArmorMetallic = 0.36f;
+	TeamBPalette.ArmorRoughnessMin = 0.36f;
+	TeamBPalette.ArmorRoughnessMax = 0.56f;
+	TeamBPalette.PlinthBaseColor = FLinearColor(0.043f, 0.049f, 0.062f);
+	TeamBPalette.PlinthGroundTint = FLinearColor(0.021f, 0.025f, 0.031f);
+	TeamBPalette.TrimBaseColor = FLinearColor(0.135f, 0.157f, 0.188f);
+	TeamBPalette.TrimGroundTint = FLinearColor(0.066f, 0.076f, 0.094f);
+	TeamBPalette.TrimMetallic = 0.77f;
+	TeamBPalette.GlowColor = IFFactionColors::DuskEnergy;
+	TeamBPalette.GlowEmissiveIntensity = 2.8f;
 
 	// Neutral: Weathered neutral slate gray armor, dark iron trim, muted amber glow.
 	NeutralPalette.ArmorBaseColor = FLinearColor(0.18f, 0.195f, 0.21f, 1.0f);

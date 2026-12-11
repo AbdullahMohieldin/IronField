@@ -22,6 +22,7 @@ enum class EIFCommanderIntent : uint8
 
 struct IRONFIELD_API FIFCommanderStrategyConfig
 {
+	EIFCommanderPersonalityPreset PersonalityPreset = EIFCommanderPersonalityPreset::Balanced;
 	FString PersonalityLabel = TEXT("Balanced");
 
 	float ExpandWeight = 1.0f;
@@ -57,7 +58,6 @@ struct IRONFIELD_API FIFCommanderStrategyConfig
 	float CommitmentDurationSeconds = 10.0f;
 	float UrgentOverrideMultiplier = 1.4f;
 	float UrgentOverrideDelta = 0.35f;
-	float OpeningGracePeriodSeconds = 20.0f;
 	float StructureDamageCooldownSeconds = 2.0f;
 
 	float LocalThreatRadiusCm = 1600.f;

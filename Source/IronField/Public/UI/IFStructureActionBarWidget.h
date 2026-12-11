@@ -9,8 +9,10 @@ class AIFStructure;
 class UButton;
 class UImage;
 class UProgressBar;
+class UScrollBox;
 class UTextBlock;
 class UIFHealthComponent;
+class UIFRecruitmentSubsystem;
 class UIFUIStyleDataAsset;
 
 DECLARE_DELEGATE(FOnIFStructureActionSimple);
@@ -19,7 +21,7 @@ DECLARE_DELEGATE_OneParam(FOnIFStructureRecruitUnit, FName /*UnitId*/);
 /**
  * Dock Index 2: Selected Structure Inspector Bar.
  * Shows structure silhouette, serif name, inline HP readout, and click-only action buttons
- * (Move, Toggle Gate when applicable, Demolish disabled on Keep) — zero runtime NewObject widgets.
+ * (Move, Toggle Gate when applicable, Demolish disabled on Keep) and the Barracks production queue.
  */
 UCLASS(Abstract)
 class IRONFIELD_API UIFStructureActionBarWidget : public UUserWidget
@@ -105,6 +107,12 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UProgressBar> RecruitProgressBar;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> CancelRecruitButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UScrollBox> RecruitQueuedSlots;
+
 private:
 	UFUNCTION()
 	void HandleMoveClicked();
@@ -129,6 +137,12 @@ private:
 
 	UFUNCTION()
 	void HandleRecruitSiegeUnitClicked();
+
+	UFUNCTION()
+	void HandleCancelRecruitClicked();
+	void HandleCancelQueuedRecruitClicked(int32 EntryId);
+	void RefreshQueuedSlots(const UIFRecruitmentSubsystem* Recruit, const AIFStructure* Structure);
+	TArray<int32> DisplayedQueuedEntryIds;
 
 	void DispatchRecruitSlot(int32 SlotIndex);
 	FName BoundRecruitUnitIds[4] = { NAME_None, NAME_None, NAME_None, NAME_None };

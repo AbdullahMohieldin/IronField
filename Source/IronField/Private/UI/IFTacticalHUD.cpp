@@ -10,13 +10,9 @@ void AIFTacticalHUD::SetMarqueeSelectionRect(bool bInActive, const FVector2D& In
 	MarqueeCurrentScreenPos = InCurrentScreenPos;
 }
 
-void AIFTacticalHUD::SetFormationPreview(
-	bool bInActive,
-	const TArray<FIFFormationSlot>& InSlots,
-	bool bInIsAttackMove)
+void AIFTacticalHUD::SetFormationPreview(bool bInActive, const TArray<FIFFormationSlot>& InSlots)
 {
 	bIsFormationPreviewActive = bInActive && !InSlots.IsEmpty();
-	bIsAttackMovePreview = bInIsAttackMove;
 	if (bIsFormationPreviewActive)
 	{
 		FormationPreviewSlots = InSlots;
@@ -77,7 +73,7 @@ void AIFTacticalHUD::DrawFormationFacingArrows()
 		return;
 	}
 
-	const FLinearColor ArrowColor = bIsAttackMovePreview ? AttackMoveFacingArrowColor : FormationFacingArrowColor;
+	const FLinearColor& ArrowColor = FormationFacingArrowColor;
 
 	constexpr float VerticalLift = 12.f;
 

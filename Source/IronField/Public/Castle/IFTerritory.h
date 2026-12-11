@@ -182,10 +182,10 @@ protected:
 	TSoftObjectPtr<UMaterialInterface> FlagCaptureRingMaterial;
 
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	FLinearColor TeamARingColor = FLinearColor(0.08f, 0.32f, 0.92f, 1.0f);
+	FLinearColor TeamARingColor;
 
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	FLinearColor TeamBRingColor = FLinearColor(0.68f, 0.05f, 0.06f, 1.0f);
+	FLinearColor TeamBRingColor;
 
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	FLinearColor NeutralRingColor = FLinearColor(0.75f, 0.78f, 0.82f, 1.0f);

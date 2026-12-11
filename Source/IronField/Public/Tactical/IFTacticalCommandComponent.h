@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Character/IFUnitCharacter.h"
 #include "Components/ActorComponent.h"
 #include "InputActionValue.h"
 #include "Tactical/IFTacticalSelectionState.h"
@@ -24,7 +25,6 @@ class UDecalComponent;
 class UInputAction;
 class UInputComponent;
 class UInputMappingContext;
-class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UParticleSystem;
@@ -35,7 +35,7 @@ struct FStreamableHandle;
 
 /**
  * Controller-owned Tactical Command coordinator (zero tick).
- * Orchestrates Tab mode swapping, IMC lifecycle, RTS camera rig, formation preview ISM,
+ * Orchestrates Tab mode swapping, IMC lifecycle, RTS camera rig, formation preview,
  * order confirmation VFX, and delegates cursor queries, selection state, and order dispatch
  * to focused C++ helper modules.
  */
@@ -88,6 +88,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Tactical|Selection")
 	int32 GetSelectedUnitCount() const;
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Tactical|Selection")
+	void SelectUnitType(EIFUnitRole Role);
+
+	const TArray<TWeakObjectPtr<AIFUnitCharacter>>& GetSelectedUnits() const { return SelectionState.GetSelectedUnits(); }
 
 	AActor* GetTacticalCameraRigActor() const;
 	UIFTacticalHUDWidget* GetTacticalHUDWidget() const { return TacticalHUDWidget; }
@@ -174,35 +179,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "80.0"))
 	float FormationRankSpacing = 115.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "1.0"))
-	float FormationLineAspectRatio = 2.5f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "1"))
-	int32 FormationMinLineColumns = 3;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "1"))
-	int32 FormationMaxLineColumns = 10;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "50.0"))
-	float FormationMinShapeRadius = 110.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "150.0"))
-	float FormationMaxShapeRadius = 1400.f;
-
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "20.0"))
 	float FormationDragThresholdCm = 35.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation")
-	TSoftObjectPtr<UStaticMesh> FormationPreviewMesh;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation")
-	TSoftObjectPtr<UMaterialInterface> FormationPreviewMaterial;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation")
-	FVector FormationPreviewScale = FVector(0.58f, 0.58f, 0.04f);
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation")
-	float FormationPreviewGroundOffset = 3.f;
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "10.0"))
+	float FormationPreviewRadiusCm = 36.f;
 
 	/** Procedural ground-projected decal material showing ranged/siege firing arc and min/max range. */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
@@ -218,7 +199,7 @@ protected:
 
 	/** Vertical projection depth for the terrain-hugging firing arc decal (cm). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Tactical|Firing Arc", meta = (ClampMin = "100.0", DisplayName = "Firing Arc Projection Depth (cm)"))
-	float FiringArcProjectionDepthCm = 600.f;
+	float FiringArcProjectionDepthCm = 200.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|VFX")
 	TSoftObjectPtr<UParticleSystem> MoveOrderCascadeVFX;
@@ -252,8 +233,6 @@ private:
 	void ShowTacticalHUDWidget();
 	void HideTacticalHUDWidget();
 	AIFTacticalCameraRig* EnsureCameraRigSpawned();
-	UInstancedStaticMeshComponent* EnsureFormationPreviewComponent();
-	void ApplyFormationPreviewAssets();
 
 	void AddTacticalMappingContext();
 	void RemoveTacticalMappingContext();
@@ -276,7 +255,6 @@ private:
 	void HandleFormationCircleInput();
 	void HandleRotateBuildInput();
 	void HandleEscapeCancelInput();
-	void HandleHoldOrderInput();
 
 	void HandleApplicationActivationChanged(bool bIsAppActive);
 
@@ -297,6 +275,8 @@ private:
 
 	void PerformSingleClickSelection();
 	void PerformMarqueeSelection(const FVector2D& StartPos, const FVector2D& EndPos);
+	void SelectVisibleUnitsOfType(AIFUnitCharacter* HitUnit);
+	void ApplyUnitSelection(const TArray<AIFUnitCharacter*>& Units, bool bAdd);
 	void SetHighlightedHostileTarget(AIFUnitCharacter* HostileUnit);
 	void ClearHighlightedHostileTarget();
 	void SetHighlightedHostileStructure(AIFStructure* HostileStructure);
@@ -318,17 +298,17 @@ private:
 		const FVector& AnchorPoint,
 		const FVector& DragEndPoint,
 		const FVector& SquadCentroid,
-		int32 UnitCount,
 		bool bIsDrag) const;
-	void UpdateFormationDragPreview(const FVector& CurrentGroundPoint);
-	void IssueFormationMoveOrder(const FVector& AnchorPoint, const FVector& DragEndPoint, bool bIsDrag, bool bAttackMove);
+	void UpdateFormationDragPreview();
+	void IssueFormationMoveOrder();
+	void WarmFormationPreviewDecals();
 	void SpawnOrderMarkerVFX(EIFTacticalOrderType OrderType, const FVector& Location, AActor* AttachTarget = nullptr);
 	void SyncOrderMarkerTimeDilation(float EffectiveWorldDilation);
 	void CleanupOrderMarkerVFX();
-	void EnsureFiringArcDecals();
-	void RefreshFiringArcIndicators(bool bFromDragPreview = false);
+	UDecalComponent* GetOrCreateIndicatorDecal(TArray<TObjectPtr<UDecalComponent>>& Decals, int32 Index, bool bSlotPreview);
+	static void HideIndicatorDecals(const TArray<TObjectPtr<UDecalComponent>>& Decals, int32 FirstIndex = 0);
+	void RefreshFiringArcIndicators();
 	void HideFiringArcIndicators();
-	void OnFiringArcRefreshTimer();
 	void ReformSelectedSquadInActiveFormation();
 
 	float ComputeDilatedBlendTime(float DesiredRealSeconds, float StartDilation, float EndDilation) const;
@@ -340,27 +320,20 @@ private:
 	TObjectPtr<AIFTacticalCameraRig> TacticalCameraRig;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInstancedStaticMeshComponent> FormationPreviewISM;
+	TArray<TObjectPtr<UDecalComponent>> FormationPreviewDecals;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> FormationPreviewMaterial;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UIFTacticalHUDWidget> TacticalHUDWidget;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UDecalComponent> RangedFiringArcDecal;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UDecalComponent> SiegeFiringArcDecal;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> RangedFiringArcMID;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> SiegeFiringArcMID;
+	TArray<TObjectPtr<UDecalComponent>> FiringArcDecals;
 
 	TWeakObjectPtr<UParticleSystemComponent> ActiveOrderMarkerPSC;
 	TWeakObjectPtr<AIFTerritory> HighlightedStructureTerritory;
 	FTimerHandle OrderMarkerTimerHandle;
-	FTimerHandle FiringArcRefreshTimerHandle;
 	double OrderMarkerExpireRealTime = 0.0;
 
 	TSharedPtr<FStreamableHandle> TacticalAssetsLoadHandle;
@@ -368,25 +341,28 @@ private:
 
 	TSet<TObjectKey<UInputAction>> BoundInputActions;
 	FIFTacticalSelectionState SelectionState;
+	TWeakObjectPtr<AIFUnitCharacter> LastClickedUnit;
+	double LastUnitClickSeconds = -1.0;
 	mutable TArray<FHitResult> GroundTraceScratchHits;
 
 	EIFTacticalFormationType ActiveFormationType = EIFTacticalFormationType::Line;
 	FVector FormationDragStartPoint = FVector::ZeroVector;
+	FVector2D FormationDragStartCursor = FVector2D::ZeroVector;
 	FVector FormationDragCurrentPoint = FVector::ZeroVector;
-	FVector LastPreviewAnchorPoint = FVector::ZeroVector;
+	FVector LastCommandRayOrigin = FVector::ZeroVector;
+	FVector LastCommandRayDirection = FVector::ZeroVector;
 	FVector LastPreviewGroundPoint = FVector::ZeroVector;
-	float LastPreviewFacingYaw = 0.f;
+	FVector PreviewSquadCentroid = FVector::ZeroVector;
 	EIFTacticalFormationType LastPreviewFormationType = EIFTacticalFormationType::Line;
-	int32 LastPreviewUnitCount = 0;
+	uint32 LastPreviewNavigationRevision = 0;
+	bool bHasCommandRay = false;
 	bool bPreviewDirty = true;
-	bool bLastPreviewIsAttackMove = false;
-	TArray<FIFFormationSlot> PreviewFormationSlots;
-	TArray<FTransform> PreviewInstanceTransforms;
+	TArray<FIFFormationMember> PreviewMembers;
+	FIFFormationPlan PreviewPlan;
 
 	bool bIsTacticalModeActive = false;
 	bool bIsSelectModifierHeld = false;
 	bool bIsCommandPressed = false;
 	bool bCommandHandledOnPress = false;
 	bool bIsFormationDragging = false;
-	bool bIsAttackMoveCommand = false;
 };

@@ -121,6 +121,8 @@ protected:
 	int32 CurrentMontageInstanceID = INDEX_NONE;
 	int32 HitReactMontageInstanceID = INDEX_NONE;
 	int32 CurrentStepIndex = INDEX_NONE;
+	int32 NextIdleAttackStep = 0;
+	TWeakObjectPtr<class UParticleSystemComponent> ActiveAttackTrail;
 	int32 LastFinishedStepIndex = INDEX_NONE;
 	bool bCombatReady = false;
 

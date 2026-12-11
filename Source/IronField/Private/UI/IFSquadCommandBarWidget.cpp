@@ -1,9 +1,15 @@
 #include "UI/IFSquadCommandBarWidget.h"
 
+#include "IFDockButton.h"
+#include "Blueprint/WidgetTree.h"
+#include "Character/IFUnitCharacter.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Tactical/IFTacticalCommandComponent.h"
 #include "UI/IFUIStyleDataAsset.h"
 
 void UIFSquadCommandBarWidget::NativeConstruct()
@@ -73,17 +79,51 @@ void UIFSquadCommandBarWidget::SetStyleAsset(const UIFUIStyleDataAsset* InStyle)
 	SetActiveFormation(CurrentFormation);
 }
 
-void UIFSquadCommandBarWidget::SetSelectedUnitCount(int32 Count)
+void UIFSquadCommandBarWidget::RefreshSelectionControls(UIFTacticalCommandComponent& Tactical)
 {
-	if (!IsValid(SquadCountText))
+	const int32 Count = Tactical.GetSelectedUnitCount();
+	if (IsValid(SquadCountText))
+	{
+		SquadCountText->SetText(Count == 1 ? NSLOCTEXT("IronFieldTactical", "SquadCountSingular", "1 Unit")
+			: FText::Format(NSLOCTEXT("IronFieldTactical", "SquadCountPlural", "{0} Units"), FText::AsNumber(Count)));
+	}
+	if (!IsValid(SelectedUnitTypesRow) || !IsValid(WidgetTree))
 	{
 		return;
 	}
 
-	const FText Label = (Count == 1)
-		? NSLOCTEXT("IronFieldTactical", "SquadCountSingular", "1 Soldier")
-		: FText::Format(NSLOCTEXT("IronFieldTactical", "SquadCountPlural", "{0} Soldiers"), FText::AsNumber(Count));
-	SquadCountText->SetText(Label);
+	TMap<EIFUnitRole, int32> Counts;
+	for (const TWeakObjectPtr<AIFUnitCharacter>& Selected : Tactical.GetSelectedUnits())
+	{
+		if (const AIFUnitCharacter* const Unit = Selected.Get(); IsValid(Unit) && Unit->IsAlive())
+		{
+			++Counts.FindOrAdd(Unit->GetUnitRole());
+		}
+	}
+	if (Counts.OrderIndependentCompareEqual(DisplayedUnitTypeCounts))
+	{
+		return;
+	}
+	DisplayedUnitTypeCounts = MoveTemp(Counts);
+	SelectedUnitTypesRow->ClearChildren();
+	const TPair<EIFUnitRole, FText> Labels[] = {
+		{ EIFUnitRole::Melee, NSLOCTEXT("IronFieldTactical", "SelectSoldier", "Soldier") },
+		{ EIFUnitRole::Ranged, NSLOCTEXT("IronFieldTactical", "SelectMarksman", "Marksman") },
+		{ EIFUnitRole::HeavyMelee, NSLOCTEXT("IronFieldTactical", "SelectBrute", "Brute") },
+		{ EIFUnitRole::Siege, NSLOCTEXT("IronFieldTactical", "SelectSiege", "Siege") }
+	};
+	for (const TPair<EIFUnitRole, FText>& Type : Labels)
+	{
+		if (const int32* const TypeCount = DisplayedUnitTypeCounts.Find(Type.Key))
+		{
+			const FText Label = FText::Format(NSLOCTEXT("IronFieldTactical", "SelectionTypeCount", "{0} ×{1}"), Type.Value, FText::AsNumber(*TypeCount));
+			UIFDockButton* const Button = UIFDockButton::Create(*WidgetTree,
+				FName(*FString::Printf(TEXT("SelectUnitType_%d"), static_cast<int32>(Type.Key))), Label,
+				FSimpleDelegate::CreateUObject(&Tactical, &UIFTacticalCommandComponent::SelectUnitType, Type.Key));
+			Button->SetToolTipText(NSLOCTEXT("IronFieldTactical", "SelectUnitType", "Keep only this unit type selected"));
+			SelectedUnitTypesRow->AddChildToHorizontalBox(Button)->SetPadding(FMargin(2.f, 0.f));
+		}
+	}
 }
 
 void UIFSquadCommandBarWidget::SetActiveFormation(EIFTacticalFormationType ActiveType)

@@ -10,6 +10,7 @@ FIFCommanderStrategyConfig FIFCommanderStrategyConfig::FromPersonality(const UIF
 		return Config;
 	}
 
+	Config.PersonalityPreset = Personality->PersonalityPreset;
 	Config.PersonalityLabel = Personality->GetPresetLabel();
 	Config.ExpandWeight = Personality->ExpandWeight;
 	Config.FortifyWeight = Personality->FortifyWeight;
@@ -36,7 +37,6 @@ FIFCommanderStrategyConfig FIFCommanderStrategyConfig::FromPersonality(const UIF
 	Config.CommitmentDurationSeconds = Personality->CommitmentDurationSeconds;
 	Config.UrgentOverrideMultiplier = Personality->UrgentOverrideMultiplier;
 	Config.UrgentOverrideDelta = Personality->UrgentOverrideDelta;
-	Config.OpeningGracePeriodSeconds = Personality->OpeningGracePeriodSeconds;
 	Config.StructureDamageCooldownSeconds = Personality->StructureDamageCooldownSeconds;
 
 	Config.LocalThreatRadiusCm = Personality->LocalThreatRadiusCm;
@@ -69,6 +69,7 @@ FIFCommanderStrategyConfig FIFCommanderStrategyConfig::FromPersonality(const UIF
 FIFCommanderStrategyConfig FIFCommanderStrategyConfig::FromPreset(EIFCommanderPersonalityPreset Preset)
 {
 	FIFCommanderStrategyConfig Config;
+	Config.PersonalityPreset = Preset;
 	switch (Preset)
 	{
 	case EIFCommanderPersonalityPreset::Aggressive:
@@ -86,7 +87,6 @@ FIFCommanderStrategyConfig FIFCommanderStrategyConfig::FromPreset(EIFCommanderPe
 		Config.MaxBarracksCount = 2;
 		Config.SuppliesReserve = 15;
 		Config.PowerReserve = 10;
-		Config.OpeningGracePeriodSeconds = 15.0f;
 		Config.EscortUnitCount = 3;
 		Config.PreferredMainFormation = EIFTacticalFormationType::Line;
 		Config.PreferredEscortFormation = EIFTacticalFormationType::Line;
@@ -111,7 +111,6 @@ FIFCommanderStrategyConfig FIFCommanderStrategyConfig::FromPreset(EIFCommanderPe
 		Config.MaxBarracksCount = 2;
 		Config.SuppliesReserve = 25;
 		Config.PowerReserve = 20;
-		Config.OpeningGracePeriodSeconds = 25.0f;
 		Config.EscortUnitCount = 2;
 		Config.PreferredMainFormation = EIFTacticalFormationType::Square;
 		Config.PreferredEscortFormation = EIFTacticalFormationType::Square;
@@ -475,13 +474,6 @@ FIFCommanderIntentScore FIFCommanderStrategicEvaluator::ScoreIntent(
 
 	case EIFCommanderIntent::Assault:
 	{
-		if (Snapshot.MatchElapsedSeconds < static_cast<double>(Config.OpeningGracePeriodSeconds))
-		{
-			Result.RawScore = 0.f;
-			Result.Reason = TEXT("OpeningGrace");
-			break;
-		}
-
 		const int32 MinRequired = (Snapshot.NeutralTerritoryCount > 0)
 			? FMath::Max(Config.MinAssaultArmySize, 5)
 			: FMath::Max(Config.MinAssaultArmySize, Snapshot.EffectiveMinAssaultArmySize);

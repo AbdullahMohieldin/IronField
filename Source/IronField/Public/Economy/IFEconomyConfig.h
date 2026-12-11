@@ -88,7 +88,6 @@ class IRONFIELD_API UIFEconomyConfig : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
-	UIFEconomyConfig();
 
 	/** Starting Supplies granted equally to Team A and Team B at match start. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting Resources", meta = (ClampMin = "0"))

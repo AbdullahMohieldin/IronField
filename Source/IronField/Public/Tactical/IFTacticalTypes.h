@@ -3,6 +3,9 @@
 #include "CoreMinimal.h"
 #include "IFTacticalTypes.generated.h"
 
+class AIFUnitCharacter;
+enum class EIFUnitRole : uint8;
+
 UENUM(BlueprintType)
 enum class EIFTacticalOrderType : uint8
 {
@@ -13,9 +16,7 @@ enum class EIFTacticalOrderType : uint8
 	BuildStructure,
 	RelocateStructure,
 	DemolishStructure,
-	RepairStructure,
-	AttackMove,
-	HoldPosition
+	RepairStructure
 };
 
 UENUM(BlueprintType)
@@ -67,9 +68,6 @@ struct IRONFIELD_API FIFFormationPlacementRequest
 	EIFTacticalFormationType FormationType = EIFTacticalFormationType::Line;
 
 	UPROPERTY(BlueprintReadWrite, Category = "IronField|Tactical|Formation")
-	int32 UnitCount = 0;
-
-	UPROPERTY(BlueprintReadWrite, Category = "IronField|Tactical|Formation")
 	float LateralSpacing = 100.f;
 
 	UPROPERTY(BlueprintReadWrite, Category = "IronField|Tactical|Formation")
@@ -78,11 +76,38 @@ struct IRONFIELD_API FIFFormationPlacementRequest
 	UPROPERTY(BlueprintReadWrite, Category = "IronField|Tactical|Formation")
 	bool bIsDrag = false;
 
-	UPROPERTY(BlueprintReadWrite, Category = "IronField|Tactical|Formation")
+	UPROPERTY(BlueprintReadWrite, Category = "IronField|Tactical|Formation", meta = (ScriptName = "use_facing_yaw_override"))
 	bool bOverrideFacingYaw = false;
 
 	UPROPERTY(BlueprintReadWrite, Category = "IronField|Tactical|Formation")
 	float OverrideFacingYaw = 0.f;
+};
+
+struct FIFFormationMember
+{
+	TWeakObjectPtr<AIFUnitCharacter> Unit;
+	FVector Feet = FVector::ZeroVector;
+	float Radius = 0.f;
+	float HalfHeight = 0.f;
+	EIFUnitRole Role{};
+	uint32 Id = 0;
+};
+
+/** Members and slots share an index so the displayed placements are the committed goals. */
+struct FIFFormationPlan
+{
+	TArray<FIFFormationSlot> Slots;
+	TArray<FIFFormationMember> Members;
+	FVector Center = FVector::ZeroVector;
+	float MarchSpeed = 0.f;
+
+	void Reset()
+	{
+		Slots.Reset();
+		Members.Reset();
+		Center = FVector::ZeroVector;
+		MarchSpeed = 0.f;
+	}
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTacticalModeChanged, bool, bIsTacticalModeActive);

@@ -2,12 +2,20 @@
 
 #include "CoreMinimal.h"
 #include "AI/Commander/IFCommanderStrategy.h"
+#include "Castle/IFBuildingTypes.h"
 
 class AIFStructure;
 class AIFTerritory;
 class UIFFortressTemplateDataAsset;
 class UWorld;
-enum class EIFPlacementInvalidReason : uint8;
+struct FIFCommanderBuildFailure
+{
+	EIFPlacementInvalidReason Reason = EIFPlacementInvalidReason::None;
+	FString Message;
+
+	bool IsEmpty() const { return Message.IsEmpty(); }
+	bool ShouldBackOff() const { return !IsEmpty() && Reason != EIFPlacementInvalidReason::InsufficientResources; }
+};
 
 /**
  * Stage 3b base-building & spatial-scoring executor for TeamB Commander AI.
@@ -18,7 +26,7 @@ enum class EIFPlacementInvalidReason : uint8;
 class IRONFIELD_API FIFCommanderBaseBuilder
 {
 public:
-	static void GatherPreloadAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths);
+	static void GatherPreloadAssetPaths(const UWorld* World, TArray<FSoftObjectPath>& OutAssetPaths);
 	static const TCHAR* StructureTypeToLabel(EIFStructureType StructureType);
 	static const TCHAR* InvalidReasonToLabel(EIFPlacementInvalidReason Reason);
 
@@ -34,7 +42,7 @@ public:
 		const FIFCommanderBoardSnapshot& Snapshot,
 		const FIFCommanderStrategyConfig& Config,
 		bool bRequireReserves,
-		FString* OutFailureReason = nullptr,
+		FIFCommanderBuildFailure* OutFailureReason = nullptr,
 		const AIFTerritory* PreferredTerritory = nullptr);
 
 	/** Builds TeamB's Keep via runtime spatial scoring inside a captured neutral territory before other mid buildings unlock. */
@@ -42,21 +50,21 @@ public:
 		UWorld* World,
 		const FIFCommanderBoardSnapshot& Snapshot,
 		const FIFCommanderStrategyConfig& Config,
-		FString* OutFailureReason = nullptr);
+		FIFCommanderBuildFailure* OutFailureReason = nullptr);
 
 	/** Executes Expand: builds Midfield Keep first, claims Bonus Pads, restrained Barracks, or eco fallback. */
 	static AIFStructure* TryExecuteExpand(
 		UWorld* World,
 		const FIFCommanderBoardSnapshot& Snapshot,
 		const FIFCommanderStrategyConfig& Config,
-		FString* OutFailureReason = nullptr);
+		FIFCommanderBuildFailure* OutFailureReason = nullptr);
 
 	/** Executes Fortify: builds up to 3 connected pieces from chosen Home/Midfield UIFFortressTemplateDataAsset with threat-reactive priority. */
 	static AIFStructure* TryExecuteFortify(
 		UWorld* World,
 		const FIFCommanderBoardSnapshot& Snapshot,
 		const FIFCommanderStrategyConfig& Config,
-		FString* OutFailureReason = nullptr);
+		FIFCommanderBuildFailure* OutFailureReason = nullptr);
 
 	/** Non-shipping visual inspection helper: builds template DataAsset (0=CitadelBox, 1=ForwardBastion, 2=MidfieldStronghold). */
 	static int32 BuildTemplateSlotsForInspection(UWorld* World, int32 TemplateIndex);

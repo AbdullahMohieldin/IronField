@@ -27,9 +27,6 @@ public:
 	/** Returns an inactive projectile back into its per-class free list (destroying excess past cap). */
 	void ReturnProjectile(AIFProjectile* Projectile);
 
-	/** Pre-allocates up to Count inactive projectiles for a class to avoid first-volley hitches. */
-	void PrewarmPool(TSubclassOf<AIFProjectile> ProjectileClass, int32 Count);
-
 	UFUNCTION(BlueprintPure, Category = "IronField|Pooling")
 	int32 GetTotalAcquiredCount() const { return TotalAcquiredCount; }
 
@@ -44,7 +41,7 @@ public:
 private:
 	struct FClassPool
 	{
-		TArray<TObjectPtr<AIFProjectile>> FreeList;
+		TArray<TWeakObjectPtr<AIFProjectile>> FreeList;
 	};
 
 	AIFProjectile* SpawnNewPooledProjectile(UClass* ProjectileClass, const FTransform& SpawnTransform);

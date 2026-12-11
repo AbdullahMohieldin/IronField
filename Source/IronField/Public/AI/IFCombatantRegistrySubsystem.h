@@ -66,7 +66,8 @@ public:
 		float MaxDistFromAnchor,
 		bool bPreferStructures = false,
 		bool bRequireVisibilityOrReachable = true,
-		const AActor* IgnoreActor = nullptr) const;
+		const AActor* IgnoreActor = nullptr,
+		bool bFromFiringPosition = false) const;
 
 private:
 	bool HasVisibilityOrNavReach(const FVector& Origin, const AActor* Candidate, const AActor* IgnoreActor) const;

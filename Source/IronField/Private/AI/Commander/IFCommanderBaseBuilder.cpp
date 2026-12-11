@@ -1,5 +1,6 @@
 #include "AI/Commander/IFCommanderBaseBuilder.h"
 
+#include "AI/Commander/IFCommanderBuildCatalog.h"
 #include "AI/Commander/IFFortressTemplateDataAsset.h"
 #include "Castle/IFBuildingSnapSolver.h"
 #include "Castle/IFGateDoor.h"
@@ -12,6 +13,7 @@
 #include "Combat/IFTeamTypes.h"
 #include "Components/BoxComponent.h"
 #include "Core/IFGameState.h"
+#include "Core/IFGameMode.h"
 #include "Core/IFLog.h"
 #include "Economy/IFEconomyBonusZone.h"
 #include "Economy/IFEconomySubsystem.h"
@@ -21,19 +23,6 @@
 
 namespace
 {
-	constexpr TCHAR KeepAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Keep.DA_Structure_Keep");
-	constexpr TCHAR BarracksAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Barracks.DA_Structure_Barracks");
-	constexpr TCHAR SupplyBayAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Farm.DA_Structure_Farm");
-	constexpr TCHAR PowerExtractorAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_GoldMine.DA_Structure_GoldMine");
-	constexpr TCHAR GuardTowerAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_GuardTower.DA_Structure_GuardTower");
-	constexpr TCHAR WallSegmentAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_WallSegment.DA_Structure_WallSegment");
-	constexpr TCHAR WallCornerAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_WallCorner.DA_Structure_WallCorner");
-	constexpr TCHAR GateAssetPath[] = TEXT("/Game/IronField/Structures/Data/DA_Structure_Gate.DA_Structure_Gate");
-
-	constexpr TCHAR CitadelTemplatePath[] = TEXT("/Game/IronField/AI/Commander/Templates/DA_Fortress_CitadelBox.DA_Fortress_CitadelBox");
-	constexpr TCHAR ForwardBastionTemplatePath[] = TEXT("/Game/IronField/AI/Commander/Templates/DA_Fortress_ForwardBastion.DA_Fortress_ForwardBastion");
-	constexpr TCHAR MidfieldStrongholdTemplatePath[] = TEXT("/Game/IronField/AI/Commander/Templates/DA_Fortress_MidfieldStronghold.DA_Fortress_MidfieldStronghold");
-
 	constexpr float BonusPadSnapRadiusCm = 110.f;
 	constexpr float ConnectorSnapRadiusCm = 110.f;
 
@@ -57,35 +46,17 @@ namespace
 		const UIFStructureDataAsset* StructureData = nullptr;
 	};
 
-	UIFStructureDataAsset* LoadStructureDataAsset(EIFStructureType Type)
+	const UIFCommanderBuildCatalog* GetBuildCatalog(const UWorld* World)
 	{
-		const TCHAR* Path = nullptr;
-		switch (Type)
-		{
-		case EIFStructureType::Keep:        Path = KeepAssetPath; break;
-		case EIFStructureType::Barracks:    Path = BarracksAssetPath; break;
-		case EIFStructureType::Farm:        Path = SupplyBayAssetPath; break;
-		case EIFStructureType::GoldMine:    Path = PowerExtractorAssetPath; break;
-		case EIFStructureType::GuardTower:  Path = GuardTowerAssetPath; break;
-		case EIFStructureType::WallSegment: Path = WallSegmentAssetPath; break;
-		case EIFStructureType::WallCorner:  Path = WallCornerAssetPath; break;
-		case EIFStructureType::Gate:        Path = GateAssetPath; break;
-		default: return nullptr;
-		}
-		return LoadObject<UIFStructureDataAsset>(nullptr, Path);
+		const AIFGameMode* const Rules = IsValid(World) ? World->GetAuthGameMode<AIFGameMode>() : nullptr;
+		return IsValid(Rules) ? Rules->GetCommanderBuildCatalog() : nullptr;
 	}
 
-	const UIFFortressTemplateDataAsset* LoadDefaultTemplateAsset(int32 Index)
+	UIFStructureDataAsset* GetStructureData(const UWorld* World, EIFStructureType Type)
 	{
-		const TCHAR* Path = nullptr;
-		switch (Index)
-		{
-		case 1:  Path = ForwardBastionTemplatePath; break;
-		case 2:  Path = MidfieldStrongholdTemplatePath; break;
-		case 0:
-		default: Path = CitadelTemplatePath; break;
-		}
-		return LoadObject<UIFFortressTemplateDataAsset>(nullptr, Path);
+		const UIFCommanderBuildCatalog* const Catalog = GetBuildCatalog(World);
+		const TSoftObjectPtr<UIFStructureDataAsset>* const Asset = IsValid(Catalog) ? Catalog->Structures.Find(Type) : nullptr;
+		return Asset ? Asset->Get() : nullptr;
 	}
 
 	/** Canonical +X template forward direction for a territory anchored at its center (faces TeamA / battlefield front). */
@@ -250,7 +221,7 @@ namespace
 			{
 				continue;
 			}
-			const UIFStructureDataAsset* const StructData = LoadStructureDataAsset(Piece.StructureType);
+			const UIFStructureDataAsset* const StructData = GetStructureData(Territory->GetWorld(), Piece.StructureType);
 			const float Radius = UIFFortressTemplateDataAsset::ResolveDefaultReservedRadius(Piece, StructData);
 			const float WorldYaw = FRotator::NormalizeAxis(BaseYaw + Piece.RelativeYawDegrees);
 			OutReserved.Add({ SlotWorld, WorldYaw, Radius, Piece.StructureType, StructData });
@@ -671,9 +642,9 @@ namespace
 		int32 ReserveSupplies,
 		int32 ReservePower,
 		TArrayView<const FIFReservedTemplateSlot> ReservedSlots,
-		FString* OutFailureReason)
+		FIFCommanderBuildFailure* OutFailureReason)
 	{
-		UIFStructureDataAsset* const Data = LoadStructureDataAsset(StructureType);
+		UIFStructureDataAsset* const Data = GetStructureData(World, StructureType);
 		const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
 		const AIFGameState* const GS = IsValid(World) ? World->GetGameState<AIFGameState>() : nullptr;
 		if (!IsValid(World) || !IsValid(Data) || !IsValid(Economy) || !IsValid(GS))
@@ -685,7 +656,8 @@ namespace
 		{
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
-				*OutFailureReason = FString::Printf(TEXT("%s(Pad): InsufficientResources"),
+				OutFailureReason->Reason = EIFPlacementInvalidReason::InsufficientResources;
+				OutFailureReason->Message = FString::Printf(TEXT("%s(Pad): InsufficientResources"),
 					FIFCommanderBaseBuilder::StructureTypeToLabel(StructureType));
 			}
 			return nullptr;
@@ -741,7 +713,8 @@ namespace
 				}
 				if (OutFailureReason && OutFailureReason->IsEmpty())
 				{
-					*OutFailureReason = FString::Printf(TEXT("%s(Pad): %s"),
+					OutFailureReason->Reason = InvalidReason;
+					OutFailureReason->Message = FString::Printf(TEXT("%s(Pad): %s"),
 						FIFCommanderBaseBuilder::StructureTypeToLabel(StructureType),
 						FIFCommanderBaseBuilder::InvalidReasonToLabel(InvalidReason));
 				}
@@ -765,9 +738,9 @@ namespace
 		const FIFCommanderBoardSnapshot& Snapshot,
 		const FIFCommanderStrategyConfig& Config,
 		TArrayView<const FIFReservedTemplateSlot> ReservedSlots,
-		FString* OutFailureReason)
+		FIFCommanderBuildFailure* OutFailureReason)
 	{
-		UIFStructureDataAsset* const Data = LoadStructureDataAsset(StructureType);
+		UIFStructureDataAsset* const Data = GetStructureData(World, StructureType);
 		const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
 		if (!IsValid(World) || !IsValid(Data) || !IsValid(Economy) || !IsValid(TargetTerritory) || !TargetTerritory->HasActiveKeep())
 		{
@@ -778,7 +751,8 @@ namespace
 		{
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
-				*OutFailureReason = FString::Printf(TEXT("%s(Spatial): InsufficientResources"),
+				OutFailureReason->Reason = EIFPlacementInvalidReason::InsufficientResources;
+				OutFailureReason->Message = FString::Printf(TEXT("%s(Spatial): InsufficientResources"),
 					FIFCommanderBaseBuilder::StructureTypeToLabel(StructureType));
 			}
 			return nullptr;
@@ -859,7 +833,8 @@ namespace
 
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
-			*OutFailureReason = FString::Printf(TEXT("%s(Spatial): %s"),
+			OutFailureReason->Reason = LastReason;
+			OutFailureReason->Message = FString::Printf(TEXT("%s(Spatial): %s"),
 				FIFCommanderBaseBuilder::StructureTypeToLabel(StructureType),
 				FIFCommanderBaseBuilder::InvalidReasonToLabel(LastReason));
 		}
@@ -867,19 +842,27 @@ namespace
 	}
 }
 
-void FIFCommanderBaseBuilder::GatherPreloadAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths)
+void FIFCommanderBaseBuilder::GatherPreloadAssetPaths(const UWorld* World, TArray<FSoftObjectPath>& OutAssetPaths)
 {
-	OutAssetPaths.AddUnique(FSoftObjectPath(KeepAssetPath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(BarracksAssetPath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(SupplyBayAssetPath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(PowerExtractorAssetPath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(GuardTowerAssetPath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(WallSegmentAssetPath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(WallCornerAssetPath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(GateAssetPath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(CitadelTemplatePath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(ForwardBastionTemplatePath));
-	OutAssetPaths.AddUnique(FSoftObjectPath(MidfieldStrongholdTemplatePath));
+	const UIFCommanderBuildCatalog* const Catalog = GetBuildCatalog(World);
+	if (!IsValid(Catalog))
+	{
+		return;
+	}
+	for (const auto& Entry : Catalog->Structures)
+	{
+		if (!Entry.Value.IsNull())
+		{
+			OutAssetPaths.AddUnique(Entry.Value.ToSoftObjectPath());
+		}
+	}
+	for (const TSoftObjectPtr<UIFFortressTemplateDataAsset>& Asset : Catalog->DefaultFortressTemplates)
+	{
+		if (!Asset.IsNull())
+		{
+			OutAssetPaths.AddUnique(Asset.ToSoftObjectPath());
+		}
+	}
 }
 
 const TCHAR* FIFCommanderBaseBuilder::StructureTypeToLabel(EIFStructureType StructureType)
@@ -944,11 +927,14 @@ const UIFFortressTemplateDataAsset* FIFCommanderBaseBuilder::ResolveTemplateForT
 	}
 	if (Pool.IsEmpty())
 	{
-		for (int32 Idx = 0; Idx < 3; ++Idx)
+		if (const UIFCommanderBuildCatalog* const Catalog = GetBuildCatalog(Territory->GetWorld()); IsValid(Catalog))
 		{
-			if (const UIFFortressTemplateDataAsset* const Loaded = LoadDefaultTemplateAsset(Idx))
+			for (const TSoftObjectPtr<UIFFortressTemplateDataAsset>& Asset : Catalog->DefaultFortressTemplates)
 			{
-				Pool.Add(Loaded);
+				if (const UIFFortressTemplateDataAsset* const Loaded = Asset.Get())
+				{
+					Pool.AddUnique(Loaded);
+				}
 			}
 		}
 	}
@@ -994,7 +980,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 	const FIFCommanderBoardSnapshot& Snapshot,
 	const FIFCommanderStrategyConfig& Config,
 	bool bRequireReserves,
-	FString* OutFailureReason,
+	FIFCommanderBuildFailure* OutFailureReason,
 	const AIFTerritory* PreferredTerritory)
 {
 	if (!IsValid(World))
@@ -1005,7 +991,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
-			*OutFailureReason = TEXT("Barracks: NoStandingKeep");
+			*OutFailureReason = { EIFPlacementInvalidReason::NoStandingKeep, TEXT("Barracks: NoStandingKeep") };
 		}
 		return nullptr;
 	}
@@ -1018,7 +1004,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 		{
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
-				*OutFailureReason = TEXT("Barracks: NoStandingKeep");
+				*OutFailureReason = { EIFPlacementInvalidReason::NoStandingKeep, TEXT("Barracks: NoStandingKeep") };
 			}
 			return nullptr;
 		}
@@ -1034,12 +1020,12 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
-			*OutFailureReason = TEXT("Barracks: HeroNotInTerritory");
+			*OutFailureReason = { EIFPlacementInvalidReason::HeroNotInTerritory, TEXT("Barracks: HeroNotInTerritory") };
 		}
 		return nullptr;
 	}
 
-	UIFStructureDataAsset* const BarracksData = LoadStructureDataAsset(EIFStructureType::Barracks);
+	UIFStructureDataAsset* const BarracksData = GetStructureData(World, EIFStructureType::Barracks);
 	const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>();
 	if (!IsValid(BarracksData) || !IsValid(Economy))
 	{
@@ -1052,7 +1038,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
-			*OutFailureReason = TEXT("Barracks: InsufficientResources");
+			*OutFailureReason = { EIFPlacementInvalidReason::InsufficientResources, TEXT("Barracks: InsufficientResources") };
 		}
 		return nullptr;
 	}
@@ -1138,7 +1124,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 
 	if (OutFailureReason && OutFailureReason->IsEmpty())
 	{
-		*OutFailureReason = FString::Printf(TEXT("Barracks: %s"), InvalidReasonToLabel(LastReason));
+		*OutFailureReason = { LastReason, FString::Printf(TEXT("Barracks: %s"), InvalidReasonToLabel(LastReason)) };
 	}
 	return nullptr;
 }
@@ -1147,10 +1133,10 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildMidfieldKeep(
 	UWorld* World,
 	const FIFCommanderBoardSnapshot& Snapshot,
 	const FIFCommanderStrategyConfig& Config,
-	FString* OutFailureReason)
+	FIFCommanderBuildFailure* OutFailureReason)
 {
 	const AIFGameState* const GS = IsValid(World) ? World->GetGameState<AIFGameState>() : nullptr;
-	UIFStructureDataAsset* const KeepData = LoadStructureDataAsset(EIFStructureType::Keep);
+	UIFStructureDataAsset* const KeepData = GetStructureData(World, EIFStructureType::Keep);
 	const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
 	if (!IsValid(World) || !IsValid(GS) || !IsValid(KeepData) || !IsValid(Economy))
 	{
@@ -1161,7 +1147,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildMidfieldKeep(
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
-			*OutFailureReason = TEXT("MidfieldKeep: InsufficientResources");
+			*OutFailureReason = { EIFPlacementInvalidReason::InsufficientResources, TEXT("MidfieldKeep: InsufficientResources") };
 		}
 		return nullptr;
 	}
@@ -1185,7 +1171,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildMidfieldKeep(
 		{
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
-				*OutFailureReason = TEXT("MidfieldKeep: HeroNotInTerritory");
+				*OutFailureReason = { EIFPlacementInvalidReason::HeroNotInTerritory, TEXT("MidfieldKeep: HeroNotInTerritory") };
 			}
 			continue;
 		}
@@ -1255,12 +1241,13 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildMidfieldKeep(
 			}
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
-				*OutFailureReason = FString::Printf(TEXT("MidfieldKeep: %s"), InvalidReasonToLabel(InvalidReason));
+				*OutFailureReason = { InvalidReason, FString::Printf(TEXT("MidfieldKeep: %s"), InvalidReasonToLabel(InvalidReason)) };
 			}
 		}
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
-			*OutFailureReason = FString::Printf(TEXT("MidfieldKeep: NoValidSpatialSite (Candidates=%d, Scored=%d)"), Candidates.Num(), ScoredSites.Num());
+			OutFailureReason->Reason = EIFPlacementInvalidReason::InvalidLocation;
+			OutFailureReason->Message = FString::Printf(TEXT("MidfieldKeep: NoValidSpatialSite (Candidates=%d, Scored=%d)"), Candidates.Num(), ScoredSites.Num());
 		}
 	}
 
@@ -1271,7 +1258,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteExpand(
 	UWorld* World,
 	const FIFCommanderBoardSnapshot& Snapshot,
 	const FIFCommanderStrategyConfig& Config,
-	FString* OutFailureReason)
+	FIFCommanderBuildFailure* OutFailureReason)
 {
 	if (!IsValid(World))
 	{
@@ -1281,7 +1268,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteExpand(
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
-			*OutFailureReason = TEXT("Expand: NoStandingKeep");
+			*OutFailureReason = { EIFPlacementInvalidReason::NoStandingKeep, TEXT("Expand: NoStandingKeep") };
 		}
 		return nullptr;
 	}
@@ -1395,7 +1382,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 	UWorld* World,
 	const FIFCommanderBoardSnapshot& Snapshot,
 	const FIFCommanderStrategyConfig& Config,
-	FString* OutFailureReason)
+	FIFCommanderBuildFailure* OutFailureReason)
 {
 	if (!IsValid(World) || Snapshot.FriendlyDefenseStructureCount >= Config.TargetDefenseStructureCount)
 	{
@@ -1405,7 +1392,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
-			*OutFailureReason = TEXT("Fortify: NoStandingKeep");
+			*OutFailureReason = { EIFPlacementInvalidReason::NoStandingKeep, TEXT("Fortify: NoStandingKeep") };
 		}
 		return nullptr;
 	}
@@ -1478,7 +1465,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 				break;
 			}
 
-			UIFStructureDataAsset* const StructData = LoadStructureDataAsset(Piece->StructureType);
+			UIFStructureDataAsset* const StructData = GetStructureData(World, Piece->StructureType);
 			if (!IsValid(StructData))
 			{
 				continue;
@@ -1494,7 +1481,8 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 			{
 				if (OutFailureReason && OutFailureReason->IsEmpty())
 				{
-					*OutFailureReason = FString::Printf(TEXT("%s: KeepOutZone"), StructureTypeToLabel(Piece->StructureType));
+					OutFailureReason->Reason = EIFPlacementInvalidReason::BlockedByObstacle;
+					OutFailureReason->Message = FString::Printf(TEXT("%s: KeepOutZone"), StructureTypeToLabel(Piece->StructureType));
 				}
 				continue;
 			}
@@ -1503,7 +1491,8 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 			{
 				if (OutFailureReason && OutFailureReason->IsEmpty())
 				{
-					*OutFailureReason = FString::Printf(TEXT("%s: InsufficientResources"), StructureTypeToLabel(Piece->StructureType));
+					OutFailureReason->Reason = EIFPlacementInvalidReason::InsufficientResources;
+					OutFailureReason->Message = FString::Printf(TEXT("%s: InsufficientResources"), StructureTypeToLabel(Piece->StructureType));
 				}
 				return;
 			}
@@ -1526,7 +1515,8 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 			}
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
-				*OutFailureReason = FString::Printf(TEXT("%s: %s"),
+				OutFailureReason->Reason = InvalidReason;
+				OutFailureReason->Message = FString::Printf(TEXT("%s: %s"),
 					StructureTypeToLabel(Piece->StructureType),
 					InvalidReasonToLabel(InvalidReason));
 			}
@@ -1567,7 +1557,10 @@ int32 FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(UWorld* World, in
 		return 0;
 	}
 
-	const UIFFortressTemplateDataAsset* const Template = LoadDefaultTemplateAsset(TemplateIndex);
+	const UIFCommanderBuildCatalog* const Catalog = GetBuildCatalog(World);
+	const UIFFortressTemplateDataAsset* const Template = IsValid(Catalog) && !Catalog->DefaultFortressTemplates.IsEmpty()
+		? Catalog->DefaultFortressTemplates[Catalog->DefaultFortressTemplates.IsValidIndex(TemplateIndex) ? TemplateIndex : 0].LoadSynchronous()
+		: nullptr;
 	if (!IsValid(Template) || Template->Pieces.IsEmpty())
 	{
 		return 0;
@@ -1608,7 +1601,8 @@ int32 FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(UWorld* World, in
 
 	for (const FIFFortressTemplatePiece& Piece : Template->Pieces)
 	{
-		UIFStructureDataAsset* const StructData = LoadStructureDataAsset(Piece.StructureType);
+		const TSoftObjectPtr<UIFStructureDataAsset>* const Ref = Catalog->Structures.Find(Piece.StructureType);
+		UIFStructureDataAsset* const StructData = Ref ? Ref->LoadSynchronous() : nullptr;
 		if (!IsValid(StructData))
 		{
 			continue;

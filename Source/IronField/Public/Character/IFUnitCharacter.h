@@ -15,6 +15,7 @@ class UParticleSystem;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UWidgetComponent;
+struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class EIFUnitRole : uint8
@@ -37,7 +38,7 @@ struct IRONFIELD_API FIFRangedAttackConfig
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
 	TSubclassOf<AIFProjectile> ProjectileClass;
 
-	/** Skeletal socket on the character mesh used as the projectile launch origin (falls back to MuzzleOffset). */
+	/** Skeletal socket on the character mesh used as the projectile launch origin (falls back to MuzzleFallbackOffset). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
 	FName MuzzleSocketName = NAME_None;
 
@@ -45,7 +46,7 @@ struct IRONFIELD_API FIFRangedAttackConfig
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (DisplayName = "Muzzle Fallback Offset (cm)"))
 	FVector MuzzleFallbackOffset = FVector(45.f, 0.f, 95.f);
 
-	/** Minimum firing distance below which the unit cannot fire at a target (cm; 0 disables minimum range). */
+	/** Minimum firing distance (cm). Zero uses the role default: 375 for Siege and no minimum for Marksman. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged", meta = (ClampMin = "0.0", DisplayName = "Min Range (cm)"))
 	float MinRange = 0.f;
 
@@ -143,7 +144,7 @@ public:
 	float GetBaseAttackRange() const { return AttackRange; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Combat")
-	float GetMinAttackRange() const { return IsRangedUnit() ? RangedAttackConfig.MinRange : 0.f; }
+	float GetMinAttackRange() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Combat")
 	float GetFireArcHalfAngleDeg() const { return IsRangedUnit() ? RangedAttackConfig.FireArcHalfAngleDeg : 45.f; }
@@ -160,13 +161,15 @@ public:
 	float GetEffectiveAttackRange(const AActor* Target) const;
 	float GetMaxMeleeEngagementRange(const AActor* Target) const;
 	float GetHorizontalDistanceToTarget(const AActor* Target) const;
-	bool IsTargetInMeleeReach(const AActor* Target, bool bAllowHoldBuffer = false) const;
+	bool IsTargetWithinAttackRange(const AActor* Target, bool bAllowMeleeHoldBuffer = false) const;
 	bool IsTargetTooCloseForAttack(const AActor* Target) const;
 	bool HasLineOfSightToTarget(const AActor* Target) const;
 	bool CanStartRangedAttack() const;
 	bool TryStartRangedAttack(AActor* Target);
 	void CancelPendingRangedAttack();
 	bool IsFiringRangedAttack() const { return bIsRangedAttackPending; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Combat")
 	FVector GetRangedMuzzleLocation() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Combat")
@@ -188,6 +191,8 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnDeathStarted() override;
 	virtual void OnDamagedByActor(AActor* InstigatorActor) override;
+	virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
+		bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
 
 	/** Tactical combat role driving AI standoff behavior, firing arc indicator, and Commander composition. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Role")
@@ -285,6 +290,7 @@ private:
 	void ActivateRagdollDeath();
 	void FreezeSettledRagdoll();
 	void ExecutePendingRangedRelease();
+	TSharedPtr<FStreamableHandle> RangedPresentationLoadHandle;
 	FTimerHandle OverheadCullTimerHandle;
 	FTimerHandle RagdollTransitionTimerHandle;
 	FTimerHandle RagdollFreezeTimerHandle;

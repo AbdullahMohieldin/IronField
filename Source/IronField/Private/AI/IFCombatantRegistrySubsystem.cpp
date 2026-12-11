@@ -1,5 +1,7 @@
 #include "AI/IFCombatantRegistrySubsystem.h"
 
+#include "Character/IFUnitCharacter.h"
+
 #include "Algo/Sort.h"
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
@@ -217,9 +219,11 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileForRole(
 	float MaxDistFromAnchor,
 	bool bPreferStructures,
 	bool bRequireVisibilityOrReachable,
-	const AActor* IgnoreActor) const
+	const AActor* IgnoreActor,
+	bool bFromFiringPosition) const
 {
 	OutTarget = nullptr;
+	const AIFUnitCharacter* const Shooter = bFromFiringPosition ? Cast<AIFUnitCharacter>(IgnoreActor) : nullptr;
 
 	// Enforce explicit finite search radius (never allow unbounded/FLT_MAX map-wide scans).
 	if (MaxRadius <= 0.f || !FMath::IsFinite(MaxRadius) || MaxDistFromAnchor <= 0.f)
@@ -262,8 +266,9 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileForRole(
 			const float DistSq = FVector::DistSquared2D(Origin, Loc);
 			if (DistSq <= MaxRadiusSq && DistSq >= MinRadiusSq)
 			{
-				const float EffDist = FMath::Sqrt(DistSq) + GetHostilePriorityOffsetCm(Char, bPreferStructures);
-				Candidates.Add(FHostileCandidate{ Char, FMath::Square(EffDist) });
+				const float PriorityDist = IsValid(Shooter) ? DistSq
+					: FMath::Square(FMath::Sqrt(DistSq) + GetHostilePriorityOffsetCm(Char, bPreferStructures));
+				Candidates.Add(FHostileCandidate{ Char, PriorityDist });
 			}
 		}
 	}
@@ -297,7 +302,7 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileForRole(
 			const float Dist = Struct->GetHorizontalSurfaceDistance(Origin);
 			if (Dist <= MaxRadius && Dist >= MinRadius)
 			{
-				const float EffDist = Dist + GetHostilePriorityOffsetCm(Struct, bPreferStructures);
+				const float EffDist = Dist + (IsValid(Shooter) ? 0.f : GetHostilePriorityOffsetCm(Struct, bPreferStructures));
 				Candidates.Add(FHostileCandidate{ Struct, FMath::Square(EffDist) });
 			}
 		}
@@ -313,6 +318,18 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileForRole(
 		return A.EffectiveDistSq < B.EffectiveDistSq;
 	});
 
+	if (IsValid(Shooter))
+	{
+		for (const FHostileCandidate& Entry : Candidates)
+		{
+			if (Shooter->IsTargetWithinAttackRange(Entry.Actor) && Shooter->HasLineOfSightToTarget(Entry.Actor))
+			{
+				OutTarget = Entry.Actor;
+				return true;
+			}
+		}
+		return false;
+	}
 	if (!bRequireVisibilityOrReachable)
 	{
 		OutTarget = Candidates[0].Actor;

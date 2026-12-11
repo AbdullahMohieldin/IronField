@@ -6,6 +6,7 @@
 #include "Core/IFPlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "UI/IFUIStyleDataAsset.h"
+#include "Widgets/SWidget.h"
 
 void UIFGameOverWidget::NativeConstruct()
 {
@@ -14,7 +15,6 @@ void UIFGameOverWidget::NativeConstruct()
 	if (IsValid(RestartButton))
 	{
 		RestartButton->OnClicked.AddUniqueDynamic(this, &UIFGameOverWidget::HandleRestartClicked);
-		RestartButton->SetKeyboardFocus();
 	}
 	if (IsValid(QuitButton))
 	{
@@ -27,6 +27,22 @@ void UIFGameOverWidget::NativeConstruct()
 	{
 		PlayAnimationForward(Anim_ModalOpen);
 	}
+}
+
+TSharedPtr<SWidget> UIFGameOverWidget::GetInitialFocusTarget() const
+{
+	for (const UButton* Button : {RestartButton.Get(), QuitButton.Get()})
+	{
+		if (IsValid(Button) && Button->GetIsEnabled() && Button->IsVisible())
+		{
+			TSharedPtr<SWidget> Target = Button->GetCachedWidget();
+			if (Target.IsValid() && Target->SupportsKeyboardFocus())
+			{
+				return Target;
+			}
+		}
+	}
+	return nullptr;
 }
 
 void UIFGameOverWidget::NativeDestruct()

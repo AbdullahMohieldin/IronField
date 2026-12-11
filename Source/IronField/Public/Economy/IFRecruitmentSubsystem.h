@@ -12,11 +12,17 @@ struct FStreamableHandle;
 class AActor;
 class AIFBaseCharacter;
 class AIFStructure;
+class AIFUnitCharacter;
+class UCapsuleComponent;
 
 USTRUCT(BlueprintType)
 struct IRONFIELD_API FIFRecruitQueueEntry
 {
 	GENERATED_BODY()
+
+	// Stable for the lifetime of the entry, even as earlier entries finish or are cancelled.
+	UPROPERTY(BlueprintReadOnly, Category = "IronField|Recruitment")
+	int32 EntryId = INDEX_NONE;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Recruitment")
 	FName UnitId = NAME_None;
@@ -95,6 +101,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
 	bool CanRecruitById(uint8 TeamId, FName UnitId, AIFStructure* OptionalProducer = nullptr) const;
 
+	bool CancelActiveRecruitment(uint8 TeamId, AIFStructure* Producer);
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
+	bool CancelRecruitment(uint8 TeamId, AIFStructure* Producer, int32 EntryId);
+
 	// Convenience overloads for existing CombatUnit callers.
 	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
 	bool RequestRecruit(uint8 TeamId, EIFRecruitUnitType UnitType, AIFStructure* OptionalProducer = nullptr);
@@ -123,6 +134,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
 	bool GetProducerActiveProduction(const AIFStructure* Producer, FName& OutUnitId, float& OutProgress) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
+	void GetProducerQueue(const AIFStructure* Producer, TArray<FIFRecruitQueueEntry>& OutEntries) const;
 
 	// Per-team aggregate queue queries (across all producers owned by TeamId).
 	UFUNCTION(BlueprintPure, Category = "IronField|Recruitment")
@@ -156,14 +170,18 @@ private:
 
 	bool IsValidProducerForCapability(const AIFStructure* Producer, uint8 TeamId, EIFProductionCapability Capability) const;
 	AIFStructure* ResolveProducerForRequest(uint8 TeamId, EIFProductionCapability Capability, AIFStructure* OptionalProducer) const;
-	bool ComputeSafeSpawnTransform(const AIFStructure& Producer, const FIFUnitProductionDefinition& Def, FTransform& OutTransform) const;
-	bool ComputeNonOverlappingRallyPoint(const AIFStructure& Producer, const FVector& SpawnLocation, int32 SlotIndex, FVector& OutRallyLocation, float& OutFacingYaw) const;
-	AIFBaseCharacter* SpawnRecruitedUnit(uint8 TeamId, const FIFUnitProductionDefinition& Def, const AIFStructure& Producer);
+	bool ComputeSafeSpawnTransform(const AIFStructure& Producer, const FIFUnitProductionDefinition& Def,
+		const UCapsuleComponent& Capsule, FTransform& OutTransform) const;
+	bool ComputeNonOverlappingRallyPoint(const AIFStructure& Producer, const AIFUnitCharacter& Unit,
+		int32 SlotIndex, FVector& OutRallyLocation, float& OutFacingYaw) const;
+	AIFBaseCharacter* SpawnRecruitedUnit(UClass* UnitClass, uint8 TeamId, const FIFUnitProductionDefinition& Def,
+		const AIFStructure& Producer, const FTransform& SpawnTransform);
 	void RefundBundle(uint8 TeamId, const FIFResourceBundle& Bundle);
 	void CancelAndRefundProducerQueue(AIFStructure* Producer);
 	bool HasAnyQueuedEntries() const;
 
 	TMap<TWeakObjectPtr<AIFStructure>, FIFProducerQueueState> ProducerQueues;
+	int32 NextEntryId = 1;
 	TMap<TObjectKey<const AIFStructure>, int32> ProducerRallyCounters;
 	TSet<TWeakObjectPtr<AIFStructure>> BoundProducers;
 	FTimerHandle ProductionTimerHandle;

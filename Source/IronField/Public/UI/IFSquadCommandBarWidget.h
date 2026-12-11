@@ -7,8 +7,11 @@
 
 class UBorder;
 class UButton;
+class UHorizontalBox;
 class UTextBlock;
+class UIFTacticalCommandComponent;
 class UIFUIStyleDataAsset;
+enum class EIFUnitRole : uint8;
 
 DECLARE_DELEGATE_OneParam(FOnIFFormationRequested, EIFTacticalFormationType);
 DECLARE_DELEGATE(FOnIFOpenBuildPaletteRequested);
@@ -24,7 +27,7 @@ class IRONFIELD_API UIFSquadCommandBarWidget : public UUserWidget
 
 public:
 	void SetStyleAsset(const UIFUIStyleDataAsset* InStyle);
-	void SetSelectedUnitCount(int32 Count);
+	void RefreshSelectionControls(UIFTacticalCommandComponent& Tactical);
 	void SetActiveFormation(EIFTacticalFormationType ActiveType);
 
 	FOnIFFormationRequested OnFormationRequested;
@@ -67,6 +70,9 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> OpenBuildButton;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UHorizontalBox> SelectedUnitTypesRow;
+
 private:
 	UFUNCTION()
 	void HandleLineClicked();
@@ -83,5 +89,6 @@ private:
 	void ReturnFocusToViewport() const;
 
 	TWeakObjectPtr<const UIFUIStyleDataAsset> CachedStyle;
+	TMap<EIFUnitRole, int32> DisplayedUnitTypeCounts;
 	EIFTacticalFormationType CurrentFormation = EIFTacticalFormationType::Line;
 };

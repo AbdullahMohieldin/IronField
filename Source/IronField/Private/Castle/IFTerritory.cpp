@@ -1,4 +1,5 @@
 #include "Castle/IFTerritory.h"
+#include "Castle/IFFactionColors.h"
 
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
@@ -40,6 +41,8 @@ namespace
 AIFTerritory::AIFTerritory()
 {
 	PrimaryActorTick.bCanEverTick = false;
+	TeamARingColor = IFFactionColors::DawnEnergy;
+	TeamBRingColor = IFFactionColors::DuskEnergy;
 
 	TerritoryRoot = CreateDefaultSubobject<USceneComponent>(TEXT("TerritoryRoot"));
 	SetRootComponent(TerritoryRoot);

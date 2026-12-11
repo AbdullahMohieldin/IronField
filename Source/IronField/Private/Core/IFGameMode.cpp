@@ -1,4 +1,5 @@
 #include "Core/IFGameMode.h"
+#include "AI/Commander/IFCommanderBuildCatalog.h"
 
 #include "AI/Commander/IFCommanderBaseBuilder.h"
 #include "Castle/IFTerritory.h"
@@ -263,6 +264,16 @@ void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
 	{
 		EndMatch(EIFGameResult::Defeat, EIFMatchEndReason::PlayerSlainWithoutKeep);
 	}
+}
+
+const UIFCommanderBuildCatalog* AIFGameMode::GetCommanderBuildCatalog() const
+{
+	return CommanderBuildCatalog;
+}
+
+const UIFEconomyConfig* AIFGameMode::GetEconomyConfigAsset() const
+{
+	return EconomyConfig;
 }
 
 void AIFGameMode::TickTerritoryHealing()

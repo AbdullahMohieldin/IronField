@@ -278,7 +278,7 @@ void AIFCommanderAIController::OnPossess(APawn* InPawn)
 	LastDispatchedIntent = EIFCommanderIntent::None;
 	LastDispatchedObjectiveLoc = FVector::ZeroVector;
 	LastDispatchedTargetActor.Reset();
-	LastDispatchedReasonTag.Reset();
+	LastDispatchedPurpose = EObjectivePurpose::March;
 	LastDispatchedRaidLoc = FVector::ZeroVector;
 	LastDispatchedRaidActor.Reset();
 	LastDispatchedRaidCount = -1;
@@ -300,22 +300,35 @@ void AIFCommanderAIController::OnPossess(APawn* InPawn)
 	LastAssaultWaveStartSeconds = -1000.0;
 	LastAssaultFailureTimeSeconds = -1000.0;
 
-	const FIFCommanderStrategyConfig Config = BuildStrategyConfig();
-	if (Config.bUseFixedRandomSeed)
-	{
-		DecisionRandomStream.Initialize(Config.RandomSeed);
-	}
-	else
-	{
-		DecisionRandomStream.GenerateNewSeed();
-	}
-
 	if (MatchStartTimeSeconds < 0.0)
 	{
 		if (const UWorld* const World = GetWorld())
 		{
 			MatchStartTimeSeconds = World->GetTimeSeconds();
 		}
+		DecisionRandomStream.Initialize(static_cast<int32>(GetTypeHash(FGuid::NewGuid())));
+		ActivePersonalityPreset = DefaultPersonalityPreset;
+		if (IsValid(PersonalityAsset))
+		{
+			ActivePersonalityPreset = PersonalityAsset->PersonalityPreset;
+		}
+		else if (bRandomizePersonalityPerMatch)
+		{
+			constexpr EIFCommanderPersonalityPreset Presets[] = {
+				EIFCommanderPersonalityPreset::Balanced,
+				EIFCommanderPersonalityPreset::Aggressive,
+				EIFCommanderPersonalityPreset::Defensive
+			};
+			ActivePersonalityPreset = Presets[DecisionRandomStream.RandRange(0, UE_ARRAY_COUNT(Presets) - 1)];
+		}
+		const FIFCommanderStrategyConfig Config = BuildStrategyConfig();
+		if (Config.bUseFixedRandomSeed)
+		{
+			DecisionRandomStream.Initialize(Config.RandomSeed);
+		}
+		// Keep close calls varied between matches without rerolling them every decision tick.
+		FieldOpportunityBias = DecisionRandomStream.FRandRange(-0.14f, 0.14f);
+		UE_LOG(LogIFCommander, Log, TEXT("[IF-Opening] Selected personality: %s"), *Config.PersonalityLabel);
 	}
 
 	if (!bEnableCommanderAI)
@@ -326,7 +339,7 @@ void AIFCommanderAIController::OnPossess(APawn* InPawn)
 	if (!BuilderPreloadHandle.IsValid())
 	{
 		TArray<FSoftObjectPath> BuilderAssetPaths;
-		FIFCommanderBaseBuilder::GatherPreloadAssetPaths(BuilderAssetPaths);
+		FIFCommanderBaseBuilder::GatherPreloadAssetPaths(GetWorld(), BuilderAssetPaths);
 		if (!BuilderAssetPaths.IsEmpty())
 		{
 			BuilderPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(BuilderAssetPaths);
@@ -429,13 +442,13 @@ void AIFCommanderAIController::NotifyFriendlyUnitUnderRangedFire(AActor* Damaged
 		}
 
 		const EIFUnitAIState State = UnitAI->GetUnitAIState();
-		if (State == EIFUnitAIState::Engaging || State == EIFUnitAIState::Moving || State == EIFUnitAIState::AttackMoving)
+		if (State == EIFUnitAIState::Engaging || State == EIFUnitAIState::Moving)
 		{
 			++NearbyCommittedCount;
 			continue;
 		}
 
-		if (State == EIFUnitAIState::Idle || State == EIFUnitAIState::Returning || State == EIFUnitAIState::Holding)
+		if (State == EIFUnitAIState::Idle || State == EIFUnitAIState::Returning)
 		{
 			if (!Unit->IsRangedUnit())
 			{
@@ -760,7 +773,7 @@ FIFCommanderStrategyConfig AIFCommanderAIController::BuildStrategyConfig() const
 	{
 		return FIFCommanderStrategyConfig::FromPersonality(PersonalityAsset.Get());
 	}
-	return FIFCommanderStrategyConfig::FromPreset(DefaultPersonalityPreset);
+	return FIFCommanderStrategyConfig::FromPreset(ActivePersonalityPreset);
 }
 
 void AIFCommanderAIController::BuildBoardSnapshot(
@@ -793,7 +806,7 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 			OutSnapshot.UnitSuppliesUpkeepPerCycle = FMath::Max(0, EcoCfg->CombatUnitSuppliesUpkeepPerCycle);
 		}
 	}
-	OutSnapshot.ActivePersonalityPreset = IsValid(PersonalityAsset) ? PersonalityAsset->PersonalityPreset : DefaultPersonalityPreset;
+	OutSnapshot.ActivePersonalityPreset = Config.PersonalityPreset;
 
 	if (const UIFRecruitmentSubsystem* const RecruitSubsystem = World->GetSubsystem<UIFRecruitmentSubsystem>())
 	{
@@ -1545,7 +1558,7 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 				Plan.Primary.Location = NearestGate->GetActorLocation() + SafeDir * 270.f;
 				Plan.Primary.TargetLabel = TEXT("InsideWallsHold");
 				Plan.Primary.ReasonTag = TEXT("DefendInsideWalls");
-				Plan.Primary.bPreferDirectAttack = false;
+				Plan.Primary.Purpose = EObjectivePurpose::DefendInsideWalls;
 				Plan.Primary.bValid = true;
 				return Plan;
 			}
@@ -1554,7 +1567,7 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			Plan.Primary.Location = BestThreat->GetActorLocation();
 			Plan.Primary.TargetLabel = GetNameSafe(BestThreat);
 			Plan.Primary.ReasonTag = TEXT("DefendBase");
-			Plan.Primary.bPreferDirectAttack = true;
+			Plan.Primary.Purpose = EObjectivePurpose::InterceptBaseThreat;
 			Plan.Primary.bValid = true;
 			return Plan;
 		}
@@ -1633,6 +1646,29 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		}
 	}
 
+	const bool bCanSendCaptureForce = IsValid(AnyNeutralFlag) && AvailableUnitCount >= Config.MinEscortArmySize
+		&& HasClearNavPathToPoint(World, StagingLoc, AnyNeutralFlag->GetFlagWorldLocation());
+	const float HomeThreat = FMath::Max(0.f, static_cast<float>(Snapshot.LocalAttackerCount - Snapshot.LocalDefenderCount));
+	Plan.HomeUtility = 0.34f + 0.20f * Config.FortifyWeight + 0.045f * FMath::Min(HomeThreat, 6.f);
+	Plan.HomeUtility += Snapshot.FriendlyBarracksCount == 0 ? 0.18f : 0.f;
+	Plan.HomeUtility += Snapshot.bIsTeamStarving || Snapshot.NetSuppliesPerCycle < 8 ? 0.12f : 0.f;
+	Plan.HomeUtility += (1.f - Snapshot.FriendlyKeepHealthPercent) * 0.25f;
+	if (bCanSendCaptureForce)
+	{
+		const FVector FlagLocation = AnyNeutralFlag->GetFlagWorldLocation();
+		const float FriendlyPower = EstimateTeamBForcePower(AvailableUnitCount, bHasAliveCommander && !bCommanderRetreating);
+		const float OpposingPower = EstimateLocalTeamAPower(World, FlagLocation, 950.f);
+		const float ForceAdvantage = (FriendlyPower - OpposingPower) / (1.f + FriendlyPower + OpposingPower);
+		const float Exposure = FMath::Clamp(FVector::Dist2D(KeepLoc, FlagLocation) / 4000.f, 0.f, 1.5f);
+		Plan.MidfieldUtility = 0.26f + 0.20f * Config.ExpandWeight + 0.18f * Config.EscortWeight + 0.18f * Config.AssaultWeight;
+		Plan.MidfieldUtility += 0.22f * ForceAdvantage - 0.20f * Exposure + FieldOpportunityBias;
+		if (LastDispatchedPurpose == EObjectivePurpose::CaptureNeutral)
+		{
+			Plan.MidfieldUtility += 0.10f;
+		}
+	}
+	const bool bContestMidfield = bCanSendCaptureForce && Plan.MidfieldUtility > Plan.HomeUtility;
+
 	auto PopulateRaidOpportunity = [&]()
 	{
 		if (IsValid(BestUnguardedStruct))
@@ -1641,39 +1677,28 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			Plan.Raid.TargetActor = BestUnguardedStruct;
 			Plan.Raid.TargetLabel = GetNameSafe(BestUnguardedStruct);
 			Plan.Raid.ReasonTag = TEXT("UnguardedMidStructure");
-			Plan.Raid.bPreferDirectAttack = true;
 			Plan.Raid.bValid = true;
 			Plan.RaidDesiredUnits = UnguardedReqUnits;
 		}
-		else if (IsValid(BestNeutralFlag))
+		else if (IsValid(BestNeutralFlag) && bContestMidfield)
 		{
-			// Only the Aggressive Commander rushes neutral midfield at round start;
-			// Balanced and Defensive Commanders build up their base & army first.
-			const bool bIsAggressive = (Config.AssaultWeight >= 1.20f)
-				|| Config.PersonalityLabel.Equals(TEXT("Aggressive"), ESearchCase::IgnoreCase);
-			const bool bMidfieldWindowOpen = bIsAggressive
-				|| (World->GetTimeSeconds() >= 75.0 && AvailableUnitCount >= Config.MinAssaultArmySize);
-			if (bMidfieldWindowOpen)
-			{
-				Plan.Raid.Location = BestNeutralFlag->GetFlagWorldLocation();
-				Plan.Raid.TargetLabel = TEXT("NeutralFlag");
-				Plan.Raid.ReasonTag = TEXT("CaptureNeutralFlag");
-				Plan.Raid.bPreferDirectAttack = false;
-				Plan.Raid.bValid = true;
-				Plan.RaidDesiredUnits = 2;
-			}
+			Plan.Raid.Location = BestNeutralFlag->GetFlagWorldLocation();
+			Plan.Raid.TargetLabel = TEXT("NeutralFlag");
+			Plan.Raid.ReasonTag = TEXT("CaptureNeutralFlag");
+			Plan.Raid.bValid = true;
+			Plan.RaidDesiredUnits = 2;
 		}
 	};
 
 	// 3. Assault: Capture unclaimed Natural Territory first, then combat-power & learning-gated push.
 	if (CurrentDecision.Intent == EIFCommanderIntent::Assault)
 	{
-		if (IsValid(AnyNeutralFlag))
+		if (bContestMidfield)
 		{
 			Plan.Primary.Location = AnyNeutralFlag->GetFlagWorldLocation();
 			Plan.Primary.TargetLabel = TEXT("NaturalTerritory");
 			Plan.Primary.ReasonTag = TEXT("CaptureNaturalTerritory");
-			Plan.Primary.bPreferDirectAttack = false;
+			Plan.Primary.Purpose = EObjectivePurpose::CaptureNeutral;
 			Plan.Primary.bValid = true;
 			Plan.Raid.bValid = false;
 			return Plan;
@@ -1722,7 +1747,6 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 				Plan.Primary.Location = FlagLoc;
 				Plan.Primary.TargetLabel = BestCapturableEnemyTerr->GetName();
 				Plan.Primary.ReasonTag = TEXT("CaptureEnemyTerritory");
-				Plan.Primary.bPreferDirectAttack = false;
 				Plan.Primary.bValid = true;
 				Plan.Raid.bValid = false;
 				return Plan;
@@ -1804,15 +1828,12 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 				&& (bMaxForcePush || AvailablePower >= (LocalDefPower * RequiredAdvantageRatio));
 			if (bEnoughForSiege)
 			{
-				const bool bOpenNavToTarget = HasClearNavPathToPoint(World, StagingLoc, PrimaryStruct->GetActorLocation());
 				Plan.Primary.TargetActor = PrimaryStruct;
 				Plan.Primary.Location = ResolveStructureApproachLocation(PrimaryStruct, KeepLoc);
 				Plan.Primary.TargetLabel = GetNameSafe(PrimaryStruct);
 				Plan.Primary.ReasonTag = (PrimaryStruct->GetStructureType() == EIFStructureType::GuardTower)
 					? TEXT("DestroyCoveringTower")
 					: TEXT("ConcentratedPush");
-				// Use AttackMove when an open path exists so units engage Heroes/Defenders/Economy instead of tunneling on a wall.
-				Plan.Primary.bPreferDirectAttack = !bOpenNavToTarget && (PrimaryStruct->GetStructureType() == EIFStructureType::WallSegment || PrimaryStruct->GetStructureType() == EIFStructureType::Gate);
 				Plan.Primary.bValid = true;
 
 				// Suppress small SplitRaid trickle detachments whenever enemy is fortified or previous assaults failed.
@@ -1852,18 +1873,18 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			Plan.Primary.Location = BestForwardEnemy->GetActorLocation();
 			Plan.Primary.TargetLabel = GetNameSafe(BestForwardEnemy);
 			Plan.Primary.ReasonTag = TEXT("ConcentratedPush");
-			Plan.Primary.bPreferDirectAttack = false;
 			Plan.Primary.bValid = true;
 			return Plan;
 		}
 	}
 
 	// 4. Non-Assault / Non-Defend intents: prioritize capturing Natural Territory & keeping presence in held Midfield.
-	if (IsValid(AnyNeutralFlag) && AvailableUnitCount >= Config.MinEscortArmySize)
+	if (bContestMidfield)
 	{
 		Plan.Primary.Location = AnyNeutralFlag->GetFlagWorldLocation();
 		Plan.Primary.TargetLabel = TEXT("NaturalTerritory");
 		Plan.Primary.ReasonTag = TEXT("CaptureNaturalTerritory");
+		Plan.Primary.Purpose = EObjectivePurpose::CaptureNeutral;
 		Plan.Primary.bValid = true;
 		Plan.Raid.bValid = false;
 		return Plan;
@@ -2034,7 +2055,7 @@ void AIFCommanderAIController::DispatchSquadTactics(
 	const bool bIntentChanged = (CurrentDecision.Intent != LastDispatchedIntent);
 	const bool bObjectiveShifted = FVector::DistSquared2D(Objective.Location, LastDispatchedObjectiveLoc) > FMath::Square(400.f);
 	const bool bTargetChanged = (Objective.TargetActor.Get() != LastDispatchedTargetActor.Get());
-	const bool bReasonChanged = (Objective.ReasonTag != LastDispatchedReasonTag);
+	const bool bPurposeChanged = (Objective.Purpose != LastDispatchedPurpose);
 	const bool bRaidChanged = (RaidUnits.Num() != LastDispatchedRaidCount)
 		|| (Plan.Raid.TargetActor.Get() != LastDispatchedRaidActor.Get())
 		|| FVector::DistSquared2D(Plan.Raid.Location, LastDispatchedRaidLoc) > FMath::Square(400.f);
@@ -2052,7 +2073,7 @@ void AIFCommanderAIController::DispatchSquadTactics(
 	}
 
 	const bool bAllMainIdle = (!MainUnits.IsEmpty() && IdleMainUnits.Num() == MainUnits.Num());
-	const bool bNeedFullMainDispatch = bIntentChanged || bObjectiveShifted || bTargetChanged || bReasonChanged || bAllMainIdle;
+	const bool bNeedFullMainDispatch = bIntentChanged || bObjectiveShifted || bTargetChanged || bPurposeChanged || bAllMainIdle;
 	const int32 MinIdleBatch = (CurrentDecision.Intent == EIFCommanderIntent::Assault) ? 2 : 1;
 	const bool bNeedReinforceDispatch = (!bNeedFullMainDispatch && IdleMainUnits.Num() >= MinIdleBatch);
 
@@ -2064,7 +2085,7 @@ void AIFCommanderAIController::DispatchSquadTactics(
 	if (!RaidUnits.IsEmpty() && Plan.Raid.bValid && (bRaidChanged || bNeedFullMainDispatch))
 	{
 		AActor* const RaidActor = Plan.Raid.TargetActor.Get();
-		if (Plan.Raid.bPreferDirectAttack && IsValid(RaidActor))
+		if (IsValid(RaidActor))
 		{
 			SquadCmd->IssueAttackTargetOrder(TeamBId, RaidUnits, RaidActor);
 		}
@@ -2072,7 +2093,7 @@ void AIFCommanderAIController::DispatchSquadTactics(
 		{
 			const FVector RaidFwd = (Plan.Raid.Location - SortAnchor).GetSafeNormal2D();
 			const float RaidYaw = !RaidFwd.IsNearlyZero() ? RaidFwd.Rotation().Yaw : 180.f;
-			SquadCmd->IssueAttackMoveOrder(
+			SquadCmd->IssueMoveOrder(
 				TeamBId, RaidUnits, Plan.Raid.Location, RaidYaw, Config.PreferredMainFormation, 105.f);
 		}
 	}
@@ -2082,7 +2103,7 @@ void AIFCommanderAIController::DispatchSquadTactics(
 		LastDispatchedIntent = CurrentDecision.Intent;
 		LastDispatchedObjectiveLoc = Objective.Location;
 		LastDispatchedTargetActor = Objective.TargetActor;
-		LastDispatchedReasonTag = Objective.ReasonTag;
+		LastDispatchedPurpose = Objective.Purpose;
 		LastDispatchedRaidLoc = Plan.Raid.Location;
 		LastDispatchedRaidActor = Plan.Raid.TargetActor;
 		LastDispatchedRaidCount = RaidUnits.Num();
@@ -2091,23 +2112,23 @@ void AIFCommanderAIController::DispatchSquadTactics(
 	}
 
 	TArray<AIFUnitCharacter*>& UnitsToOrder = bNeedReinforceDispatch ? IdleMainUnits : MainUnits;
-	const TCHAR* OrderTypeLabel = TEXT("AttackMove");
+	const TCHAR* OrderTypeLabel = TEXT("Move");
 	const FVector ForwardDir = (Objective.Location - SortAnchor).GetSafeNormal2D();
 	const float FacingYaw = !ForwardDir.IsNearlyZero() ? ForwardDir.Rotation().Yaw : 180.f;
 
 	AActor* const TargetActor = Objective.TargetActor.Get();
-	if (Objective.bPreferDirectAttack && IsValid(TargetActor))
+	if (IsValid(TargetActor))
 	{
 		OrderTypeLabel = TEXT("AttackTarget");
 		SquadCmd->IssueAttackTargetOrder(TeamBId, UnitsToOrder, TargetActor);
 	}
-	else if (Objective.ReasonTag == TEXT("DefendInsideWalls"))
+	else if (Objective.Purpose == EObjectivePurpose::DefendInsideWalls)
 	{
 		// Leashed defensive hold inside the gate/tower umbrella; defenders hold position rather than chasing attackers outside.
 		OrderTypeLabel = TEXT("Move(DefensiveHold)");
 		SquadCmd->IssueTemplatedFormationOrder(
 			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
-			Config.DefensiveHoldFormationTemplate.Get(), EIFArmyFormationArchetype::DefensiveHold, false);
+			Config.DefensiveHoldFormationTemplate.Get(), EIFArmyFormationArchetype::DefensiveHold);
 	}
 	else if (CurrentDecision.Intent == EIFCommanderIntent::Assault
 		|| CurrentDecision.Intent == EIFCommanderIntent::Defend
@@ -2129,23 +2150,23 @@ void AIFCommanderAIController::DispatchSquadTactics(
 			ChosenTemplate = Config.VanguardPushFormationTemplate.Get();
 		}
 
-		OrderTypeLabel = TEXT("AttackMove(Templated)");
+		OrderTypeLabel = TEXT("Move(Templated)");
 		SquadCmd->IssueTemplatedFormationOrder(
 			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
-			ChosenTemplate, ChosenArchetype, true);
+			ChosenTemplate, ChosenArchetype);
 	}
 	else
 	{
-		OrderTypeLabel = TEXT("AttackMove(DefensiveHold)");
+		OrderTypeLabel = TEXT("Move(DefensiveHold)");
 		SquadCmd->IssueTemplatedFormationOrder(
 			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
-			Config.DefensiveHoldFormationTemplate.Get(), EIFArmyFormationArchetype::DefensiveHold, true);
+			Config.DefensiveHoldFormationTemplate.Get(), EIFArmyFormationArchetype::DefensiveHold);
 	}
 
 	LastDispatchedIntent = CurrentDecision.Intent;
 	LastDispatchedObjectiveLoc = Objective.Location;
 	LastDispatchedTargetActor = TargetActor;
-	LastDispatchedReasonTag = Objective.ReasonTag;
+	LastDispatchedPurpose = Objective.Purpose;
 	LastDispatchedRaidLoc = Plan.Raid.Location;
 	LastDispatchedRaidActor = Plan.Raid.TargetActor;
 	LastDispatchedRaidCount = RaidUnits.Num();
@@ -2420,7 +2441,15 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 	{
 		const FIFCommanderTacticalPlan Plan = ResolveTacticalPlan(
 			Snapshot, Config, Snapshot.FriendlyCombatUnits, Snapshot.bCommanderAlive);
-		bHoldingInsideWalls = (Plan.Primary.ReasonTag == TEXT("DefendInsideWalls"));
+		if (!bLoggedOpeningDecision && Plan.Primary.bValid)
+		{
+			bLoggedOpeningDecision = true;
+			UE_LOG(LogIFCommander, Log, TEXT("[IF-Opening] %.1fs %s: %s -> %s (%s; strategic: %s %.2f; midfield %.2f vs home %.2f)"),
+				Snapshot.MatchElapsedSeconds, *Config.PersonalityLabel,
+				FIFCommanderStrategicEvaluator::IntentToString(CurrentDecision.Intent), *Plan.Primary.TargetLabel,
+				*Plan.Primary.ReasonTag, *CurrentDecision.Reason, CurrentDecision.Score, Plan.MidfieldUtility, Plan.HomeUtility);
+		}
+		bHoldingInsideWalls = Plan.Primary.Purpose == EObjectivePurpose::DefendInsideWalls;
 		DispatchSquadTactics(Snapshot, Config, Plan);
 		UpdateDynamicGateControls();
 	}
@@ -2428,10 +2457,10 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 	// Stage 3b + 3a Decoupled Base Management (runs concurrently alongside tactical commanding).
 	if (Snapshot.FriendlyKeepCount > 0 && Snapshot.FriendlyBarracksCount == 0)
 	{
-		FString FailureReason;
+		FIFCommanderBuildFailure FailureReason;
 		if (!IsValid(FIFCommanderBaseBuilder::TryBuildBarracks(World, Snapshot, Config, false, &FailureReason)))
 		{
-			LogBuildFailureThrottled(Snapshot.WorldTimeSeconds, TEXT("FirstBarracks"), FailureReason);
+			LogBuildFailureThrottled(Snapshot.WorldTimeSeconds, TEXT("FirstBarracks"), FailureReason.Message);
 		}
 		return;
 	}
@@ -2455,44 +2484,44 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 		&& Snapshot.Supplies >= 200
 		&& Snapshot.Power >= 50)
 	{
-		FString MidKeepReason;
+		FIFCommanderBuildFailure MidKeepReason;
 		if (IsValid(FIFCommanderBaseBuilder::TryBuildMidfieldKeep(World, Snapshot, Config, &MidKeepReason)))
 		{
 			ExpandBackoffUntilSeconds = -1000.0;
 			bDidMacroBuild = true;
 		}
-		else if (!MidKeepReason.IsEmpty() && !MidKeepReason.Contains(TEXT("InsufficientResources")))
+		else if (MidKeepReason.ShouldBackOff())
 		{
-			LogBuildFailureThrottled(Snapshot.WorldTimeSeconds, TEXT("MidfieldKeep"), MidKeepReason);
+			LogBuildFailureThrottled(Snapshot.WorldTimeSeconds, TEXT("MidfieldKeep"), MidKeepReason.Message);
 		}
 	}
 
 	if (!bDidMacroBuild && CurrentDecision.Intent == EIFCommanderIntent::Fortify)
 	{
-		FString FailureReason;
+		FIFCommanderBuildFailure FailureReason;
 		if (IsValid(FIFCommanderBaseBuilder::TryExecuteFortify(World, Snapshot, Config, &FailureReason)))
 		{
 			FortifyBackoffUntilSeconds = -1000.0;
 			bDidMacroBuild = true;
 		}
-		else if (!FailureReason.IsEmpty() && !FailureReason.Contains(TEXT("InsufficientResources")))
+		else if (FailureReason.ShouldBackOff())
 		{
-			LogBuildFailureThrottled(Snapshot.WorldTimeSeconds, TEXT("Fortify"), FailureReason);
+			LogBuildFailureThrottled(Snapshot.WorldTimeSeconds, TEXT("Fortify"), FailureReason.Message);
 			FortifyBackoffUntilSeconds = Snapshot.WorldTimeSeconds + 4.0;
 		}
 	}
 
 	if (!bDidMacroBuild && CurrentDecision.Intent == EIFCommanderIntent::Expand)
 	{
-		FString FailureReason;
+		FIFCommanderBuildFailure FailureReason;
 		if (IsValid(FIFCommanderBaseBuilder::TryExecuteExpand(World, Snapshot, Config, &FailureReason)))
 		{
 			ExpandBackoffUntilSeconds = -1000.0;
 			bDidMacroBuild = true;
 		}
-		else if (!FailureReason.IsEmpty() && !FailureReason.Contains(TEXT("InsufficientResources")))
+		else if (FailureReason.ShouldBackOff())
 		{
-			LogBuildFailureThrottled(Snapshot.WorldTimeSeconds, TEXT("Expand"), FailureReason);
+			LogBuildFailureThrottled(Snapshot.WorldTimeSeconds, TEXT("Expand"), FailureReason.Message);
 			ExpandBackoffUntilSeconds = Snapshot.WorldTimeSeconds + 4.0;
 		}
 	}
@@ -2506,13 +2535,13 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 			|| (Snapshot.bHasCapturedMidTerritory && Snapshot.FriendlyMidBarracksCount == 0 && Snapshot.Supplies >= 180);
 		if (!Snapshot.bExpandOnBackoff && bNeedMidKeepOrPad)
 		{
-			FString ExpandReason;
+			FIFCommanderBuildFailure ExpandReason;
 			if (IsValid(FIFCommanderBaseBuilder::TryExecuteExpand(World, Snapshot, Config, &ExpandReason)))
 			{
 				ExpandBackoffUntilSeconds = -1000.0;
 				bDidMacroBuild = true;
 			}
-			else if (!ExpandReason.IsEmpty() && !ExpandReason.Contains(TEXT("InsufficientResources")))
+			else if (ExpandReason.ShouldBackOff())
 			{
 				ExpandBackoffUntilSeconds = Snapshot.WorldTimeSeconds + 4.0;
 			}
@@ -2524,12 +2553,12 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 				&& Snapshot.Supplies < 260;
 			if (!bSavingForMidKeep)
 			{
-				FString FortifyReason;
+				FIFCommanderBuildFailure FortifyReason;
 				if (IsValid(FIFCommanderBaseBuilder::TryExecuteFortify(World, Snapshot, Config, &FortifyReason)))
 				{
 					FortifyBackoffUntilSeconds = -1000.0;
 				}
-				else if (!FortifyReason.IsEmpty() && !FortifyReason.Contains(TEXT("InsufficientResources")))
+				else if (FortifyReason.ShouldBackOff())
 				{
 					FortifyBackoffUntilSeconds = Snapshot.WorldTimeSeconds + 4.0;
 				}
@@ -2553,7 +2582,7 @@ void AIFCommanderAIController::UpdateDynamicGateControls()
 
 	const bool bSallyingOut = (CurrentDecision.Intent == EIFCommanderIntent::Assault
 		|| CurrentDecision.Intent == EIFCommanderIntent::Escort
-		|| (LastDispatchedReasonTag == TEXT("DefendBase")));
+		|| (LastDispatchedPurpose == EObjectivePurpose::InterceptBaseThreat));
 
 	for (TActorIterator<AIFGateDoor> GateIt(World); GateIt; ++GateIt)
 	{
@@ -2618,7 +2647,6 @@ void AIFCommanderAIController::UpdateDynamicGateControls()
 						bHasIntendedDest = true;
 					}
 					else if (State == EIFUnitAIState::Moving
-						|| State == EIFUnitAIState::AttackMoving
 						|| State == EIFUnitAIState::Returning)
 					{
 						IntendedDest = UnitAI->GetAssignedSlot();

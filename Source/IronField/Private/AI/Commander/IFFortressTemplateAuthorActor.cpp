@@ -1,5 +1,6 @@
 #include "AI/Commander/IFFortressTemplateAuthorActor.h"
 
+#include "AI/Commander/IFCommanderBuildCatalog.h"
 #include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Components/BoxComponent.h"
@@ -13,43 +14,27 @@
 
 namespace IFFortressAuthorInternal
 {
-	const TCHAR* GetStructureDataPath(EIFStructureType StructureType)
+	const UIFStructureDataAsset* LoadStructureDataSync(const UIFCommanderBuildCatalog& Catalog, EIFStructureType Type)
 	{
-		switch (StructureType)
-		{
-		case EIFStructureType::Keep:        return TEXT("/Game/IronField/Structures/Data/DA_Structure_Keep.DA_Structure_Keep");
-		case EIFStructureType::Barracks:    return TEXT("/Game/IronField/Structures/Data/DA_Structure_Barracks.DA_Structure_Barracks");
-		case EIFStructureType::Farm:        return TEXT("/Game/IronField/Structures/Data/DA_Structure_Farm.DA_Structure_Farm");
-		case EIFStructureType::GoldMine:    return TEXT("/Game/IronField/Structures/Data/DA_Structure_GoldMine.DA_Structure_GoldMine");
-		case EIFStructureType::GuardTower:  return TEXT("/Game/IronField/Structures/Data/DA_Structure_GuardTower.DA_Structure_GuardTower");
-		case EIFStructureType::WallSegment: return TEXT("/Game/IronField/Structures/Data/DA_Structure_WallSegment.DA_Structure_WallSegment");
-		case EIFStructureType::WallCorner:  return TEXT("/Game/IronField/Structures/Data/DA_Structure_WallCorner.DA_Structure_WallCorner");
-		case EIFStructureType::Gate:        return TEXT("/Game/IronField/Structures/Data/DA_Structure_Gate.DA_Structure_Gate");
-		default:                            return nullptr;
-		}
+		const TSoftObjectPtr<UIFStructureDataAsset>* const Ref = Catalog.Structures.Find(Type);
+		return Ref ? Ref->LoadSynchronous() : nullptr;
 	}
 
-	UIFStructureDataAsset* LoadStructureDataSync(EIFStructureType StructureType)
+	TOptional<EIFStructureType> FindTypeForMesh(const UIFCommanderBuildCatalog& Catalog, const UStaticMesh* Mesh)
 	{
-		const TCHAR* const Path = GetStructureDataPath(StructureType);
-		return Path ? LoadObject<UIFStructureDataAsset>(nullptr, Path) : nullptr;
-	}
-
-	EIFStructureType GuessTypeFromComponentName(const FString& Name)
-	{
-		if (Name.Contains(TEXT("Gate")))
+		TOptional<EIFStructureType> Match;
+		for (const auto& Entry : Catalog.Structures)
 		{
-			return EIFStructureType::Gate;
+			if (IsValid(Mesh) && IFStructureBounds::GetPrimaryMesh(Entry.Value.LoadSynchronous()) == Mesh)
+			{
+				if (Match.IsSet())
+				{
+					return {};
+				}
+				Match = Entry.Key;
+			}
 		}
-		if (Name.Contains(TEXT("Tower")))
-		{
-			return EIFStructureType::GuardTower;
-		}
-		if (Name.Contains(TEXT("Corner")) || Name.Contains(TEXT("Bastion")))
-		{
-			return EIFStructureType::WallCorner;
-		}
-		return EIFStructureType::WallSegment;
+		return Match;
 	}
 }
 
@@ -100,9 +85,9 @@ void AIFFortressTemplateAuthorActor::LoadTemplateToViewport()
 {
 	ClearPreviewMeshes();
 
-	if (!IsValid(TargetTemplate))
+	if (!IsValid(TargetTemplate) || !IsValid(TargetTemplate->AuthoringCatalog))
 	{
-		UE_LOG(LogIFCommander, Warning, TEXT("[AuthorActor] No TargetTemplate assigned."));
+		UE_LOG(LogIFCommander, Warning, TEXT("[AuthorActor] Assign a template with a construction catalog before loading its preview."));
 		return;
 	}
 
@@ -127,7 +112,7 @@ void AIFFortressTemplateAuthorActor::LoadTemplateToViewport()
 			Index,
 			*StaticEnum<EIFStructureType>()->GetNameStringByValue(static_cast<int64>(Piece.StructureType))));
 
-		UStaticMeshComponent* const MeshComp = NewObject<UStaticMeshComponent>(this, CompName, RF_Transactional);
+		UStaticMeshComponent* const MeshComp = NewObject<UStaticMeshComponent>(this, CompName, RF_Transactional | RF_Transient);
 		if (!IsValid(MeshComp))
 		{
 			continue;
@@ -138,7 +123,8 @@ void AIFFortressTemplateAuthorActor::LoadTemplateToViewport()
 		MeshComp->SetCanEverAffectNavigation(false);
 		MeshComp->bIsEditorOnly = true;
 
-		if (const UIFStructureDataAsset* const StructData = IFFortressAuthorInternal::LoadStructureDataSync(Piece.StructureType))
+		const UIFStructureDataAsset* const StructData = IFFortressAuthorInternal::LoadStructureDataSync(*TargetTemplate->AuthoringCatalog, Piece.StructureType);
+		if (IsValid(StructData))
 		{
 			if (UStaticMesh* const PreviewMesh = IFStructureBounds::GetPrimaryMesh(StructData))
 			{
@@ -159,7 +145,7 @@ void AIFFortressTemplateAuthorActor::LoadTemplateToViewport()
 		Entry.Sector = Piece.Sector;
 		Entry.bOverrideSector = Piece.bOverrideSector;
 		Entry.ReservedRadiusCm = UIFFortressTemplateDataAsset::ResolveDefaultReservedRadius(
-			Piece, IFFortressAuthorInternal::LoadStructureDataSync(Piece.StructureType));
+			Piece, StructData);
 		PreviewMetadata.Add(Entry);
 	}
 
@@ -169,9 +155,9 @@ void AIFFortressTemplateAuthorActor::LoadTemplateToViewport()
 
 void AIFFortressTemplateAuthorActor::BakeViewportToTemplateAsset()
 {
-	if (!IsValid(TargetTemplate))
+	if (!IsValid(TargetTemplate) || !IsValid(TargetTemplate->AuthoringCatalog))
 	{
-		UE_LOG(LogIFCommander, Warning, TEXT("[AuthorActor] Cannot bake: TargetTemplate is null."));
+		UE_LOG(LogIFCommander, Warning, TEXT("[AuthorActor] Assign a template with a construction catalog before baking."));
 		return;
 	}
 
@@ -221,12 +207,18 @@ void AIFFortressTemplateAuthorActor::BakeViewportToTemplateAsset()
 		}
 		else
 		{
-			Piece.StructureType = IFFortressAuthorInternal::GuessTypeFromComponentName(CompName.ToString());
+			const TOptional<EIFStructureType> StructureType = IFFortressAuthorInternal::FindTypeForMesh(*TargetTemplate->AuthoringCatalog, MeshComp->GetStaticMesh());
+			if (!StructureType.IsSet())
+			{
+				UE_LOG(LogIFCommander, Warning, TEXT("[AuthorActor] Cannot match %s to a unique structure in the construction catalog."), *CompName.ToString());
+				return;
+			}
+			Piece.StructureType = StructureType.GetValue();
 			Piece.Sector = UIFFortressTemplateDataAsset::InferSectorFromCanonicalOffset(Piece.RelativeLocationCm, Piece.StructureType);
 			Piece.BuildPriority = UIFFortressTemplateDataAsset::InferDefaultPriority(Piece.StructureType, Piece.Sector);
 		}
 
-		const UIFStructureDataAsset* const StructData = IFFortressAuthorInternal::LoadStructureDataSync(Piece.StructureType);
+		const UIFStructureDataAsset* const StructData = IFFortressAuthorInternal::LoadStructureDataSync(*TargetTemplate->AuthoringCatalog, Piece.StructureType);
 		Piece.ReservedRadiusCm = UIFFortressTemplateDataAsset::ResolveDefaultReservedRadius(Piece, StructData);
 
 		const int32 PieceIdx = BakedPieces.Add(Piece);
@@ -284,10 +276,6 @@ void AIFFortressTemplateAuthorActor::BakeViewportToTemplateAsset()
 
 	TargetTemplate->Modify();
 	TargetTemplate->Pieces = MoveTemp(BakedPieces);
-	if (UPackage* const Pkg = TargetTemplate->GetOutermost())
-	{
-		Pkg->SetDirtyFlag(true);
-	}
 	TargetTemplate->MarkPackageDirty();
 
 	UE_LOG(LogIFCommander, Log,

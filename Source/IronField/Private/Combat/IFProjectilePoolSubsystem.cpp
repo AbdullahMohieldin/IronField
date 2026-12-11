@@ -17,9 +17,9 @@ void UIFProjectilePoolSubsystem::Deinitialize()
 {
 	for (TPair<TObjectPtr<UClass>, FClassPool>& Pair : PoolsByClass)
 	{
-		for (TObjectPtr<AIFProjectile>& Proj : Pair.Value.FreeList)
+		for (const TWeakObjectPtr<AIFProjectile>& Entry : Pair.Value.FreeList)
 		{
-			if (IsValid(Proj))
+			if (AIFProjectile* const Proj = Entry.Get())
 			{
 				Proj->SetPoolManaged(false);
 				Proj->Destroy();
@@ -51,33 +51,6 @@ AIFProjectile* UIFProjectilePoolSubsystem::SpawnNewPooledProjectile(UClass* Proj
 	return NewProj;
 }
 
-void UIFProjectilePoolSubsystem::PrewarmPool(TSubclassOf<AIFProjectile> ProjectileClass, int32 Count)
-{
-	UClass* const ClassPtr = ProjectileClass.Get();
-	if (!IsValid(ClassPtr) || Count <= 0)
-	{
-		return;
-	}
-
-	FClassPool& Pool = PoolsByClass.FindOrAdd(ClassPtr);
-	const int32 TargetCount = FMath::Min(Count, MaxPoolSizePerClass);
-	const FTransform ParkTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -50000.f));
-
-	while (Pool.FreeList.Num() < TargetCount)
-	{
-		AIFProjectile* const NewProj = SpawnNewPooledProjectile(ClassPtr, ParkTransform);
-		if (!IsValid(NewProj))
-		{
-			break;
-		}
-		// Place cleanly into pooled inactive state without counting as an active shot.
-		NewProj->SetPoolManaged(false);
-		NewProj->ReleaseToPool();
-		NewProj->SetPoolManaged(true);
-		Pool.FreeList.Add(NewProj);
-	}
-}
-
 AIFProjectile* UIFProjectilePoolSubsystem::AcquireProjectile(
 	TSubclassOf<AIFProjectile> ProjectileClass,
 	const FTransform& SpawnTransform,
@@ -89,7 +62,7 @@ AIFProjectile* UIFProjectilePoolSubsystem::AcquireProjectile(
 	AIFProjectile* Projectile = nullptr;
 	while (!Pool.FreeList.IsEmpty())
 	{
-		AIFProjectile* const Candidate = Pool.FreeList.Pop(EAllowShrinking::No);
+		AIFProjectile* const Candidate = Pool.FreeList.Pop(EAllowShrinking::No).Get();
 		if (IsValid(Candidate) && !Candidate->IsActorBeingDestroyed())
 		{
 			Projectile = Candidate;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/Navigation/NavigationTypes.h"
 #include "GenericTeamAgentInterface.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Tactical/IFTacticalTypes.h"
@@ -9,12 +10,11 @@
 class AActor;
 class AIFUnitCharacter;
 class UIFArmyFormationTemplateDataAsset;
+struct FIFArmyFormationRoleBand;
 enum class EIFArmyFormationArchetype : uint8;
 
 /**
- * Team-agnostic, zero-tick squad command API shared by player tactical commands and Commander AI.
- * Computes Bannerlord-style wall-safe formation slots, assigns units optimally, and issues
- * clean orders to AIFUnitAIController.
+ * Builds and commits the same capsule-sized formation plans for the tactical cursor and Commander AI.
  */
 UCLASS()
 class IRONFIELD_API UIFSquadCommandSubsystem : public UWorldSubsystem
@@ -24,24 +24,21 @@ class IRONFIELD_API UIFSquadCommandSubsystem : public UWorldSubsystem
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
-	bool ComputeFormationSlots(
+	static FVector SnapshotFormationMembers(
+		FGenericTeamId TeamId,
+		TConstArrayView<AIFUnitCharacter*> Units,
+		TArray<FIFFormationMember>& OutMembers);
+	bool BuildFormationPlan(
 		const FIFFormationPlacementRequest& Request,
-		TArray<FIFFormationSlot>& OutSlots,
-		FVector& OutCenter,
-		float& OutFacingYaw) const;
-
-	bool ComputeFormationSlots(
-		const FVector& Center,
-		float FacingYaw,
-		int32 Count,
-		EIFTacticalFormationType FormationType,
-		float Spacing,
-		TArray<FIFFormationSlot>& OutSlots) const;
+		TConstArrayView<FIFFormationMember> Members,
+		FIFFormationPlan& OutPlan);
+	bool CommitFormationPlan(FGenericTeamId TeamId, const FIFFormationPlan& Plan) const;
 
 	bool IssueMoveOrder(
 		FGenericTeamId TeamId,
 		const TArray<AIFUnitCharacter*>& Units,
-		const FIFFormationPlacementRequest& Request);
+		const FIFFormationPlacementRequest& Request,
+		FVector* OutCenter = nullptr);
 
 	bool IssueMoveOrder(
 		FGenericTeamId TeamId,
@@ -50,31 +47,6 @@ public:
 		float FacingYaw,
 		EIFTacticalFormationType Formation,
 		float Spacing = 100.f);
-
-	bool IssueAttackMoveOrder(
-		FGenericTeamId TeamId,
-		const TArray<AIFUnitCharacter*>& Units,
-		const FIFFormationPlacementRequest& Request);
-
-	bool IssueAttackMoveOrder(
-		FGenericTeamId TeamId,
-		const TArray<AIFUnitCharacter*>& Units,
-		const FVector& Location,
-		float FacingYaw,
-		EIFTacticalFormationType Formation,
-		float Spacing = 100.f);
-
-	/**
-	 * Non-drag player Move / Attack-Move that preserves current single-group or multi-group arrangement
-	 * (within MaxCohesiveSpreadCm) and marches at the slowest unit's speed so the formation stays intact.
-	 */
-	bool IssuePreservedMoveOrder(
-		FGenericTeamId TeamId,
-		const TArray<AIFUnitCharacter*>& Units,
-		const FVector& Destination,
-		bool bAttackMove,
-		EIFTacticalFormationType FallbackFormation = EIFTacticalFormationType::Line,
-		float FallbackSpacing = 100.f);
 
 	/**
 	 * Role-banded formation order used by Enemy Commander AI army formation templates
@@ -86,10 +58,7 @@ public:
 		const FVector& Destination,
 		float FacingYaw,
 		const UIFArmyFormationTemplateDataAsset* TemplateAsset,
-		EIFArmyFormationArchetype FallbackArchetype,
-		bool bAttackMove);
-
-	bool IssueHoldOrder(FGenericTeamId TeamId, const TArray<AIFUnitCharacter*>& Units);
+		EIFArmyFormationArchetype FallbackArchetype);
 
 	bool IssueFollowOrder(
 		FGenericTeamId TeamId,
@@ -101,7 +70,8 @@ public:
 	bool IssueAttackTargetOrder(
 		FGenericTeamId TeamId,
 		const TArray<AIFUnitCharacter*>& Units,
-		AActor* TargetActor);
+		AActor* TargetActor,
+		bool bSpreadAcrossCluster = true);
 
 private:
 	static void GatherValidTeamUnits(
@@ -109,11 +79,12 @@ private:
 		const TArray<AIFUnitCharacter*>& Units,
 		TArray<AIFUnitCharacter*>& OutUnits);
 
-	static void AssignUnitsToSlots(
-		const TArray<AIFUnitCharacter*>& Units,
-		const TArray<FIFFormationSlot>& Slots,
-		const FVector& Center,
-		float FacingYaw,
-		EIFTacticalFormationType Formation,
-		TArray<int32>& OutSlotIndicesForUnits);
+	bool BuildFormationPlan(
+		const FIFFormationPlacementRequest& Request,
+		TConstArrayView<FIFFormationMember> Members,
+		TConstArrayView<FIFArmyFormationRoleBand> Bands,
+		FIFFormationPlan& OutPlan);
+
+	TArray<FNavigationProjectionWork> ProjectionWork;
+	TArray<FNavigationRaycastWork> RaycastWork;
 };

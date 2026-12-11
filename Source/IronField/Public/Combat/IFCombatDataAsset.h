@@ -193,6 +193,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Combat", meta = (TitleProperty = "Montage"))
 	TArray<FIFMeleeAttackStep> ComboSteps;
 
+	UPROPERTY(EditAnywhere, Category = "IronField|Combat")
+	bool bCycleAttackStepsFromIdle = false;
+
+	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
+	TSoftObjectPtr<UParticleSystem> AttackTrail;
+
+	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
+	TSoftObjectPtr<UParticleSystem> AttackTrailTeamB;
+
+	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
+	FName TrailStartSocket = NAME_None;
+
+	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
+	FName TrailEndSocket = NAME_None;
+
 	/** Idle time after a swing finishes before the combo counter resets back to step 0 (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Combat", meta = (ClampMin = "0.0", DisplayName = "Combo Reset Delay (s)"))
 	float ComboResetSeconds = 0.8f;

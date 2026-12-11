@@ -80,10 +80,6 @@ void AIFBaseCharacter::SetGenericTeamId(const FGenericTeamId& InTeamID)
 			{
 				Registry->RegisterCharacter(this);
 			}
-			if (UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
-			{
-				Crowd->RegisterCharacter(this);
-			}
 		}
 	}
 }
@@ -91,6 +87,26 @@ void AIFBaseCharacter::SetGenericTeamId(const FGenericTeamId& InTeamID)
 ETeamAttitude::Type AIFBaseCharacter::GetTeamAttitudeTowards(const AActor& Other) const
 {
 	return IFTeamUtils::GetAttitudeTowards(this, &Other);
+}
+
+FVector AIFBaseCharacter::GetCrowdAgentLocation() const
+{
+	return GetCharacterMovement()->GetActorFeetLocation();
+}
+
+FVector AIFBaseCharacter::GetCrowdAgentVelocity() const
+{
+	return GetVelocity();
+}
+
+void AIFBaseCharacter::GetCrowdAgentCollisions(float& CylinderRadius, float& CylinderHalfHeight) const
+{
+	GetCapsuleComponent()->GetScaledCapsuleSize(CylinderRadius, CylinderHalfHeight);
+}
+
+float AIFBaseCharacter::GetCrowdAgentMaxSpeed() const
+{
+	return GetCharacterMovement()->GetMaxSpeed();
 }
 
 void AIFBaseCharacter::BeginPlay()
@@ -184,13 +200,11 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
-	// Team-asymmetric capsule collision: friendly units overlap each other and part via UIFUnitCrowdSubsystem,
-	// while opposing teams and the Hero capsule block each other cleanly.
-	const ECollisionResponse TeamAResponse = (OwnChannel == IFCollision::PawnTeamA) ? ECR_Overlap : ECR_Block;
-	const ECollisionResponse TeamBResponse = (OwnChannel == IFCollision::PawnTeamB) ? ECR_Overlap : ECR_Block;
-	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, TeamAResponse);
-	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, TeamBResponse);
+	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Block);
+	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	Capsule->CanCharacterStepUpOn = ECB_No;
+	Capsule->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
 }
 
 void AIFBaseCharacter::Landed(const FHitResult& Hit)

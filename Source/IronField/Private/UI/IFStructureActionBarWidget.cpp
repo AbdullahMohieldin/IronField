@@ -1,15 +1,20 @@
 #include "UI/IFStructureActionBarWidget.h"
 
+#include "IFDockButton.h"
+#include "Blueprint/WidgetTree.h"
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureDataAsset.h"
+#include "Combat/IFTeamTypes.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Economy/IFRecruitmentSubsystem.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/Pawn.h"
 #include "Stats/IFHealthComponent.h"
 #include "UI/IFUIStyleDataAsset.h"
 
@@ -36,6 +41,11 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	InitBtn(RecruitMarksmanUnitButton);
 	InitBtn(RecruitBruteUnitButton);
 	InitBtn(RecruitSiegeUnitButton);
+	InitBtn(CancelRecruitButton);
+	if (IsValid(CancelRecruitButton))
+	{
+		CancelRecruitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleCancelRecruitClicked);
+	}
 
 	if (IsValid(MoveStructureButton))
 	{
@@ -105,6 +115,10 @@ void UIFStructureActionBarWidget::NativeDestruct()
 	if (IsValid(RecruitSiegeUnitButton))
 	{
 		RecruitSiegeUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSiegeUnitClicked);
+	}
+	if (IsValid(CancelRecruitButton))
+	{
+		CancelRecruitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleCancelRecruitClicked);
 	}
 	Super::NativeDestruct();
 }
@@ -213,6 +227,11 @@ void UIFStructureActionBarWidget::ClearStructure()
 	{
 		RecruitProgressBar->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	if (IsValid(CancelRecruitButton))
+	{
+		CancelRecruitButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	RefreshQueuedSlots(nullptr, nullptr);
 }
 
 void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
@@ -247,6 +266,11 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 
 	if (!bShowCombatUnitRecruit)
 	{
+		RefreshQueuedSlots(nullptr, nullptr);
+		if (IsValid(CancelRecruitButton))
+		{
+			CancelRecruitButton->SetVisibility(ESlateVisibility::Collapsed);
+		}
 		for (int32 i = 0; i < 4; ++i)
 		{
 			BoundRecruitUnitIds[i] = NAME_None;
@@ -311,6 +335,11 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 	FName ActiveUnitId = NAME_None;
 	float ActiveProgress = 0.f;
 	const bool bProducing = Recruit->GetProducerActiveProduction(Structure, ActiveUnitId, ActiveProgress);
+	RefreshQueuedSlots(Recruit, Structure);
+	if (IsValid(CancelRecruitButton))
+	{
+		CancelRecruitButton->SetVisibility(bProducing ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
 
 	if (IsValid(RecruitProgressBar))
 	{
@@ -481,6 +510,71 @@ void UIFStructureActionBarWidget::HandleRecruitBruteUnitClicked()
 void UIFStructureActionBarWidget::HandleRecruitSiegeUnitClicked()
 {
 	DispatchRecruitSlot(3);
+}
+
+void UIFStructureActionBarWidget::RefreshQueuedSlots(const UIFRecruitmentSubsystem* Recruit, const AIFStructure* Structure)
+{
+	if (!IsValid(RecruitQueuedSlots) || !IsValid(WidgetTree))
+	{
+		return;
+	}
+
+	TArray<FIFRecruitQueueEntry> Entries;
+	if (IsValid(Recruit))
+	{
+		Recruit->GetProducerQueue(Structure, Entries);
+	}
+	TArray<int32> QueuedIds;
+	for (int32 Index = 1; Index < Entries.Num(); ++Index)
+	{
+		QueuedIds.Add(Entries[Index].EntryId);
+	}
+	if (QueuedIds == DisplayedQueuedEntryIds)
+	{
+		return;
+	}
+
+	DisplayedQueuedEntryIds = MoveTemp(QueuedIds);
+	RecruitQueuedSlots->ClearChildren();
+	RecruitQueuedSlots->SetVisibility(DisplayedQueuedEntryIds.IsEmpty()
+		? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	for (int32 Index = 1; Index < Entries.Num(); ++Index)
+	{
+		const FIFRecruitQueueEntry& Entry = Entries[Index];
+		FIFUnitProductionDefinition Definition;
+		const FText UnitName = Recruit->ResolveUnitDefinition(Entry.UnitId, Definition) && !Definition.DisplayName.IsEmpty()
+			? Definition.DisplayName : FText::FromName(Entry.UnitId);
+		const FText Label = FText::Format(NSLOCTEXT("IronFieldTactical", "QueuedRecruitSlot", "{0}  ×"), UnitName);
+		UIFDockButton* const Button = UIFDockButton::Create(*WidgetTree,
+			FName(*FString::Printf(TEXT("CancelQueuedRecruit_%d"), Entry.EntryId)), Label,
+			FSimpleDelegate::CreateUObject(this, &UIFStructureActionBarWidget::HandleCancelQueuedRecruitClicked, Entry.EntryId));
+		Button->SetToolTipText(NSLOCTEXT("IronFieldTactical", "CancelQueuedRecruit", "Cancel this queued unit for a full refund"));
+		RecruitQueuedSlots->AddChild(Button);
+	}
+}
+
+void UIFStructureActionBarWidget::HandleCancelRecruitClicked()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
+		{
+			Recruit->CancelActiveRecruitment(IFTeamUtils::GetActorTeamId(GetOwningPlayerPawn()).GetId(), BoundStructure.Get());
+		}
+	}
+	ReturnFocusToViewport();
+}
+
+void UIFStructureActionBarWidget::HandleCancelQueuedRecruitClicked(int32 EntryId)
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
+		{
+			Recruit->CancelRecruitment(IFTeamUtils::GetActorTeamId(GetOwningPlayerPawn()).GetId(), BoundStructure.Get(), EntryId);
+		}
+	}
+	ReturnFocusToViewport();
 }
 
 void UIFStructureActionBarWidget::ReturnFocusToViewport() const

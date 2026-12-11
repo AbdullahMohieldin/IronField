@@ -7,6 +7,7 @@
 #include "IFGameMode.generated.h"
 
 class AIFBaseCharacter;
+class UIFCommanderBuildCatalog;
 class UIFEconomyConfig;
 
 /**
@@ -25,6 +26,8 @@ public:
 	void NotifyKeepDestroyed(FGenericTeamId LostKeepTeamId);
 	void EvaluateTerritoryMatchOutcome();
 	void RequestHeroRespawn(AIFBaseCharacter* DeadHero);
+	const UIFCommanderBuildCatalog* GetCommanderBuildCatalog() const;
+	const UIFEconomyConfig* GetEconomyConfigAsset() const;
 
 	UFUNCTION(Exec)
 	void DebugVictory();
@@ -42,6 +45,9 @@ protected:
 	/** Economy balance DataAsset passed to UIFEconomySubsystem on BeginPlay. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy")
 	TObjectPtr<UIFEconomyConfig> EconomyConfig;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander")
+	TObjectPtr<UIFCommanderBuildCatalog> CommanderBuildCatalog;
 
 	/** Initial Hero respawn wait time on a fresh death streak (seconds). Applies symmetrically to Player and Enemy Commander. */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Match|Hero Respawn", meta = (ClampMin = "1.0", DisplayName = "Base Respawn Delay (s)"))

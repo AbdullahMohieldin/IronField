@@ -44,7 +44,6 @@ void UIFCommanderPersonalityDataAsset::ApplyPresetDefaults(EIFCommanderPersonali
 		MaxBarracksCount = 2;
 		SuppliesReserve = 15;
 		PowerReserve = 10;
-		OpeningGracePeriodSeconds = 15.0f;
 		EscortUnitCount = 3;
 		PreferredMainFormation = EIFTacticalFormationType::Line;
 		PreferredEscortFormation = EIFTacticalFormationType::Line;
@@ -72,7 +71,6 @@ void UIFCommanderPersonalityDataAsset::ApplyPresetDefaults(EIFCommanderPersonali
 		MaxBarracksCount = 2;
 		SuppliesReserve = 25;
 		PowerReserve = 20;
-		OpeningGracePeriodSeconds = 25.0f;
 		EscortUnitCount = 2;
 		PreferredMainFormation = EIFTacticalFormationType::Square;
 		PreferredEscortFormation = EIFTacticalFormationType::Square;
@@ -101,7 +99,6 @@ void UIFCommanderPersonalityDataAsset::ApplyPresetDefaults(EIFCommanderPersonali
 		MaxBarracksCount = 2;
 		SuppliesReserve = 20;
 		PowerReserve = 15;
-		OpeningGracePeriodSeconds = 20.0f;
 		EscortUnitCount = 2;
 		PreferredMainFormation = EIFTacticalFormationType::Line;
 		PreferredEscortFormation = EIFTacticalFormationType::Line;

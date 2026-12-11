@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Combat/IFTeamTypes.h"
 #include "GameFramework/Character.h"
+#include "Navigation/CrowdAgentInterface.h"
 #include "IFBaseCharacter.generated.h"
 
 class UIFCombatComponent;
@@ -11,7 +12,7 @@ class UIFHealthComponent;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCharacterDied, AIFBaseCharacter*, Character);
 
 UCLASS()
-class IRONFIELD_API AIFBaseCharacter : public ACharacter, public IGenericTeamAgentInterface
+class IRONFIELD_API AIFBaseCharacter : public ACharacter, public IGenericTeamAgentInterface, public ICrowdAgentInterface
 {
 	GENERATED_BODY()
 
@@ -52,6 +53,10 @@ public:
 	virtual void SetGenericTeamId(const FGenericTeamId& InTeamID) override;
 	virtual FGenericTeamId GetGenericTeamId() const override { return TeamID; }
 	virtual ETeamAttitude::Type GetTeamAttitudeTowards(const AActor& Other) const override;
+	virtual FVector GetCrowdAgentLocation() const override;
+	virtual FVector GetCrowdAgentVelocity() const override;
+	virtual void GetCrowdAgentCollisions(float& CylinderRadius, float& CylinderHalfHeight) const override;
+	virtual float GetCrowdAgentMaxSpeed() const override;
 
 	virtual void Landed(const FHitResult& Hit) override;
 

@@ -304,9 +304,9 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 		}
 	}
 	GameOverScreenWidget->SetMatchResult(Result, EndReason);
+	GameOverScreenWidget->AddToViewport(100);
 	ApplyUIInputMode();
 	UGameplayStatics::SetGamePaused(this, true);
-	GameOverScreenWidget->AddToViewport(100);
 
 	UE_LOG(LogIronField, Log, TEXT("[IF-Flow] Game over (result=%d)."), static_cast<int32>(Result));
 }
@@ -370,7 +370,7 @@ void AIFPlayerController::ApplyUIInputMode()
 	FInputModeUIOnly InputMode;
 	if (IsValid(GameOverScreenWidget))
 	{
-		InputMode.SetWidgetToFocus(GameOverScreenWidget->TakeWidget());
+		InputMode.SetWidgetToFocus(GameOverScreenWidget->GetInitialFocusTarget());
 	}
 	SetInputMode(InputMode);
 	bShowMouseCursor = true;

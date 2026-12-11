@@ -44,9 +44,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
 	bool bEnableCommanderAI = true;
 
-	/** Default preset used when no PersonalityAsset is assigned. */
+	/** Preset used when there is no personality asset and randomization is disabled. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
 	EIFCommanderPersonalityPreset DefaultPersonalityPreset = EIFCommanderPersonalityPreset::Balanced;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy")
+	bool bRandomizePersonalityPerMatch = true;
 
 	/** Optional personality/tuning asset; DefaultPersonalityPreset C++ defaults apply when unset. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
@@ -67,13 +70,21 @@ private:
 		float Heat = 0.f;
 	};
 
+	enum class EObjectivePurpose : uint8
+	{
+		March,
+		CaptureNeutral,
+		DefendInsideWalls,
+		InterceptBaseThreat
+	};
+
 	struct FIFCommanderTacticalObjective
 	{
 		FVector Location = FVector::ZeroVector;
 		TWeakObjectPtr<AActor> TargetActor;
 		FString TargetLabel = TEXT("Staging");
 		FString ReasonTag = TEXT("BaseFrontStaging");
-		bool bPreferDirectAttack = false;
+		EObjectivePurpose Purpose = EObjectivePurpose::March;
 		bool bValid = false;
 	};
 
@@ -82,6 +93,8 @@ private:
 		FIFCommanderTacticalObjective Primary;
 		FIFCommanderTacticalObjective Raid;
 		int32 RaidDesiredUnits = 0;
+		float MidfieldUtility = 0.f;
+		float HomeUtility = 0.f;
 	};
 
 	void StartStrategicTimer();
@@ -132,6 +145,9 @@ private:
 
 	FIFCommanderDecision CurrentDecision;
 	FRandomStream DecisionRandomStream;
+	float FieldOpportunityBias = 0.f;
+	EIFCommanderPersonalityPreset ActivePersonalityPreset = EIFCommanderPersonalityPreset::Balanced;
+	bool bLoggedOpeningDecision = false;
 	TArray<FCriticalDamageSample> RecentCriticalDamageSamples;
 	TArray<FDefensiveSectorSample> RecentSectorDamageSamples;
 	TMap<TWeakObjectPtr<AIFGateDoor>, double> GateLastToggleTimeSeconds;
@@ -141,7 +157,7 @@ private:
 	EIFCommanderIntent LastDispatchedIntent = EIFCommanderIntent::None;
 	FVector LastDispatchedObjectiveLoc = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> LastDispatchedTargetActor;
-	FString LastDispatchedReasonTag;
+	EObjectivePurpose LastDispatchedPurpose = EObjectivePurpose::March;
 	FVector LastDispatchedRaidLoc = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> LastDispatchedRaidActor;
 	int32 LastDispatchedRaidCount = -1;

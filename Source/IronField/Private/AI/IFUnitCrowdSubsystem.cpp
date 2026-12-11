@@ -1,57 +1,84 @@
 #include "AI/IFUnitCrowdSubsystem.h"
 
 #include "AI/IFUnitAIController.h"
-#include "Algo/Sort.h"
 #include "Castle/IFGateDoor.h"
-#include "Castle/IFStructure.h"
-#include "Character/IFBaseCharacter.h"
 #include "Character/IFUnitCharacter.h"
-#include "Combat/IFCombatComponent.h"
 #include "Combat/IFTeamTypes.h"
+#include "CollisionShape.h"
+#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
-#include "GameFramework/CharacterMovementComponent.h"
+#include "NavMesh/NavMeshPath.h"
+#include "NavMesh/RecastNavMesh.h"
+#include "Navigation/CrowdManager.h"
 #include "NavigationSystem.h"
 
-namespace IFCrowdInternal
+namespace
 {
-	constexpr float GridCellSizeCm = 150.f;
-	constexpr float HeroPartingRadiusCm = 115.f;
-	constexpr float HeroMaxVerticalDeltaCm = 120.f;
-	constexpr float UnitMaxVerticalDeltaCm = 110.f;
-
-	constexpr float SettledOverlapDistCm = 72.f;
-	constexpr float SettledMaxPushSpeed = 240.f;
-
-	constexpr float AttackingOverlapDistCm = 78.f;
-	constexpr float AttackingMaxPushSpeed = 210.f;
-
-	constexpr float MeleeIdleSepDistCm = 86.f;
-	constexpr float MeleeIdleMaxPushSpeed = 240.f;
-
-	constexpr float MarchingSepDistCm = 84.f;
-	constexpr float MarchingMaxPushSpeed = 220.f;
-
-	constexpr float MaxTotalPushSpeed = 420.f;
-
-	FORCEINLINE FIntPoint ToGridCell(const FVector& Loc)
+	bool ProjectStandingPosition(const AIFUnitCharacter& Unit, const FVector& Desired, const FVector& Extent, FVector& OutPosition)
 	{
-		return FIntPoint(
-			FMath::FloorToInt(Loc.X / GridCellSizeCm),
-			FMath::FloorToInt(Loc.Y / GridCellSizeCm));
+		const UWorld* World = Unit.GetWorld();
+		const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		FNavLocation Projected;
+		if (!IsValid(Nav) || !Nav->ProjectPointToNavigation(Desired, Projected, Extent))
+		{
+			return false;
+		}
+		const UCapsuleComponent* Capsule = Unit.GetCapsuleComponent();
+		const FVector Center = Projected.Location + FVector(0.0, 0.0, Capsule->GetScaledCapsuleHalfHeight() + 8.f);
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(IFUnitStandingPosition), false, &Unit);
+		if (World->OverlapBlockingTestByChannel(Center, FQuat::Identity, Capsule->GetCollisionObjectType(),
+			Capsule->GetCollisionShape(), Params))
+		{
+			return false;
+		}
+		OutPosition = Projected.Location;
+		return true;
 	}
 }
 
 bool UIFUnitCrowdSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
-	if (!Super::ShouldCreateSubsystem(Outer))
-	{
-		return false;
-	}
+	const UWorld* World = Cast<UWorld>(Outer);
+	return Super::ShouldCreateSubsystem(Outer) && IsValid(World) && World->IsGameWorld();
+}
 
-	const UWorld* const World = Cast<UWorld>(Outer);
-	return IsValid(World) && World->IsGameWorld();
+void UIFUnitCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(&InWorld))
+	{
+		Nav->OnNavigationGenerationFinishedDelegate.AddUniqueDynamic(this, &UIFUnitCrowdSubsystem::OnNavigationGenerated);
+	}
+}
+
+void UIFUnitCrowdSubsystem::Deinitialize()
+{
+	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		Nav->OnNavigationGenerationFinishedDelegate.RemoveDynamic(this, &UIFUnitCrowdSubsystem::OnNavigationGenerated);
+	}
+	if (UCrowdManager* Manager = UCrowdManager::GetCurrent(GetWorld()))
+	{
+		for (const TWeakObjectPtr<AIFBaseCharacter>& Entry : RegisteredHeroes)
+		{
+			if (AIFBaseCharacter* Hero = Entry.Get())
+			{
+				Manager->UnregisterAgent(Hero);
+			}
+		}
+	}
+	RegisteredHeroes.Reset();
+	Gates.Reset();
+	MeleePositions.Reset();
+	CorpseExpiryTimes.Reset();
+	PathResults.Reset();
+	Super::Deinitialize();
+}
+
+void UIFUnitCrowdSubsystem::OnNavigationGenerated(ANavigationData*)
+{
+	++NavigationRevision;
 }
 
 TStatId UIFUnitCrowdSubsystem::GetStatId() const
@@ -61,635 +88,323 @@ TStatId UIFUnitCrowdSubsystem::GetStatId() const
 
 void UIFUnitCrowdSubsystem::RegisterCharacter(AIFBaseCharacter* Character)
 {
-	if (!IsValid(Character) || Character->IsDead())
+	if (IsValid(Character) && Character->IsCommanderHero() && Character->IsAlive() && !RegisteredHeroes.Contains(Character))
 	{
-		return;
-	}
-
-	if (Character->IsCommanderHero())
-	{
-		RegisteredHeroes.AddUnique(Character);
-	}
-	else if (AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Character))
-	{
-		RegisteredUnits.AddUnique(Unit);
+		if (UCrowdManager* Manager = UCrowdManager::GetCurrent(GetWorld()))
+		{
+			Manager->RegisterAgent(Character);
+			RegisteredHeroes.Add(Character);
+		}
 	}
 }
 
 void UIFUnitCrowdSubsystem::UnregisterCharacter(AIFBaseCharacter* Character)
 {
-	if (Character == nullptr)
+	if (Character && RegisteredHeroes.Remove(Character) > 0)
 	{
-		RegisteredUnits.RemoveAllSwap([](const TWeakObjectPtr<AIFUnitCharacter>& Ptr) { return !Ptr.IsValid(); }, EAllowShrinking::No);
-		RegisteredHeroes.RemoveAllSwap([](const TWeakObjectPtr<AIFBaseCharacter>& Ptr) { return !Ptr.IsValid(); }, EAllowShrinking::No);
-		return;
-	}
-
-	if (Character->IsCommanderHero())
-	{
-		RegisteredHeroes.RemoveAllSwap([Character](const TWeakObjectPtr<AIFBaseCharacter>& Ptr)
+		if (UCrowdManager* Manager = UCrowdManager::GetCurrent(GetWorld()))
 		{
-			return !Ptr.IsValid() || Ptr.Get() == Character;
-		}, EAllowShrinking::No);
-	}
-	else
-	{
-		RegisteredUnits.RemoveAllSwap([Character](const TWeakObjectPtr<AIFUnitCharacter>& Ptr)
-		{
-			return !Ptr.IsValid() || Ptr.Get() == Character;
-		}, EAllowShrinking::No);
+			Manager->UnregisterAgent(Character);
+		}
 	}
 }
 
-bool UIFUnitCrowdSubsystem::IsNearFriendlyHero(const AIFUnitCharacter* Unit, float RadiusCm) const
+void UIFUnitCrowdSubsystem::QueueCorpseCleanup(AIFUnitCharacter* Unit, float LifetimeSeconds)
 {
-	if (!IsValid(Unit) || RadiusCm <= 0.f)
-	{
-		return false;
-	}
-
-	const FVector UnitLoc = Unit->GetActorLocation();
-	const uint8 UnitTeam = Unit->GetGenericTeamId().GetId();
-	const float RadiusSq = FMath::Square(RadiusCm);
-
-	for (const TWeakObjectPtr<AIFBaseCharacter>& HeroPtr : RegisteredHeroes)
-	{
-		const AIFBaseCharacter* const Hero = HeroPtr.Get();
-		if (!IsValid(Hero) || !Hero->IsAlive() || Hero->GetGenericTeamId().GetId() != UnitTeam)
-		{
-			continue;
-		}
-
-		const FVector HeroLoc = Hero->GetActorLocation();
-		if (FMath::Abs(HeroLoc.Z - UnitLoc.Z) <= IFCrowdInternal::HeroMaxVerticalDeltaCm
-			&& FVector::DistSquared2D(HeroLoc, UnitLoc) <= RadiusSq)
-		{
-			return true;
-		}
-	}
-
-	return false;
+	CorpseExpiryTimes.Add(Unit, GetWorld()->GetRealTimeSeconds() + LifetimeSeconds);
 }
 
-FVector UIFUnitCrowdSubsystem::ComputeMeleeApproachPoint(const AIFUnitCharacter* Unit, const AActor* Target) const
+void UIFUnitCrowdSubsystem::QueuePathResult(
+	AIFUnitAIController* Controller, uint32 QueryId, ENavigationQueryResult::Type Result, FNavPathSharedPtr Path)
 {
-	if (!IsValid(Unit))
-	{
-		return FVector::ZeroVector;
-	}
-	if (!IsValid(Target))
-	{
-		return Unit->GetActorLocation();
-	}
-
-	UWorld* const World = GetWorld();
-	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	const uint8 UnitTeam = Unit->GetGenericTeamId().GetId();
-	const float SelfRadius = Unit->GetSimpleCollisionRadius();
-
-	// Gather all alive friendly units targeting the same Target for stable slot assignment.
-	struct FAttackerEntry
-	{
-		const AIFUnitCharacter* Attacker = nullptr;
-		float SortKey = 0.f;
-		uint32 UniqueId = 0;
-	};
-	TArray<FAttackerEntry, TInlineAllocator<16>> Group;
-
-	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
-	{
-		const FVector UnitLoc = Unit->GetActorLocation();
-		const FVector SurfacePt = StructTarget->GetClosestSurfacePoint(UnitLoc);
-		FVector Outward2D = (UnitLoc - SurfacePt).GetSafeNormal2D();
-		if (Outward2D.IsNearlyZero())
-		{
-			Outward2D = (UnitLoc - StructTarget->GetActorLocation()).GetSafeNormal2D();
-		}
-		if (Outward2D.IsNearlyZero())
-		{
-			Outward2D = FVector::ForwardVector;
-		}
-		const FVector Tangent2D(-Outward2D.Y, Outward2D.X, 0.f);
-
-		for (const TWeakObjectPtr<AIFUnitCharacter>& Ptr : RegisteredUnits)
-		{
-			const AIFUnitCharacter* const Other = Ptr.Get();
-			if (!IsValid(Other) || !Other->IsAlive() || Other->GetGenericTeamId().GetId() != UnitTeam)
-			{
-				continue;
-			}
-			const AIFUnitAIController* const OtherAI = Other->GetUnitController();
-			if (IsValid(OtherAI) && OtherAI->GetCurrentCombatTarget() == Target)
-			{
-				const FVector OtherPt = StructTarget->GetClosestSurfacePoint(Other->GetActorLocation());
-				const float TangentialCoord = FVector::DotProduct(OtherPt - SurfacePt, Tangent2D);
-				Group.Add(FAttackerEntry{ Other, TangentialCoord, Other->GetUniqueID() });
-			}
-		}
-
-		Algo::Sort(Group, [](const FAttackerEntry& A, const FAttackerEntry& B)
-		{
-			if (!FMath::IsNearlyEqual(A.SortKey, B.SortKey, 5.f))
-			{
-				return A.SortKey < B.SortKey;
-			}
-			return A.UniqueId < B.UniqueId;
-		});
-
-		int32 MyIndex = 0;
-		for (int32 i = 0; i < Group.Num(); ++i)
-		{
-			if (Group[i].Attacker == Unit)
-			{
-				MyIndex = i;
-				break;
-			}
-		}
-
-		// Distribute melee attackers cleanly across spaced ranks without collapsing overflow onto the same anchor.
-		constexpr float StepSpacingCm = 88.f;
-		constexpr float RankDepthCm = 84.f;
-		constexpr int32 FrontRowCap = 5;
-		const int32 RankIndex = MyIndex / FrontRowCap;
-		const int32 SlotInRank = MyIndex % FrontRowCap;
-		const int32 SignedStep = (SlotInRank == 0)
-			? 0
-			: (((SlotInRank % 2) == 1) ? ((SlotInRank + 1) / 2) : -(SlotInRank / 2));
-		const float HalfStepStagger = ((RankIndex & 1) != 0) ? 0.5f : 0.f;
-		const float Standoff = SelfRadius + 26.f + (static_cast<float>(RankIndex) * RankDepthCm);
-		const FVector RawCandidate = SurfacePt + Outward2D * Standoff + Tangent2D * ((static_cast<float>(SignedStep) + HalfStepStagger) * StepSpacingCm);
-		FVector FinalPt = StructTarget->GetClosestSurfacePoint(RawCandidate) + Outward2D * Standoff;
-		FinalPt.Z = UnitLoc.Z;
-
-		if (IsValid(NavSys))
-		{
-			FNavLocation Projected;
-			if (NavSys->ProjectPointToNavigation(FinalPt, Projected, FVector(120.f, 120.f, 220.f)))
-			{
-				const FVector DirectAnchor = SurfacePt + Outward2D * Standoff;
-				FNavLocation ProjectedAnchor;
-				if (IsValid(World) && NavSys->ProjectPointToNavigation(DirectAnchor, ProjectedAnchor, FVector(100.f, 100.f, 200.f)))
-				{
-					FVector NavHitLoc = FVector::ZeroVector;
-					if (UNavigationSystemV1::NavigationRaycast(World, ProjectedAnchor.Location, Projected.Location, NavHitLoc))
-					{
-						return (NavHitLoc - ProjectedAnchor.Location).SizeSquared2D() > FMath::Square(SelfRadius * 2.f)
-							? NavHitLoc
-							: ProjectedAnchor.Location;
-					}
-				}
-				return Projected.Location;
-			}
-		}
-		return FinalPt;
-	}
-
-	const FVector TargetLoc = Target->GetActorLocation();
-	const float TargetRadius = Target->GetSimpleCollisionRadius();
-	const float RingRadius = SelfRadius + TargetRadius + 28.f;
-
-	for (const TWeakObjectPtr<AIFUnitCharacter>& Ptr : RegisteredUnits)
-	{
-		const AIFUnitCharacter* const Other = Ptr.Get();
-		if (!IsValid(Other) || !Other->IsAlive() || Other->GetGenericTeamId().GetId() != UnitTeam)
-		{
-			continue;
-		}
-		const AIFUnitAIController* const OtherAI = Other->GetUnitController();
-		if (IsValid(OtherAI) && OtherAI->GetCurrentCombatTarget() == Target)
-		{
-			const FVector Delta = Other->GetActorLocation() - TargetLoc;
-			Group.Add(FAttackerEntry{ Other, static_cast<float>(FMath::Atan2(Delta.Y, Delta.X)), Other->GetUniqueID() });
-		}
-	}
-
-	if (Group.Num() <= 1)
-	{
-		FVector Dir = (Unit->GetActorLocation() - TargetLoc).GetSafeNormal2D();
-		if (Dir.IsNearlyZero())
-		{
-			Dir = FVector::ForwardVector;
-		}
-		FVector Candidate = TargetLoc + Dir * RingRadius;
-		if (IsValid(NavSys))
-		{
-			FNavLocation Projected;
-			if (NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(100.f, 100.f, 200.f)))
-			{
-				return Projected.Location;
-			}
-		}
-		return Candidate;
-	}
-
-	Algo::Sort(Group, [](const FAttackerEntry& A, const FAttackerEntry& B)
-	{
-		if (!FMath::IsNearlyEqual(A.SortKey, B.SortKey, 0.02f))
-		{
-			return A.SortKey < B.SortKey;
-		}
-		return A.UniqueId < B.UniqueId;
-	});
-
-	int32 MyIndex = 0;
-	for (int32 i = 0; i < Group.Num(); ++i)
-	{
-		if (Group[i].Attacker == Unit)
-		{
-			MyIndex = i;
-			break;
-		}
-	}
-
-	const float BaseAngle = Group[0].SortKey;
-	const int32 FirstRingCapacity = FMath::Max(5, FMath::FloorToInt((2.f * PI * RingRadius) / 84.f));
-	const int32 RingTier = MyIndex / FirstRingCapacity;
-	const int32 RingSlot = MyIndex % FirstRingCapacity;
-	const int32 RingCount = FMath::Clamp(Group.Num() - (RingTier * FirstRingCapacity), 1, FirstRingCapacity);
-	const float StepAngle = (2.f * PI) / static_cast<float>(RingCount);
-	const float TierAngleOffset = (RingTier & 1) ? (0.5f * StepAngle) : 0.f;
-	const float TierRadius = RingRadius + (static_cast<float>(RingTier) * 84.f);
-	const float AssignedAngle = BaseAngle + (static_cast<float>(RingSlot) * StepAngle) + TierAngleOffset;
-	const FVector Candidate = TargetLoc + FVector(FMath::Cos(AssignedAngle) * TierRadius, FMath::Sin(AssignedAngle) * TierRadius, 0.f);
-
-	if (IsValid(NavSys))
-	{
-		FNavLocation Projected;
-		if (NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(100.f, 100.f, 200.f)))
-		{
-			FVector NavHitLoc = FVector::ZeroVector;
-			if (IsValid(World) && UNavigationSystemV1::NavigationRaycast(World, TargetLoc, Projected.Location, NavHitLoc))
-			{
-				const FVector FallbackDir = (Unit->GetActorLocation() - TargetLoc).GetSafeNormal2D();
-				if (!FallbackDir.IsNearlyZero())
-				{
-					FNavLocation FallbackProj;
-					if (NavSys->ProjectPointToNavigation(TargetLoc + FallbackDir * RingRadius, FallbackProj, FVector(100.f, 100.f, 200.f)))
-					{
-						return FallbackProj.Location;
-					}
-				}
-			}
-			return Projected.Location;
-		}
-	}
-	return Candidate;
+	PathResults.Add({Controller, QueryId, Result, MoveTemp(Path)});
 }
 
 void UIFUnitCrowdSubsystem::Tick(float DeltaTime)
 {
-	UWorld* const World = GetWorld();
-	if (!IsValid(World) || DeltaTime <= KINDA_SMALL_NUMBER)
+	// Unreal can deliver an army's async results in one frame. Limit corridor setup and gate work
+	// per frame while preserving submission order within the batch.
+	constexpr int32 MaxPathStartsPerFrame = 24;
+	const int32 PathsToStart = FMath::Min(PathResults.Num(), MaxPathStartsPerFrame);
+	for (int32 Index = 0; Index < PathsToStart; ++Index)
 	{
-		return;
-	}
-
-	const float ClampedDt = FMath::Min(DeltaTime, 0.05f);
-
-	// Prune dead/invalid heroes and units.
-	RegisteredHeroes.RemoveAllSwap([](const TWeakObjectPtr<AIFBaseCharacter>& Ptr)
-	{
-		const AIFBaseCharacter* const H = Ptr.Get();
-		return !IsValid(H) || H->IsDead();
-	}, EAllowShrinking::No);
-
-	RegisteredUnits.RemoveAllSwap([](const TWeakObjectPtr<AIFUnitCharacter>& Ptr)
-	{
-		const AIFUnitCharacter* const U = Ptr.Get();
-		return !IsValid(U) || U->IsDead();
-	}, EAllowShrinking::No);
-
-	if (RegisteredUnits.IsEmpty())
-	{
-		return;
-	}
-
-	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-
-	FrameGateLocations.Reset();
-	for (TActorIterator<AIFGateDoor> GateIt(World); GateIt; ++GateIt)
-	{
-		const AIFGateDoor* const Gate = *GateIt;
-		if (IsValid(Gate) && Gate->IsStructureAlive())
+		FPathResult PathResult = MoveTemp(PathResults[Index]);
+		if (AIFUnitAIController* Controller = PathResult.Controller.Get())
 		{
-			FrameGateLocations.Add(Gate->GetActorLocation());
+			Controller->ApplyPathResult(PathResult.QueryId, PathResult.Result, MoveTemp(PathResult.Path));
 		}
 	}
+	PathResults.RemoveAt(0, PathsToStart, EAllowShrinking::No);
 
-	FrameSnapshots.Reset();
-	FrameSnapshots.Reserve(RegisteredUnits.Num());
-
-	for (const TWeakObjectPtr<AIFUnitCharacter>& Ptr : RegisteredUnits)
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	TArray<TWeakObjectPtr<AIFUnitCharacter>, TInlineAllocator<8>> Expired;
+	for (auto Entry = CorpseExpiryTimes.CreateIterator(); Entry; ++Entry)
 	{
-		AIFUnitCharacter* const Unit = Ptr.Get();
-		if (!IsValid(Unit) || !Unit->IsAlive())
+		if (!Entry.Key().IsValid() || Now >= Entry.Value())
+		{
+			Expired.Add(Entry.Key());
+			Entry.RemoveCurrent();
+		}
+	}
+	for (const TWeakObjectPtr<AIFUnitCharacter>& Corpse : Expired)
+	{
+		if (AIFUnitCharacter* Unit = Corpse.Get())
+		{
+			Unit->Destroy();
+		}
+	}
+}
+
+void UIFUnitCrowdSubsystem::RegisterGate(AIFGateDoor* Gate)
+{
+	Gates.FindOrAdd(Gate);
+}
+
+void UIFUnitCrowdSubsystem::UnregisterGate(AIFGateDoor* Gate)
+{
+	Gates.Remove(Gate);
+}
+
+void UIFUnitCrowdSubsystem::FindGateCrossings(const FNavigationPath& Path, TArray<FIFGateCrossing>& OutCrossings) const
+{
+	OutCrossings.Reset();
+	const FNavMeshPath* MeshPath = Path.CastPath<FNavMeshPath>();
+	const ARecastNavMesh* NavData = Cast<ARecastNavMesh>(Path.GetNavigationDataUsed());
+	if (Gates.IsEmpty() || !MeshPath || !IsValid(NavData))
+	{
+		return;
+	}
+	TArray<FNavPathPoint> StraightPath;
+	if (!NavData->FindStraightPath(Path.GetStartLocation(), Path.GetEndLocation(), MeshPath->PathCorridor, StraightPath))
+	{
+		return;
+	}
+	struct FOrderedCrossing
+	{
+		FIFGateCrossing Crossing;
+		double PathOrder;
+		uint32 GateId;
+	};
+	TArray<FOrderedCrossing, TInlineAllocator<4>> Crossings;
+	for (const auto& Entry : Gates)
+	{
+		AIFGateDoor* Gate = Entry.Key.Get();
+		const UBoxComponent* Doorway = IsValid(Gate) ? Gate->GetDoorwayBox() : nullptr;
+		if (!IsValid(Doorway) || !Gate->IsGateOpen())
 		{
 			continue;
 		}
-
-		FUnitSnapshot Snap;
-		Snap.Unit = Unit;
-		Snap.Location = Unit->GetActorLocation();
-		Snap.TeamId = Unit->GetGenericTeamId().GetId();
-		Snap.CapsuleRadius = FMath::Max(Unit->GetSimpleCollisionRadius(), 24.f);
-
-		if (const AIFUnitAIController* const AI = Unit->GetUnitController(); IsValid(AI))
+		const FTransform& Transform = Doorway->GetComponentTransform();
+		const FVector Extent = Doorway->GetUnscaledBoxExtent();
+		for (int32 Index = 1; Index < StraightPath.Num(); ++Index)
 		{
-			Snap.bSettled = AI->IsSettledAtPost() || AI->IsInCombatStandoff();
-			Snap.bInMelee = AI->IsInMeleeRange() && !AI->IsInCombatStandoff();
-			if (Snap.bInMelee)
+			const FVector From = Transform.InverseTransformPosition(StraightPath[Index - 1].Location);
+			const FVector To = Transform.InverseTransformPosition(StraightPath[Index].Location);
+			if ((From.Y < 0.0) == (To.Y < 0.0))
 			{
-				if (const AActor* const Target = AI->GetCurrentCombatTarget(); IsValid(Target))
-				{
-					Snap.TargetDir2D = FVector2D(Target->GetActorLocation() - Snap.Location).GetSafeNormal();
-				}
+				continue;
+			}
+			const double Alpha = From.Y / (From.Y - To.Y);
+			const FVector Crossing = FMath::Lerp(From, To, Alpha);
+			if (FMath::Abs(Crossing.X) < Extent.X && Crossing.Z >= -Extent.Z - 40.0 && Crossing.Z < Extent.Z)
+			{
+				Crossings.Add({{Gate, To.Y > From.Y ? 1 : -1}, Index + Alpha, Gate->GetUniqueID()});
+				break;
 			}
 		}
+	}
+	Crossings.Sort([](const FOrderedCrossing& A, const FOrderedCrossing& B)
+	{
+		return A.PathOrder == B.PathOrder ? A.GateId < B.GateId : A.PathOrder < B.PathOrder;
+	});
+	for (const FOrderedCrossing& Entry : Crossings)
+	{
+		OutCrossings.Add(Entry.Crossing);
+	}
+}
 
-		if (const UIFCombatComponent* const Combat = Unit->GetCombatComponent(); IsValid(Combat))
-		{
-			Snap.bAttacking = Combat->IsAttacking();
-		}
-
-		FrameSnapshots.Add(Snap);
+bool UIFUnitCrowdSubsystem::RequestGatePassage(AIFGateDoor* Gate, AIFUnitCharacter* Unit, int32 Direction)
+{
+	FGateTraffic* Traffic = Gates.Find(Gate);
+	if (!Traffic)
+	{
+		return true;
+	}
+	auto& Requests = Traffic->Requests;
+	Requests.RemoveAll([](const FGateRequest& Request) { return !Request.Unit.IsValid(); });
+	int32 Index = Requests.IndexOfByPredicate([Unit](const FGateRequest& Request) { return Request.Unit.Get() == Unit; });
+	if (Index == INDEX_NONE)
+	{
+		Index = Requests.Add({Unit, Direction, false});
+	}
+	FGateRequest& Request = Requests[Index];
+	if (Request.bAdmitted)
+	{
+		return true;
 	}
 
-	// Build 2D spatial hash grid reusing bucket arrays.
-	SpatialGrid.Reset();
-	UsedBuckets = 0;
-
-	for (int32 i = 0; i < FrameSnapshots.Num(); ++i)
+	const FGateRequest* Active = Requests.FindByPredicate([](const FGateRequest& Entry) { return Entry.bAdmitted; });
+	const int32 ActiveDirection = Active ? Active->Direction : Requests[0].Direction;
+	// An opposing queue closes the current convoy. The oldest waiter gets the next turn.
+	if (Direction != ActiveDirection || (Index > 0 && Requests.ContainsByPredicate([Direction](const FGateRequest& Entry)
 	{
-		const FIntPoint Cell = IFCrowdInternal::ToGridCell(FrameSnapshots[i].Location);
-		TArray<int32>* Bucket = nullptr;
-		if (TArray<int32>* const Existing = SpatialGrid.Find(Cell))
+		return !Entry.bAdmitted && Entry.Direction != Direction;
+	})))
+	{
+		return false;
+	}
+	Request.bAdmitted = true;
+	return true;
+}
+
+void UIFUnitCrowdSubsystem::ReleaseGatePassage(AIFGateDoor* Gate, const AIFUnitCharacter* Unit)
+{
+	if (FGateTraffic* Traffic = Gates.Find(Gate))
+	{
+		Traffic->Requests.RemoveAll([Unit](const FGateRequest& Request) { return Request.Unit.Get() == Unit || !Request.Unit.IsValid(); });
+	}
+}
+
+bool UIFUnitCrowdSubsystem::IsWaitingNearClosedGate(const FVector& Feet, const FVector& Destination) const
+{
+	for (const auto& Entry : Gates)
+	{
+		const AIFGateDoor* Gate = Entry.Key.Get();
+		const UBoxComponent* Box = IsValid(Gate) && !Gate->IsGateOpen() ? Gate->GetDoorwayBox() : nullptr;
+		if (!IsValid(Box) || FVector::DistSquared2D(Feet, Box->GetComponentLocation()) > FMath::Square(320.0))
 		{
-			Bucket = Existing;
+			continue;
+		}
+		const FVector From = Box->GetComponentTransform().InverseTransformPosition(Feet);
+		const FVector To = Box->GetComponentTransform().InverseTransformPosition(Destination);
+		if ((From.Y < 0.0) != (To.Y < 0.0) && From.Z < Box->GetUnscaledBoxExtent().Z)
+		{
+			const double Across = FMath::Lerp(From.X, To.X, From.Y / (From.Y - To.Y));
+			if (FMath::Abs(Across) <= Box->GetUnscaledBoxExtent().X + 100.0)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool UIFUnitCrowdSubsystem::FindYieldPosition(
+	const AIFUnitCharacter& Unit, const FVector& TravelDirection, float Clearance, FVector& OutPosition) const
+{
+	const FVector Feet = Unit.GetCrowdAgentLocation();
+	const FVector Right(-TravelDirection.Y, TravelDirection.X, 0.0);
+	for (const FVector& Offset : {Right * Clearance, -Right * Clearance,
+		(Right - TravelDirection * 0.5) * Clearance, (-Right - TravelDirection * 0.5) * Clearance})
+	{
+		FVector Hit;
+		if (ProjectStandingPosition(Unit, Feet + Offset, FVector(20.0, 20.0, 55.0), OutPosition)
+			&& !UNavigationSystemV1::NavigationRaycast(GetWorld(), Feet, OutPosition, Hit))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UIFUnitCrowdSubsystem::FindGateWaitingPosition(
+	const AIFUnitCharacter& Unit, const FIFGateCrossing& Crossing, FVector& OutPosition) const
+{
+	const AIFGateDoor* Gate = Crossing.Gate.Get();
+	const UBoxComponent* Box = IsValid(Gate) ? Gate->GetDoorwayBox() : nullptr;
+	if (!IsValid(Box))
+	{
+		return false;
+	}
+	const FVector Feet = Unit.GetCrowdAgentLocation();
+	const FTransform& Transform = Box->GetComponentTransform();
+	const FVector LocalFeet = Transform.InverseTransformPositionNoScale(Feet);
+	const FVector Extent = Box->GetScaledBoxExtent();
+	const double Radius = Unit.GetSimpleCollisionRadius();
+	const double NearDepth = FMath::Max(FMath::Abs(LocalFeet.Y), Extent.Y + 2.0 * Radius + 35.0);
+	const int32 PreferredSide = FMath::Abs(LocalFeet.X) > 10.0 ? (LocalFeet.X > 0.0 ? 1 : -1) : Crossing.Direction;
+	for (int32 Row = 0; Row < 3; ++Row)
+	{
+		const double Depth = NearDepth + Row * (2.0 * Radius + 35.0);
+		for (int32 Side : {PreferredSide, -PreferredSide})
+		{
+			const FVector Candidate = Transform.TransformPositionNoScale(
+				FVector(Side * (Extent.X + Radius + 30.0), -Crossing.Direction * Depth, LocalFeet.Z));
+			FVector Hit;
+			if (ProjectStandingPosition(Unit, Candidate, FVector(28.0, 28.0, 75.0), OutPosition)
+				&& !UNavigationSystemV1::NavigationRaycast(GetWorld(), Feet, OutPosition, Hit))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+FVector UIFUnitCrowdSubsystem::ReserveMeleeApproach(AIFUnitCharacter& Unit, AActor& Target)
+{
+	auto& Positions = MeleePositions.FindOrAdd(&Target);
+	Positions.RemoveAllSwap([](const FMeleePosition& Entry) { return !Entry.Unit.IsValid(); }, EAllowShrinking::No);
+	const FVector TargetLocation = Target.GetActorLocation();
+	if (const FMeleePosition* Existing = Positions.FindByPredicate([&Unit](const FMeleePosition& Entry) { return Entry.Unit.Get() == &Unit; }))
+	{
+		return TargetLocation + Existing->TargetOffset;
+	}
+	const FVector Feet = Unit.GetCrowdAgentLocation();
+	const AIFStructure* Structure = Cast<AIFStructure>(&Target);
+	const FVector Surface = Structure ? Structure->GetClosestSurfacePoint(Feet) : TargetLocation;
+	FVector Outward = (Feet - Surface).GetSafeNormal2D();
+	if (Outward.IsNearlyZero())
+	{
+		Outward = -Unit.GetActorForwardVector().GetSafeNormal2D();
+	}
+	const FVector Tangent(-Outward.Y, Outward.X, 0.0);
+	const float Radius = Unit.GetSimpleCollisionRadius();
+	const float Standoff = Radius + 25.f + (Structure ? 0.f : Target.GetSimpleCollisionRadius());
+	const float Spacing = 2.f * Radius + 16.f;
+	const float AngleStep = 2.f * FMath::Asin(FMath::Min(1.f, Spacing / (2.f * Standoff)));
+	for (int32 Index = 0; Index < 14; ++Index)
+	{
+		const int32 Seat = Index % 7;
+		const int32 Side = Seat % 2 == 0 ? -(Seat / 2) : (Seat + 1) / 2;
+		const float Distance = Standoff + (Index / 7) * Spacing;
+		FVector Candidate;
+		if (Structure)
+		{
+			const FVector AlongWall = Surface + Tangent * (Side * Spacing);
+			Candidate = Structure->GetClosestSurfacePoint(AlongWall) + Outward * Distance;
 		}
 		else
 		{
-			if (UsedBuckets >= BucketPool.Num())
-			{
-				BucketPool.AddDefaulted();
-			}
-			TArray<int32>& Pooled = BucketPool[UsedBuckets++];
-			Pooled.Reset();
-			Bucket = &SpatialGrid.Add(Cell, MoveTemp(Pooled));
+			Candidate = Surface + Outward.RotateAngleAxis(FMath::RadiansToDegrees(Side * AngleStep), FVector::UpVector) * Distance;
 		}
-		Bucket->Add(i);
-	}
-
-	// Reclaim buckets back to pool on next frame? MoveTemp emptied BucketPool[idx]; we can copy back after loop or simply let TMap hold them.
-	// Actually simpler: store bucket index in SpatialGrid! Let's keep TMap<FIntPoint, int32> or just keep BucketPool in sync.
-	// Note: MoveTemp moved allocation into SpatialGrid; at end of tick we move them back to BucketPool so zero allocations occur on steady-state frames.
-
-	for (int32 i = 0; i < FrameSnapshots.Num(); ++i)
-	{
-		const FUnitSnapshot& Self = FrameSnapshots[i];
-		AIFUnitCharacter* const Unit = Self.Unit;
-		UCharacterMovementComponent* const Movement = Unit->GetCharacterMovement();
-		USceneComponent* const UpdatedComp = IsValid(Movement) ? Movement->UpdatedComponent.Get() : nullptr;
-		if (!IsValid(Movement) || !IsValid(UpdatedComp) || Movement->MovementMode == MOVE_None)
+		Candidate.Z = Feet.Z;
+		FVector Projected;
+		if (!ProjectStandingPosition(Unit, Candidate, FVector(35.0, 35.0, 100.0), Projected))
 		{
 			continue;
 		}
-
-		FVector2D TotalPushVel = FVector2D::ZeroVector;
-		bool bNearHero = false;
-
-		// 1. Fluid Bannerlord Hero Parting (lateral left/right blend when Hero is moving).
-		for (const TWeakObjectPtr<AIFBaseCharacter>& HeroPtr : RegisteredHeroes)
+		const FVector Offset = Projected - TargetLocation;
+		if (!Positions.ContainsByPredicate([&](const FMeleePosition& Entry)
 		{
-			const AIFBaseCharacter* const Hero = HeroPtr.Get();
-			if (!IsValid(Hero) || Hero->GetGenericTeamId().GetId() != Self.TeamId)
-			{
-				continue;
-			}
-
-			const FVector HeroLoc = Hero->GetActorLocation();
-			if (FMath::Abs(HeroLoc.Z - Self.Location.Z) > IFCrowdInternal::HeroMaxVerticalDeltaCm)
-			{
-				continue;
-			}
-
-			const FVector2D ToUnit2D(Self.Location.X - HeroLoc.X, Self.Location.Y - HeroLoc.Y);
-			const float DistSq = ToUnit2D.SizeSquared();
-			if (DistSq >= FMath::Square(IFCrowdInternal::HeroPartingRadiusCm))
-			{
-				continue;
-			}
-
-			bNearHero = true;
-			const float Dist = FMath::Sqrt(DistSq);
-			const float Alpha = 1.f - (Dist / IFCrowdInternal::HeroPartingRadiusCm);
-			const FVector2D RadialDir = (Dist > 1.f)
-				? (ToUnit2D / Dist)
-				: FVector2D(1.f, 0.f);
-
-			const FVector HeroVel3D = Hero->GetVelocity();
-			const FVector2D HeroVel2D(HeroVel3D.X, HeroVel3D.Y);
-			if (HeroVel2D.SizeSquared() > 2500.f)
-			{
-				const FVector2D HeroDir = HeroVel2D.GetSafeNormal();
-				const FVector2D HeroRight(-HeroDir.Y, HeroDir.X);
-				const float SideDot = FVector2D::DotProduct(ToUnit2D, HeroRight);
-				float SideSign = 1.f;
-				if (FMath::Abs(SideDot) > 2.f)
-				{
-					SideSign = (SideDot >= 0.f) ? 1.f : -1.f;
-				}
-				else
-				{
-					SideSign = ((Unit->GetUniqueID() & 1U) == 0U) ? 1.f : -1.f;
-				}
-
-				const FVector2D LateralDir = HeroRight * SideSign;
-				const FVector2D BlendedDir = (LateralDir * 0.70f + RadialDir * 0.30f).GetSafeNormal();
-				TotalPushVel += BlendedDir * (Alpha * 420.f);
-			}
-			else
-			{
-				TotalPushVel += RadialDir * (Alpha * 280.f);
-			}
-		}
-
-		// 2. Friendly Soft Separation (state-aware so settled formations hold rock-solid).
-		// Suppress lateral crowd separation while traversing slopes (FloorNormal.Z < 0.985) or passing within 260 cm of a GateDoor.
-		const bool bOnSlope = Movement->CurrentFloor.bBlockingHit
-			&& Movement->CurrentFloor.HitResult.ImpactNormal.Z < 0.985f;
-		bool bNearGate = false;
-		if (!bOnSlope && !FrameGateLocations.IsEmpty())
+			return FVector::DistSquared2D(Offset, Entry.TargetOffset) < FMath::Square(Radius + Entry.Radius + 12.f);
+		}))
 		{
-			constexpr float GateSuppressionRadiusSq = 260.f * 260.f;
-			for (const FVector& GateLoc : FrameGateLocations)
-			{
-				if (FVector::DistSquared2D(Self.Location, GateLoc) <= GateSuppressionRadiusSq)
-				{
-					bNearGate = true;
-					break;
-				}
-			}
-		}
-
-		float DesiredSepRadius = IFCrowdInternal::MarchingSepDistCm;
-		float MaxUnitPushSpeed = IFCrowdInternal::MarchingMaxPushSpeed;
-		bool bProjectTangentialToTarget = false;
-
-		if (Self.bSettled && !bNearHero)
-		{
-			DesiredSepRadius = IFCrowdInternal::SettledOverlapDistCm;
-			MaxUnitPushSpeed = IFCrowdInternal::SettledMaxPushSpeed;
-		}
-		else if (Self.bInMelee)
-		{
-			bProjectTangentialToTarget = !Self.TargetDir2D.IsNearlyZero();
-			if (Self.bAttacking)
-			{
-				DesiredSepRadius = IFCrowdInternal::AttackingOverlapDistCm;
-				MaxUnitPushSpeed = IFCrowdInternal::AttackingMaxPushSpeed;
-			}
-			else
-			{
-				DesiredSepRadius = IFCrowdInternal::MeleeIdleSepDistCm;
-				MaxUnitPushSpeed = IFCrowdInternal::MeleeIdleMaxPushSpeed;
-			}
-		}
-
-		const float PairMargin = Self.bSettled ? 18.f : 24.f;
-		const FIntPoint CenterCell = IFCrowdInternal::ToGridCell(Self.Location);
-		FVector2D UnitSepVel = FVector2D::ZeroVector;
-
-		for (int32 dx = -1; dx <= 1; ++dx)
-		{
-			for (int32 dy = -1; dy <= 1; ++dy)
-			{
-				const TArray<int32>* const Bucket = SpatialGrid.Find(FIntPoint(CenterCell.X + dx, CenterCell.Y + dy));
-				if (!Bucket)
-				{
-					continue;
-				}
-
-				for (const int32 OtherIdx : *Bucket)
-				{
-					if (OtherIdx == i)
-					{
-						continue;
-					}
-
-					const FUnitSnapshot& Other = FrameSnapshots[OtherIdx];
-					if (Other.TeamId != Self.TeamId)
-					{
-						continue;
-					}
-					if (FMath::Abs(Other.Location.Z - Self.Location.Z) > IFCrowdInternal::UnitMaxVerticalDeltaCm)
-					{
-						continue;
-					}
-
-					const float MinBodyDist = Self.CapsuleRadius + Other.CapsuleRadius;
-					const float PairSepRadius = (bOnSlope || bNearGate)
-						? MinBodyDist
-						: FMath::Max(DesiredSepRadius, MinBodyDist + PairMargin);
-
-					const FVector2D Diff(Self.Location.X - Other.Location.X, Self.Location.Y - Other.Location.Y);
-					const float DistSq = Diff.SizeSquared();
-					if (DistSq >= FMath::Square(PairSepRadius))
-					{
-						continue;
-					}
-
-					const float Dist = FMath::Sqrt(DistSq);
-					const float Alpha = 1.f - (Dist / PairSepRadius);
-					FVector2D PushDir;
-					if (Dist > 1.f)
-					{
-						PushDir = Diff / Dist;
-					}
-					else
-					{
-						const float Angle = static_cast<float>((Unit->GetUniqueID() % 12U)) * (2.f * PI / 12.f);
-						PushDir = FVector2D(FMath::Cos(Angle), FMath::Sin(Angle));
-					}
-
-					// Strong separation when capsules physically overlap so heavy units (Brute/Siege) never stack.
-					const float OverlapBoost = (Dist < MinBodyDist) ? 1.55f : 1.0f;
-					UnitSepVel += PushDir * (Alpha * MaxUnitPushSpeed * OverlapBoost);
-				}
-			}
-		}
-
-		if (bProjectTangentialToTarget && !UnitSepVel.IsNearlyZero())
-		{
-			// Keep tangential spread full-strength and dampen (not erase) radial push so stacked ranks still separate cleanly.
-			const float ForwardComp = FVector2D::DotProduct(UnitSepVel, Self.TargetDir2D);
-			const float RadialDampen = Self.bAttacking ? 0.72f : 0.45f;
-			UnitSepVel -= Self.TargetDir2D * (ForwardComp * RadialDampen);
-		}
-		else if (!Self.bSettled && !Self.bInMelee && !bNearHero && !UnitSepVel.IsNearlyZero())
-		{
-			// While marching, damp opposing separation so crowd push never stalls forward MoveTo paths.
-			const FVector UnitVel3D = Unit->GetVelocity();
-			const FVector2D MoveDir2D = FVector2D(UnitVel3D.X, UnitVel3D.Y).GetSafeNormal();
-			if (!MoveDir2D.IsNearlyZero())
-			{
-				const float AlongMove = FVector2D::DotProduct(UnitSepVel, MoveDir2D);
-				if (AlongMove < 0.f)
-				{
-					UnitSepVel -= MoveDir2D * (AlongMove * 0.75f);
-				}
-			}
-		}
-
-		TotalPushVel += UnitSepVel.GetClampedToMaxSize(MaxUnitPushSpeed);
-		const FVector2D Delta2D = TotalPushVel.GetClampedToMaxSize(IFCrowdInternal::MaxTotalPushSpeed) * ClampedDt;
-		if (Delta2D.SizeSquared() < 0.04f)
-		{
-			continue;
-		}
-
-		const FVector CurrentFeet = Movement->GetActorFeetLocation();
-		const FVector DesiredFeet(CurrentFeet.X + Delta2D.X, CurrentFeet.Y + Delta2D.Y, CurrentFeet.Z);
-
-		FVector MoveDelta(Delta2D.X, Delta2D.Y, 0.f);
-		if (IsValid(NavSys))
-		{
-			FNavLocation Projected;
-			if (!NavSys->ProjectPointToNavigation(DesiredFeet, Projected, FVector(28.f, 28.f, 110.f)))
-			{
-				// Reject push off NavMesh (walls, closed gates, cliff edges, unwalkable slopes).
-				continue;
-			}
-			// Reject if NavMesh projection snaps sideways/backward away from the intended step (prevents edge jitter).
-			if (FVector::DistSquared2D(Projected.Location, DesiredFeet) > FMath::Square(14.f))
-			{
-				continue;
-			}
-			const float NavZDelta = Projected.Location.Z - CurrentFeet.Z;
-			if (FMath::Abs(NavZDelta) > 36.f)
-			{
-				continue;
-			}
-			MoveDelta.X = Projected.Location.X - CurrentFeet.X;
-			MoveDelta.Y = Projected.Location.Y - CurrentFeet.Y;
-			// Only lift gently uphill; never shove the capsule downward into Landscape slopes (MOVE_NavWalking handles floor snapping).
-			MoveDelta.Z = FMath::Clamp(NavZDelta, 0.f, 8.f);
-		}
-
-		FHitResult Hit(1.f);
-		Movement->SafeMoveUpdatedComponent(MoveDelta, UpdatedComp->GetComponentQuat(), true, Hit);
-		if (Hit.IsValidBlockingHit())
-		{
-			static_cast<UMovementComponent*>(Movement)->SlideAlongSurface(MoveDelta, 1.f - Hit.Time, Hit.Normal, Hit, true);
+			Positions.Add({&Unit, Offset, Radius});
+			return Projected;
 		}
 	}
+	return FVector(Surface.X + Outward.X * Standoff, Surface.Y + Outward.Y * Standoff, Feet.Z);
+}
 
-	// Return bucket arrays to pool so steady-state ticks allocate nothing.
-	int32 PoolIdx = 0;
-	for (TPair<FIntPoint, TArray<int32>>& Pair : SpatialGrid)
+void UIFUnitCrowdSubsystem::ReleaseMeleeApproach(const AIFUnitCharacter* Unit, const TWeakObjectPtr<AActor>& Target)
+{
+	if (auto* Positions = MeleePositions.Find(Target))
 	{
-		if (PoolIdx < BucketPool.Num())
+		Positions->RemoveAllSwap([Unit](const FMeleePosition& Entry) { return Entry.Unit.Get() == Unit || !Entry.Unit.IsValid(); }, EAllowShrinking::No);
+		if (Positions->IsEmpty())
 		{
-			BucketPool[PoolIdx++] = MoveTemp(Pair.Value);
+			MeleePositions.Remove(Target);
 		}
 	}
 }

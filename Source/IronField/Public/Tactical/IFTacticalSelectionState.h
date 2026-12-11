@@ -44,11 +44,9 @@ struct IRONFIELD_API FIFTacticalSelectionState
 
 	int32 GetSelectedUnitCount() const;
 	bool IsSelectionEmpty() const { return SelectedUnits.IsEmpty(); }
+	const TArray<TWeakObjectPtr<AIFUnitCharacter>>& GetSelectedUnits() const { return SelectedUnits; }
 
-	void GatherAliveSelectedSquad(
-		TArray<AIFUnitCharacter*>& OutSquad,
-		TArray<FVector>& OutLocations,
-		FVector& OutCentroid) const;
+	FVector GatherAliveSelectedSquad(TArray<AIFUnitCharacter*>& OutSquad) const;
 
 	static void GatherUnitsInMarqueeBox(
 		UWorld* World,

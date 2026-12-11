@@ -186,31 +186,22 @@ int32 FIFTacticalSelectionState::GetSelectedUnitCount() const
 	return Count;
 }
 
-void FIFTacticalSelectionState::GatherAliveSelectedSquad(
-	TArray<AIFUnitCharacter*>& OutSquad,
-	TArray<FVector>& OutLocations,
-	FVector& OutCentroid) const
+FVector FIFTacticalSelectionState::GatherAliveSelectedSquad(TArray<AIFUnitCharacter*>& OutSquad) const
 {
-	OutSquad.Reset();
-	OutLocations.Reset();
-	OutCentroid = FVector::ZeroVector;
+	OutSquad.Reset(SelectedUnits.Num());
+	FVector Centroid = FVector::ZeroVector;
 
 	for (const TWeakObjectPtr<AIFUnitCharacter>& UnitPtr : SelectedUnits)
 	{
 		AIFUnitCharacter* const Unit = UnitPtr.Get();
 		if (IsValid(Unit) && Unit->IsAlive() && IsValid(Unit->GetUnitController()))
 		{
-			const FVector Loc = Unit->GetActorLocation();
 			OutSquad.Add(Unit);
-			OutLocations.Add(Loc);
-			OutCentroid += Loc;
+			Centroid += Unit->GetActorLocation();
 		}
 	}
 
-	if (!OutSquad.IsEmpty())
-	{
-		OutCentroid /= static_cast<float>(OutSquad.Num());
-	}
+	return OutSquad.IsEmpty() ? Centroid : Centroid / OutSquad.Num();
 }
 
 void FIFTacticalSelectionState::GatherUnitsInMarqueeBox(

@@ -1,6 +1,7 @@
 #include "Castle/IFGateDoor.h"
 
 #include "AI/NavigationSystemBase.h"
+#include "AI/IFUnitCrowdSubsystem.h"
 #include "Character/IFBaseCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/BoxComponent.h"
@@ -79,6 +80,10 @@ void AIFGateDoor::BeginPlay()
 
 	ApplyDoorLeafPose(bIsGateOpen ? 1.f : 0.f);
 	ApplyGatePassability(bIsGateOpen);
+	if (UIFUnitCrowdSubsystem* Crowd = GetWorld()->GetSubsystem<UIFUnitCrowdSubsystem>())
+	{
+		Crowd->RegisterGate(this);
+	}
 }
 
 void AIFGateDoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -86,6 +91,10 @@ void AIFGateDoor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(CloseRetryTimerHandle);
+		if (UIFUnitCrowdSubsystem* Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+		{
+			Crowd->UnregisterGate(this);
+		}
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -148,6 +157,18 @@ bool AIFGateDoor::IsDoorwayBlockerBox(const UBoxComponent* Box) const
 	}
 	// Fallback for legacy Blueprint-authored boxes without Role tags: center box near X=0 is the doorway.
 	return FootprintCollisionBoxes.Num() <= 1 || FMath::Abs(Box->GetRelativeLocation().X) < 30.f;
+}
+
+const UBoxComponent* AIFGateDoor::GetDoorwayBox() const
+{
+	for (const UBoxComponent* Box : FootprintCollisionBoxes)
+	{
+		if (IsDoorwayBlockerBox(Box))
+		{
+			return Box;
+		}
+	}
+	return nullptr;
 }
 
 void AIFGateDoor::ToggleGateOpen()
@@ -222,7 +243,7 @@ bool AIFGateDoor::HasBlockingPawnsInDoorway() const
 			Box->GetComponentLocation(),
 			Box->GetComponentQuat(),
 			PawnParams,
-			FCollisionShape::MakeBox(Box->GetUnscaledBoxExtent()),
+			FCollisionShape::MakeBox(Box->GetScaledBoxExtent()),
 			QueryParams);
 	};
 
@@ -362,6 +383,10 @@ void AIFGateDoor::OnStructureDestroyedFeedback()
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(CloseRetryTimerHandle);
+		if (UIFUnitCrowdSubsystem* Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+		{
+			Crowd->UnregisterGate(this);
+		}
 	}
 	if (IsValid(InteractionBox))
 	{

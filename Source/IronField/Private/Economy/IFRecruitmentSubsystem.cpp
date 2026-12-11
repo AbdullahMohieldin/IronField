@@ -1,6 +1,5 @@
 #include "Economy/IFRecruitmentSubsystem.h"
 
-#include "AI/IFSquadCommandSubsystem.h"
 #include "AI/IFUnitAIController.h"
 #include "AIController.h"
 #include "Castle/IFStructure.h"
@@ -8,6 +7,8 @@
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
+#include "Components/CapsuleComponent.h"
+#include "Core/IFGameMode.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
@@ -18,6 +19,53 @@
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
 #include "TimerManager.h"
+
+namespace
+{
+	constexpr float BlockedSpawnRetrySeconds = 3.f;
+
+	struct FRecruitSlotReservation
+	{
+		FVector Location;
+		float Radius;
+		float HalfHeight;
+	};
+
+	void CollectRecruitSlotReservations(const UWorld& World, TArray<FRecruitSlotReservation>& OutSlots)
+	{
+		for (TActorIterator<AIFUnitCharacter> It(&World); It; ++It)
+		{
+			const AIFUnitCharacter* const Unit = *It;
+			const AIFUnitAIController* const AI = Unit->GetUnitController();
+			if (!Unit->IsAlive() || !IsValid(AI))
+			{
+				continue;
+			}
+			const EIFUnitAIState State = AI->GetUnitAIState();
+			if (State == EIFUnitAIState::Moving || State == EIFUnitAIState::Returning)
+			{
+				OutSlots.Add({ AI->GetAssignedSlot(), Unit->GetSimpleCollisionRadius(), Unit->GetSimpleCollisionHalfHeight() });
+			}
+		}
+	}
+
+	bool IsRecruitSlotClear(const UWorld& World, const UCapsuleComponent& Capsule,
+		const FVector& Feet, const FVector& Center, TArrayView<const FRecruitSlotReservation> Reservations,
+		const AActor* Ignore = nullptr)
+	{
+		for (const FRecruitSlotReservation& Reservation : Reservations)
+		{
+			const float Clearance = Capsule.GetScaledCapsuleRadius() + Reservation.Radius + 16.f;
+			if (FMath::Abs(Reservation.Location.Z - Feet.Z) < Capsule.GetScaledCapsuleHalfHeight() + Reservation.HalfHeight
+				&& FVector::DistSquared2D(Reservation.Location, Feet) < FMath::Square(Clearance))
+			{
+				return false;
+			}
+		}
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(IFRecruitClearance), false, Ignore);
+		return !World.OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Pawn, Capsule.GetCollisionShape(), Params);
+	}
+}
 
 bool UIFRecruitmentSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -36,8 +84,8 @@ void UIFRecruitmentSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 
-	const UIFEconomySubsystem* const Economy = InWorld.GetSubsystem<UIFEconomySubsystem>();
-	const UIFEconomyConfig* const Config = IsValid(Economy) ? Economy->GetEconomyConfig() : GetDefault<UIFEconomyConfig>();
+	const AIFGameMode* const GameMode = InWorld.GetAuthGameMode<AIFGameMode>();
+	const UIFEconomyConfig* const Config = IsValid(GameMode) ? GameMode->GetEconomyConfigAsset() : nullptr;
 	if (!IsValid(Config))
 	{
 		return;
@@ -49,11 +97,11 @@ void UIFRecruitmentSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	TArray<FSoftObjectPath> UnitPaths;
 	for (const FIFUnitProductionDefinition& Def : AllDefs)
 	{
-		if (!Def.TeamAUnitClass.IsNull() && !IsValid(Def.TeamAUnitClass.Get()))
+		if (!Def.TeamAUnitClass.IsNull())
 		{
 			UnitPaths.AddUnique(Def.TeamAUnitClass.ToSoftObjectPath());
 		}
-		if (!Def.TeamBUnitClass.IsNull() && !IsValid(Def.TeamBUnitClass.Get()))
+		if (!Def.TeamBUnitClass.IsNull())
 		{
 			UnitPaths.AddUnique(Def.TeamBUnitClass.ToSoftObjectPath());
 		}
@@ -236,6 +284,10 @@ bool UIFRecruitmentSubsystem::CanRecruitById(uint8 TeamId, FName UnitId, AIFStru
 	{
 		return false;
 	}
+	if ((TeamId == IFTeamIds::TeamB ? Def.TeamBUnitClass : Def.TeamAUnitClass).IsNull())
+	{
+		return false;
+	}
 
 	AIFStructure* const Producer = ResolveProducerForRequest(TeamId, Def.RequiredCapability, OptionalProducer);
 	if (!IsValid(Producer))
@@ -289,6 +341,7 @@ bool UIFRecruitmentSubsystem::RequestRecruitById(uint8 TeamId, FName UnitId, AIF
 	}
 
 	FIFRecruitQueueEntry Entry;
+	Entry.EntryId = NextEntryId++;
 	Entry.UnitId = Def.UnitId;
 	Entry.UnitType = Def.UnitType;
 	Entry.ProducerStructure = Producer;
@@ -324,6 +377,59 @@ bool UIFRecruitmentSubsystem::RequestRecruitById(uint8 TeamId, FName UnitId, AIF
 bool UIFRecruitmentSubsystem::CanRecruit(uint8 TeamId, EIFRecruitUnitType UnitType, AIFStructure* OptionalProducer) const
 {
 	return CanRecruitById(TeamId, UIFEconomyConfig::UnitTypeToId(UnitType), OptionalProducer);
+}
+
+bool UIFRecruitmentSubsystem::CancelActiveRecruitment(uint8 TeamId, AIFStructure* Producer)
+{
+	const FIFProducerQueueState* const State = ProducerQueues.Find(Producer);
+	return State && !State->Entries.IsEmpty() && CancelRecruitment(TeamId, Producer, State->Entries[0].EntryId);
+}
+
+bool UIFRecruitmentSubsystem::CancelRecruitment(uint8 TeamId, AIFStructure* Producer, int32 EntryId)
+{
+	const UWorld* const World = GetWorld();
+	if (!IsValid(World) || !IsValid(Producer) || !IsValidProducerForCapability(Producer, TeamId, Producer->GetProductionCapability()))
+	{
+		return false;
+	}
+
+	const AIFGameState* const GameState = World->GetGameState<AIFGameState>();
+	if (IsValid(GameState) && GameState->GetMatchResult() != EIFGameResult::None)
+	{
+		return false;
+	}
+
+	const TWeakObjectPtr<AIFStructure> ProducerKey(Producer);
+	FIFProducerQueueState* const State = ProducerQueues.Find(ProducerKey);
+	if (!State || State->TeamId != TeamId)
+	{
+		return false;
+	}
+
+	const int32 EntryIndex = State->Entries.IndexOfByPredicate(
+		[EntryId](const FIFRecruitQueueEntry& Entry) { return Entry.EntryId == EntryId; });
+	if (EntryIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const FIFRecruitQueueEntry Cancelled = State->Entries[EntryIndex];
+	State->Entries.RemoveAt(EntryIndex);
+	if (State->Entries.IsEmpty())
+	{
+		ProducerQueues.Remove(ProducerKey);
+	}
+	if (!HasAnyQueuedEntries())
+	{
+		StopProductionTimer();
+	}
+
+	RefundBundle(TeamId, Cancelled.PaidCost);
+	UE_LOG(LogIronField, Log, TEXT("[IF-Recruit] Team %u cancelled %s %s at %s (refunded %dS/%dP)."),
+		TeamId, EntryIndex == 0 ? TEXT("active") : TEXT("queued"), *Cancelled.UnitId.ToString(),
+		*GetNameSafe(Producer), Cancelled.PaidCost.Supplies, Cancelled.PaidCost.Power);
+	OnRecruitmentQueueChanged.Broadcast(TeamId);
+	return true;
 }
 
 bool UIFRecruitmentSubsystem::RequestRecruit(uint8 TeamId, EIFRecruitUnitType UnitType, AIFStructure* OptionalProducer)
@@ -364,6 +470,17 @@ bool UIFRecruitmentSubsystem::GetProducerActiveProduction(
 	OutUnitId = Active.UnitId;
 	OutProgress = FMath::Clamp(Active.ElapsedSeconds / FMath::Max(0.1f, Active.DurationSeconds), 0.f, 1.f);
 	return true;
+}
+
+void UIFRecruitmentSubsystem::GetProducerQueue(const AIFStructure* Producer, TArray<FIFRecruitQueueEntry>& OutEntries) const
+{
+	const FIFProducerQueueState* const State = IsValid(Producer)
+		? ProducerQueues.Find(const_cast<AIFStructure*>(Producer)) : nullptr;
+	OutEntries.Reset();
+	if (State)
+	{
+		OutEntries.Append(State->Entries);
+	}
 }
 
 int32 UIFRecruitmentSubsystem::GetQueuedCountById(uint8 TeamId, FName UnitId) const
@@ -590,18 +707,35 @@ void UIFRecruitmentSubsystem::TickProduction()
 		}
 
 		const FIFRecruitQueueEntry Completed = Active;
+		FIFUnitProductionDefinition Def;
+		FTransform SpawnTransform;
+		UClass* UnitClass = nullptr;
+		bool bHasClearSpawn = false;
+		if (ResolveUnitDefinition(Completed.UnitId, Def))
+		{
+			UnitClass = (TeamId == IFTeamIds::TeamB ? Def.TeamBUnitClass : Def.TeamAUnitClass).Get();
+			const AIFBaseCharacter* const UnitDefaults = IsValid(UnitClass) && !UnitClass->HasAnyClassFlags(CLASS_Abstract)
+				? UnitClass->GetDefaultObject<AIFBaseCharacter>() : nullptr;
+			if (const UCapsuleComponent* const Capsule = IsValid(UnitDefaults) ? UnitDefaults->GetCapsuleComponent() : nullptr;
+				IsValid(Capsule))
+			{
+				bHasClearSpawn = ComputeSafeSpawnTransform(*Producer, Def, *Capsule, SpawnTransform);
+				if (!bHasClearSpawn && Completed.ElapsedSeconds < Completed.DurationSeconds + BlockedSpawnRetrySeconds)
+				{
+					OnRecruitmentProgressUpdated.Broadcast(Producer, TeamId, Progress);
+					continue;
+				}
+			}
+		}
+
+		// Remove the paid entry before spawning can notify listeners that modify the queue.
 		QueueState->Entries.RemoveAt(0);
 		if (QueueState->Entries.IsEmpty())
 		{
 			ProducerQueues.Remove(ProducerKey);
 		}
-
-		FIFUnitProductionDefinition Def;
-		AIFBaseCharacter* SpawnedUnit = nullptr;
-		if (ResolveUnitDefinition(Completed.UnitId, Def))
-		{
-			SpawnedUnit = SpawnRecruitedUnit(TeamId, Def, *Producer);
-		}
+		AIFBaseCharacter* const SpawnedUnit = bHasClearSpawn
+			? SpawnRecruitedUnit(UnitClass, TeamId, Def, *Producer, SpawnTransform) : nullptr;
 
 		if (IsValid(SpawnedUnit))
 		{
@@ -635,10 +769,17 @@ void UIFRecruitmentSubsystem::TickProduction()
 bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 	const AIFStructure& Producer,
 	const FIFUnitProductionDefinition& Def,
+	const UCapsuleComponent& Capsule,
 	FTransform& OutTransform) const
 {
 	const UWorld* const World = GetWorld();
 	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!IsValid(World) || !IsValid(NavSys))
+	{
+		return false;
+	}
+	TArray<FRecruitSlotReservation> Reservations;
+	CollectRecruitSlotReservations(*World, Reservations);
 
 	const FVector ProducerLoc = Producer.GetActorLocation();
 	FVector ForwardDir = (FVector::ZeroVector - ProducerLoc).GetSafeNormal2D();
@@ -654,41 +795,10 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 	const FVector Extent = Producer.GetFootprintExtent();
 	const float BaseClearance = FMath::Max(Extent.X, Extent.Y) + FMath::Max(40.f, Def.SpawnClearanceBonusCm);
 	const float CandidateAngles[] = { 0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f, 120.f, -120.f, 150.f, -150.f, 180.f };
-	const float Radii[] = { BaseClearance, BaseClearance + 110.f, BaseClearance + 220.f };
-
-	auto IsLocationClearOfUnits = [World](const FVector& Pos, float MinSpacingCm) -> bool
-	{
-		if (!IsValid(World))
-		{
-			return true;
-		}
-		const float MinSq = FMath::Square(MinSpacingCm);
-		for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
-		{
-			const AIFBaseCharacter* const Char = *It;
-			if (!IsValid(Char) || !Char->IsAlive())
-			{
-				continue;
-			}
-			if (FMath::Abs(Char->GetActorLocation().Z - Pos.Z) < 160.f
-				&& FVector::DistSquared2D(Char->GetActorLocation(), Pos) < MinSq)
-			{
-				return false;
-			}
-			if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char))
-			{
-				if (const AIFUnitAIController* const UnitAI = Unit->GetUnitController(); IsValid(UnitAI))
-				{
-					const FVector Dest = UnitAI->GetAssignedSlot();
-					if (FMath::Abs(Dest.Z - Pos.Z) < 160.f && FVector::DistSquared2D(Dest, Pos) < MinSq)
-					{
-						return false;
-					}
-				}
-			}
-		}
-		return true;
-	};
+	const float Radii[] = { BaseClearance, BaseClearance + 110.f, BaseClearance + 220.f, BaseClearance + 330.f };
+	const float LandingHeight = Capsule.GetScaledCapsuleHalfHeight() + 4.f;
+	const float SpawnHeight = FMath::Max(Def.SpawnZOffsetCm, LandingHeight);
+	const FCollisionShape SpawnShape = Capsule.GetCollisionShape();
 
 	for (const float Radius : Radii)
 	{
@@ -696,27 +806,16 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 		{
 			const FVector Dir = ForwardDir.RotateAngleAxis(AngleDeg, FVector::UpVector);
 			const FVector Candidate = ProducerLoc + Dir * Radius;
-			if (Producer.GetHorizontalSurfaceDistance(Candidate) < 70.f)
+			FNavLocation Projected;
+			if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(72.f, 72.f, 120.f))
+				|| Producer.GetHorizontalSurfaceDistance(Projected.Location) < Capsule.GetScaledCapsuleRadius() + 12.f)
 			{
 				continue;
 			}
-
-			FVector SpawnPos(Candidate.X, Candidate.Y, ProducerLoc.Z + Def.SpawnZOffsetCm);
-			if (IsValid(NavSys))
-			{
-				FNavLocation Projected;
-				if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(120.f, 120.f, 200.f)))
-				{
-					continue;
-				}
-				if (Producer.GetHorizontalSurfaceDistance(Projected.Location) < 60.f)
-				{
-					continue;
-				}
-				SpawnPos = FVector(Projected.Location.X, Projected.Location.Y, Projected.Location.Z + Def.SpawnZOffsetCm);
-			}
-
-			if (!IsLocationClearOfUnits(SpawnPos, 85.f))
+			const FVector SpawnPos = Projected.Location + FVector(0.f, 0.f, SpawnHeight);
+			const FVector LandingPos = Projected.Location + FVector(0.f, 0.f, LandingHeight);
+			if (!IsRecruitSlotClear(*World, Capsule, Projected.Location, LandingPos, Reservations)
+				|| (SpawnHeight > LandingHeight && World->SweepTestByChannel(SpawnPos, LandingPos, FQuat::Identity, ECC_Pawn, SpawnShape)))
 			{
 				continue;
 			}
@@ -726,24 +825,33 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 		}
 	}
 
-	if (const AIFTerritory* const OwningTerritory = Producer.GetOwningTerritory(); IsValid(OwningTerritory))
-	{
-		OutTransform = OwningTerritory->GetHeroRespawnTransform();
-		return true;
-	}
-
 	return false;
 }
 
 bool UIFRecruitmentSubsystem::ComputeNonOverlappingRallyPoint(
 	const AIFStructure& Producer,
-	const FVector& SpawnLocation,
+	const AIFUnitCharacter& Unit,
 	int32 SlotIndex,
 	FVector& OutRallyLocation,
 	float& OutFacingYaw) const
 {
 	UWorld* const World = GetWorld();
 	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const UCapsuleComponent* const Capsule = Unit.GetCapsuleComponent();
+	if (!IsValid(World) || !IsValid(NavSys) || !IsValid(Capsule))
+	{
+		return false;
+	}
+	TArray<FRecruitSlotReservation> Reservations;
+	CollectRecruitSlotReservations(*World, Reservations);
+
+	const FVector SpawnLocation = Unit.GetActorLocation();
+	const FVector SpawnFeet = SpawnLocation - FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight());
+	FNavLocation ProjectedSpawn;
+	if (!NavSys->ProjectPointToNavigation(SpawnFeet, ProjectedSpawn, FVector(36.f, 36.f, 90.f)))
+	{
+		return false;
+	}
 
 	FVector ForwardDir = (SpawnLocation - Producer.GetActorLocation()).GetSafeNormal2D();
 	if (ForwardDir.IsNearlyZero())
@@ -760,9 +868,8 @@ bool UIFRecruitmentSubsystem::ComputeNonOverlappingRallyPoint(
 	constexpr int32 RallyColumns = 5;
 	constexpr int32 RallyRows = 7;
 	constexpr int32 TotalRallySlots = RallyColumns * RallyRows;
-	constexpr float RallySpacingCm = 105.f;
-	constexpr float MinOccupantClearanceSq = 82.f * 82.f;
-	const FVector BaseRally = SpawnLocation + ForwardDir * 130.f;
+	const float RallySpacingCm = FMath::Max(120.f, Capsule->GetScaledCapsuleRadius() * 2.f + 24.f);
+	const FVector BaseRally = ProjectedSpawn.Location + ForwardDir * 130.f;
 
 	for (int32 Attempt = 0; Attempt < TotalRallySlots; ++Attempt)
 	{
@@ -772,69 +879,31 @@ bool UIFRecruitmentSubsystem::ComputeNonOverlappingRallyPoint(
 		const float LateralOffset = (static_cast<float>(Col) - 0.5f * static_cast<float>(RallyColumns - 1)) * RallySpacingCm;
 		const float ForwardOffset = static_cast<float>(Row) * RallySpacingCm;
 
-		FVector Candidate = BaseRally + ForwardDir * ForwardOffset + RightDir * LateralOffset;
-		if (IsValid(NavSys))
+		const FVector Candidate = BaseRally + ForwardDir * ForwardOffset + RightDir * LateralOffset;
+		FNavLocation Projected;
+		if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(38.f, 38.f, 100.f)))
 		{
-			FVector NavHit = FVector::ZeroVector;
-			if (IsValid(World) && UNavigationSystemV1::NavigationRaycast(World, SpawnLocation, Candidate, NavHit))
-			{
-				continue;
-			}
-			FNavLocation Projected;
-			if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(120.f, 120.f, 200.f)))
-			{
-				continue;
-			}
-			Candidate = Projected.Location;
+			continue;
 		}
-
-		bool bOccupied = false;
-		if (IsValid(World))
+		const FVector Center = Projected.Location + FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight() + 4.f);
+		FVector NavHit;
+		if (IsRecruitSlotClear(*World, *Capsule, Projected.Location, Center, Reservations, &Unit)
+			&& !UNavigationSystemV1::NavigationRaycast(World, ProjectedSpawn.Location, Projected.Location, NavHit))
 		{
-			for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
-			{
-				const AIFBaseCharacter* const Char = *It;
-				if (!IsValid(Char) || !Char->IsAlive())
-				{
-					continue;
-				}
-				if (FMath::Abs(Char->GetActorLocation().Z - Candidate.Z) < 160.f
-					&& FVector::DistSquared2D(Char->GetActorLocation(), Candidate) < MinOccupantClearanceSq)
-				{
-					bOccupied = true;
-					break;
-				}
-				if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char))
-				{
-					if (const AIFUnitAIController* const UnitAI = Unit->GetUnitController(); IsValid(UnitAI))
-					{
-						const FVector Dest = UnitAI->GetAssignedSlot();
-						if (FMath::Abs(Dest.Z - Candidate.Z) < 160.f
-							&& FVector::DistSquared2D(Dest, Candidate) < MinOccupantClearanceSq)
-						{
-							bOccupied = true;
-							break;
-						}
-					}
-				}
-			}
-		}
-
-		if (!bOccupied)
-		{
-			OutRallyLocation = Candidate;
+			OutRallyLocation = Projected.Location;
 			return true;
 		}
 	}
 
-	OutRallyLocation = BaseRally;
-	return true;
+	return false;
 }
 
 AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
+	UClass* UnitClass,
 	uint8 TeamId,
 	const FIFUnitProductionDefinition& Def,
-	const AIFStructure& Producer)
+	const AIFStructure& Producer,
+	const FTransform& SpawnTransform)
 {
 	UWorld* const World = GetWorld();
 	if (!IsValid(World))
@@ -842,65 +911,46 @@ AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
 		return nullptr;
 	}
 
-	FTransform SpawnTransform;
-	if (!ComputeSafeSpawnTransform(Producer, Def, SpawnTransform))
-	{
-		return nullptr;
-	}
-
-	const TSoftClassPtr<AIFBaseCharacter>& SoftClass = (TeamId == IFTeamIds::TeamB)
-		? Def.TeamBUnitClass
-		: Def.TeamAUnitClass;
-
-	UClass* UnitClass = SoftClass.Get();
-	if (!IsValid(UnitClass) && !SoftClass.IsNull())
-	{
-		UnitClass = SoftClass.LoadSynchronous();
-	}
-	if (!IsValid(UnitClass))
-	{
-		UnitClass = AIFUnitCharacter::StaticClass();
-	}
-
 	AIFBaseCharacter* const SpawnedUnit = World->SpawnActorDeferred<AIFBaseCharacter>(
 		UnitClass,
 		SpawnTransform,
 		nullptr,
 		nullptr,
-		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+		ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
 	if (!IsValid(SpawnedUnit))
 	{
 		return nullptr;
 	}
 
 	SpawnedUnit->SetGenericTeamId(FGenericTeamId(TeamId));
-	if (AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(SpawnedUnit))
+	AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(SpawnedUnit);
+	if (IsValid(UnitChar))
 	{
 		UnitChar->SetSuppliesUpkeepPerCycle(Def.SuppliesUpkeepPerCycle);
 	}
 	SpawnedUnit->FinishSpawning(SpawnTransform);
+	if (!IsValid(SpawnedUnit))
+	{
+		return nullptr;
+	}
 
 	if (!IsValid(SpawnedUnit->GetController()))
 	{
 		SpawnedUnit->SpawnDefaultController();
 	}
 
-	if (AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(SpawnedUnit))
+	if (IsValid(UnitChar) && IsValid(&Producer) && Producer.IsStructureAlive())
 	{
 		int32& RallyCounter = ProducerRallyCounters.FindOrAdd(TObjectKey<const AIFStructure>(&Producer), 0);
 		const int32 SlotIdx = RallyCounter++;
 		FVector RallyLocation = FVector::ZeroVector;
 		float RallyFacingYaw = 0.f;
-		if (ComputeNonOverlappingRallyPoint(Producer, SpawnTransform.GetLocation(), SlotIdx, RallyLocation, RallyFacingYaw))
+		if (AIFUnitAIController* const UnitAI = UnitChar->GetUnitController();
+			IsValid(UnitAI) && ComputeNonOverlappingRallyPoint(Producer, *UnitChar, SlotIdx, RallyLocation, RallyFacingYaw))
 		{
-			if (UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>())
-			{
-				TArray<AIFUnitCharacter*> SingleUnit{ UnitChar };
-				SquadCmd->IssueMoveOrder(FGenericTeamId(TeamId), SingleUnit, RallyLocation, RallyFacingYaw, EIFTacticalFormationType::Line, 100.f);
-			}
+			UnitAI->ExecuteMoveOrder(RallyLocation, RallyFacingYaw);
 		}
 	}
-
 	return SpawnedUnit;
 }
 

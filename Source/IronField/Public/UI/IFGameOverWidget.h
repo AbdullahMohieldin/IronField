@@ -6,6 +6,7 @@
 #include "IFGameOverWidget.generated.h"
 
 class UButton;
+class SWidget;
 class UTextBlock;
 class UWidgetAnimation;
 class UIFUIStyleDataAsset;
@@ -22,6 +23,7 @@ class IRONFIELD_API UIFGameOverWidget : public UUserWidget
 public:
 	UFUNCTION(BlueprintCallable, Category = "IronField|UI")
 	void SetMatchResult(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::AllTerritoriesConquered);
+	TSharedPtr<SWidget> GetInitialFocusTarget() const;
 
 protected:
 	virtual void NativeConstruct() override;

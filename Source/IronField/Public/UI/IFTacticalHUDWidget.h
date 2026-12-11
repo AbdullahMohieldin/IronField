@@ -59,12 +59,6 @@ protected:
 	TObjectPtr<UIFUIStyleDataAsset> StyleAsset;
 
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UWidget> TopModeBorder;
-
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UTextBlock> ModeStatusText;
-
-	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UWidget> BottomDockRoot;
 
 	UPROPERTY(meta = (BindWidget))

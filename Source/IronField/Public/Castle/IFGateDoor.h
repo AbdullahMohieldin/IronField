@@ -31,6 +31,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|GateDoor")
 	bool IsGateOpen() const { return bIsGateOpen; }
+	const UBoxComponent* GetDoorwayBox() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|GateDoor")
 	AIFStructure* GetHostGate() const { return GetHostStructure(); }

@@ -11,11 +11,17 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 
+namespace
+{
+	// The emitter cap on SM_Citadel_GuardTower is 640 cm high.
+	constexpr float DefaultMuzzleHeightCm = 664.f;
+}
+
 AIFGuardTower::AIFGuardTower()
 {
 	MuzzlePoint = CreateDefaultSubobject<USceneComponent>(TEXT("MuzzlePoint"));
 	MuzzlePoint->SetupAttachment(VisualRoot);
-	MuzzlePoint->SetRelativeLocation(FVector(0.f, 0.f, 625.f));
+	MuzzlePoint->SetRelativeLocation(FVector(0.f, 0.f, DefaultMuzzleHeightCm));
 
 	ProjectileClass = AIFTowerProjectile::StaticClass();
 }
@@ -148,7 +154,7 @@ void AIFGuardTower::TryFireAtNearestHostile()
 
 	const FVector MuzzleLocation = IsValid(MuzzlePoint)
 		? MuzzlePoint->GetComponentLocation()
-		: (GetActorLocation() + FVector(0.f, 0.f, 625.f));
+		: GetActorTransform().TransformPosition(FVector(0.f, 0.f, DefaultMuzzleHeightCm));
 	AIFBaseCharacter* BestTarget = nullptr;
 
 	TArray<AIFStructure*> FriendlyStructures;

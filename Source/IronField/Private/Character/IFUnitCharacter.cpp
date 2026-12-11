@@ -1,7 +1,9 @@
 #include "Character/IFUnitCharacter.h"
+#include "Character/IFUnitMovementComponent.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFUnitAIController.h"
+#include "AI/IFUnitCrowdSubsystem.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -18,6 +20,8 @@
 #include "Core/IFGameTypes.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -30,7 +34,7 @@
 #include "UI/IFVitalBarsWidget.h"
 
 AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UIFUnitMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = false;
 
@@ -46,8 +50,7 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 
 	if (UCapsuleComponent* const Capsule = GetCapsuleComponent())
 	{
-		// 28 cm radius keeps a 4 cm clearance margin inside the 32 cm RecastNavMesh AgentRadius on gates and stairs.
-		Capsule->InitCapsuleSize(28.f, 88.f);
+		Capsule->InitCapsuleSize(39.f, 88.f);
 		Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		Capsule->SetCanEverAffectNavigation(false);
 		Capsule->bDynamicObstacle = false;
@@ -74,21 +77,20 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 		Movement->bOrientRotationToMovement = true;
 		Movement->bUseControllerDesiredRotation = false;
 		Movement->RotationRate = FRotator(0.f, 720.f, 0.f);
-		Movement->bRequestedMoveUseAcceleration = true;
+		Movement->GetNavMovementProperties()->bUseAccelerationForPaths = true;
 		Movement->MaxWalkSpeed = DefaultMoveSpeed;
 		Movement->MaxAcceleration = 2200.f;
 		Movement->BrakingDecelerationWalking = 2200.f;
 		Movement->GroundFriction = 8.f;
 
-		Movement->bUseRVOAvoidance = false;
 		Movement->bEnablePhysicsInteraction = false;
-		Movement->bAlwaysCheckFloor = true;
+		Movement->bAlwaysCheckFloor = false;
 		Movement->bComponentShouldUpdatePhysicsVolume = false;
 		Movement->DefaultLandMovementMode = MOVE_Walking;
 		Movement->SetWalkableFloorAngle(48.f);
 		Movement->MaxStepHeight = 45.f;
-		Movement->MaxSimulationTimeStep = 0.15f;
-		Movement->MaxSimulationIterations = 4;
+		Movement->MaxSimulationTimeStep = 0.05f;
+		Movement->MaxSimulationIterations = 8;
 	}
 
 	OverheadWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("OverheadVitals"));
@@ -118,6 +120,29 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 void AIFUnitCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	if (IsRangedUnit())
+	{
+		TArray<FSoftObjectPath> AssetPaths;
+		if (const AIFProjectile* const ProjectileDefault = RangedAttackConfig.ProjectileClass.GetDefaultObject())
+		{
+			ProjectileDefault->GatherProjectileAssetPaths(AssetPaths);
+		}
+		if (!RangedAttackConfig.MuzzleFlashVFX.IsNull())
+		{
+			AssetPaths.AddUnique(RangedAttackConfig.MuzzleFlashVFX.ToSoftObjectPath());
+		}
+		for (const TSoftObjectPtr<UAnimMontage>& Montage : RangedAttackConfig.FireMontages)
+		{
+			if (!Montage.IsNull())
+			{
+				AssetPaths.AddUnique(Montage.ToSoftObjectPath());
+			}
+		}
+		if (!AssetPaths.IsEmpty())
+		{
+			RangedPresentationLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(AssetPaths);
+		}
+	}
 
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
@@ -132,7 +157,8 @@ void AIFUnitCharacter::BeginPlay()
 			RateParams->LODToFrameSkipMap.Add(3, 3);
 			RateParams->LODToFrameSkipMap.Add(4, 4);
 			RateParams->bInterpolateSkippedFrames = true;
-			RateParams->MaxEvalRateForInterpolation = 4;
+			// UE interpolates only for evaluation rates strictly below this limit (LOD4 evaluates every fifth frame).
+			RateParams->MaxEvalRateForInterpolation = 6;
 			RateParams->BaseNonRenderedUpdateRate = 8;
 		}
 	}
@@ -140,11 +166,16 @@ void AIFUnitCharacter::BeginPlay()
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
 		Movement->DefaultLandMovementMode = MOVE_Walking;
-		Movement->bAlwaysCheckFloor = true;
+		Movement->bAlwaysCheckFloor = false;
+		Movement->MaxSimulationTimeStep = 0.05f;
+		Movement->MaxSimulationIterations = 8;
+		Movement->GetNavMovementProperties()->bUseAccelerationForPaths = true;
 		if (Movement->MovementMode == MOVE_NavWalking)
 		{
 			Movement->SetMovementMode(MOVE_Walking);
 		}
+		// Unit AI uses navmesh-aware crowd following, not the separate RVO steering solver.
+		Movement->SetAvoidanceEnabled(false);
 		UnscaledDesiredMoveSpeed = DefaultMoveSpeed;
 		Movement->MaxWalkSpeed = UnscaledDesiredMoveSpeed * GetTeamMoveSpeedMultiplier();
 		Movement->MaxAcceleration = 2200.f;
@@ -188,6 +219,7 @@ void AIFUnitCharacter::BeginPlay()
 
 void AIFUnitCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	RangedPresentationLoadHandle.Reset();
 	if (UIFHealthComponent* const Health = GetHealthComponent())
 	{
 		Health->OnHealthChanged.RemoveDynamic(this, &AIFUnitCharacter::HandleHealthChanged);
@@ -268,16 +300,23 @@ void AIFUnitCharacter::OnDeathStarted()
 		UnitAI->Destroy();
 	}
 
-	if (CorpseLifeSpan > 0.f)
+	const float RealLifeSpan = FMath::Clamp(CorpseLifeSpan, 4.f, 12.f);
+	UWorld* const World = GetWorld();
+	if (UIFUnitCrowdSubsystem* const Crowd = IsValid(World) ? World->GetSubsystem<UIFUnitCrowdSubsystem>() : nullptr;
+		IsValid(Crowd))
 	{
-		SetLifeSpan(CorpseLifeSpan);
+		Crowd->QueueCorpseCleanup(this, RealLifeSpan);
+	}
+	else
+	{
+		SetLifeSpan(RealLifeSpan);
 	}
 
 	if (bEnableRagdollDeath)
 	{
 		if (RagdollTransitionDelaySeconds > 0.f)
 		{
-			if (UWorld* const World = GetWorld())
+			if (IsValid(World))
 			{
 				World->GetTimerManager().SetTimer(
 					RagdollTransitionTimerHandle,
@@ -462,6 +501,10 @@ AIFUnitAIController* AIFUnitCharacter::GetUnitController() const
 
 float AIFUnitCharacter::GetEffectiveAttackRange(const AActor* Target) const
 {
+	if (IsRangedUnit())
+	{
+		return FMath::Max(AttackRange, 0.f);
+	}
 	const float SelfRadius = GetSimpleCollisionRadius();
 	if (Cast<AIFStructure>(Target))
 	{
@@ -476,6 +519,34 @@ float AIFUnitCharacter::GetEffectiveAttackRange(const AActor* Target) const
 float AIFUnitCharacter::GetMaxMeleeEngagementRange(const AActor* Target) const
 {
 	return GetEffectiveAttackRange(Target) + FMath::Max(AttackRangeBuffer, 0.f);
+}
+
+void AIFUnitCharacter::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
+	bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
+{
+	Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
+	if (bSelfMoved || MyComp != GetCapsuleComponent() || IsDead() || Hit.bStartPenetrating)
+	{
+		return;
+	}
+	AIFBaseCharacter* Traveller = Cast<AIFBaseCharacter>(Other);
+	if (IsValid(Traveller) && OtherComp == Traveller->GetCapsuleComponent() && Traveller->IsAlive() && IFTeamUtils::AreFriendly(this, Traveller))
+	{
+		if (AIFUnitAIController* AI = GetUnitController())
+		{
+			AI->NotifyFriendlyBlocked(Traveller);
+		}
+	}
+}
+
+float AIFUnitCharacter::GetMinAttackRange() const
+{
+	constexpr float DefaultSiegeMinRange = 375.f;
+	if (IsRangedUnit() && RangedAttackConfig.MinRange > 0.f)
+	{
+		return RangedAttackConfig.MinRange;
+	}
+	return IsSiegeUnit() ? DefaultSiegeMinRange : 0.f;
 }
 
 float AIFUnitCharacter::GetHorizontalDistanceToTarget(const AActor* Target) const
@@ -493,15 +564,16 @@ float AIFUnitCharacter::GetHorizontalDistanceToTarget(const AActor* Target) cons
 	return FVector::Dist2D(GetActorLocation(), Target->GetActorLocation());
 }
 
-bool AIFUnitCharacter::IsTargetInMeleeReach(const AActor* Target, bool bAllowHoldBuffer) const
+bool AIFUnitCharacter::IsTargetWithinAttackRange(const AActor* Target, bool bAllowMeleeHoldBuffer) const
 {
 	if (!IsValid(Target))
 	{
 		return false;
 	}
 
-	const float MaxHorizRange = bAllowHoldBuffer ? GetMaxMeleeEngagementRange(Target) : GetEffectiveAttackRange(Target);
-	if (GetHorizontalDistanceToTarget(Target) > MaxHorizRange)
+	const float MaxHorizRange = bAllowMeleeHoldBuffer && !IsRangedUnit() ? GetMaxMeleeEngagementRange(Target) : GetEffectiveAttackRange(Target);
+	const float Distance = GetHorizontalDistanceToTarget(Target);
+	if (Distance < GetMinAttackRange() || Distance > MaxHorizRange)
 	{
 		return false;
 	}
@@ -519,12 +591,7 @@ bool AIFUnitCharacter::IsTargetInMeleeReach(const AActor* Target, bool bAllowHol
 
 bool AIFUnitCharacter::IsTargetTooCloseForAttack(const AActor* Target) const
 {
-	if (!IsRangedUnit() || RangedAttackConfig.MinRange <= 1.f || !IsValid(Target))
-	{
-		return false;
-	}
-
-	return GetHorizontalDistanceToTarget(Target) < RangedAttackConfig.MinRange;
+	return IsValid(Target) && GetHorizontalDistanceToTarget(Target) < GetMinAttackRange();
 }
 
 FVector AIFUnitCharacter::GetRangedMuzzleLocation() const
@@ -553,10 +620,10 @@ bool AIFUnitCharacter::HasLineOfSightToTarget(const AActor* Target) const
 	}
 
 	const FVector MuzzleLoc = GetRangedMuzzleLocation();
-	FVector AimPoint = Target->GetActorLocation() + FVector(0.f, 0.f, 55.f);
+	FVector AimPoint = Target->GetActorLocation();
 	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
 	{
-		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc) + FVector(0.f, 0.f, 75.f);
+		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc);
 	}
 
 	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFUnitRangedLOS), false);
@@ -607,7 +674,8 @@ bool AIFUnitCharacter::CanStartRangedAttack() const
 bool AIFUnitCharacter::TryStartRangedAttack(AActor* Target)
 {
 	UWorld* const World = GetWorld();
-	if (!CanStartRangedAttack() || !IsValid(World) || !IsValid(Target))
+	if (!CanStartRangedAttack() || !UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target)
+		|| !IsTargetWithinAttackRange(Target))
 	{
 		return false;
 	}
@@ -622,12 +690,7 @@ bool AIFUnitCharacter::TryStartRangedAttack(AActor* Target)
 		const int32 MontageIdx = NextFireMontageIndex % RangedAttackConfig.FireMontages.Num();
 		++NextFireMontageIndex;
 
-		const TSoftObjectPtr<UAnimMontage>& SoftMontage = RangedAttackConfig.FireMontages[MontageIdx];
-		UAnimMontage* Montage = SoftMontage.Get();
-		if (!IsValid(Montage) && !SoftMontage.IsNull())
-		{
-			Montage = SoftMontage.LoadSynchronous();
-		}
+		UAnimMontage* const Montage = RangedAttackConfig.FireMontages[MontageIdx].Get();
 		if (IsValid(Montage))
 		{
 			if (UAnimInstance* const AnimInst = IsValid(GetMesh()) ? GetMesh()->GetAnimInstance() : nullptr)
@@ -692,7 +755,7 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 	{
 		return;
 	}
-	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target))
+	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target) || !IsTargetWithinAttackRange(Target))
 	{
 		return;
 	}
@@ -705,10 +768,10 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 
 	const bool bIsMortar = RangedAttackConfig.bUseHighArcTrajectory || IsSiegeUnit();
 	const FVector MuzzleLoc = GetRangedMuzzleLocation();
-	FVector AimPoint = Target->GetActorLocation() + FVector(0.f, 0.f, bIsMortar ? 15.f : 55.f);
+	FVector AimPoint = Target->GetActorLocation() + (bIsMortar ? FVector(0.f, 0.f, 15.f) : FVector::ZeroVector);
 	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
 	{
-		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc) + FVector(0.f, 0.f, bIsMortar ? 25.f : 65.f);
+		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc) + (bIsMortar ? FVector(0.f, 0.f, 25.f) : FVector::ZeroVector);
 	}
 
 	const float Speed = FMath::Max(300.f, RangedAttackConfig.ProjectileSpeed);
@@ -724,10 +787,10 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 		AimPoint += TargetVel * LeadTime;
 	}
 
-	// Apply mortar inaccuracy scatter so siege shells visibly spread and can miss.
-	const float ScatterRadius = (RangedAttackConfig.ProjectileScatterRadiusCm > 1.f)
-		? RangedAttackConfig.ProjectileScatterRadiusCm
-		: (IsSiegeUnit() ? 155.f : 0.f);
+	const float SplashRadius = FMath::Max(0.f, RangedAttackConfig.ImpactSplashRadiusCm);
+	const float ScatterRadius = bIsMortar
+		? FMath::Max3(RangedAttackConfig.ProjectileScatterRadiusCm, 155.f, SplashRadius * 1.25f + 20.f)
+		: RangedAttackConfig.ProjectileScatterRadiusCm;
 	if (ScatterRadius > 1.f)
 	{
 		const float AngleRad = FMath::FRandRange(0.f, 2.f * PI);
@@ -736,15 +799,27 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 		AimPoint.Y += FMath::Sin(AngleRad) * RadiusCm;
 	}
 
+	if (bIsMortar)
+	{
+		if (const ACharacter* const TargetCharacter = Cast<ACharacter>(Target))
+		{
+			AimPoint.Z = TargetCharacter->GetActorLocation().Z - TargetCharacter->GetSimpleCollisionHalfHeight();
+			FHitResult GroundHit;
+			// Scatter across the terrain around the target, including when it stands on a slope.
+			if (World->LineTraceSingleByObjectType(GroundHit, AimPoint + FVector(0.f, 0.f, 120.f),
+				AimPoint - FVector(0.f, 0.f, 240.f), FCollisionObjectQueryParams(ECC_WorldStatic)))
+			{
+				AimPoint.Z = GroundHit.ImpactPoint.Z;
+			}
+		}
+	}
+
 	FVector LaunchVelocity = FVector::ZeroVector;
-	AIFProjectile::ComputeBallisticLaunchVelocity(
-		MuzzleLoc,
-		AimPoint,
-		Speed,
-		GravityScale,
-		World->GetGravityZ(),
-		LaunchVelocity,
-		bIsMortar);
+	if (!AIFProjectile::ComputeBallisticLaunchVelocity(
+		MuzzleLoc, AimPoint, Speed, GravityScale, World->GetGravityZ(), LaunchVelocity, bIsMortar))
+	{
+		return;
+	}
 
 	const FTransform SpawnTransform(LaunchVelocity.GetSafeNormal().Rotation(), MuzzleLoc);
 	TSubclassOf<AIFProjectile> ProjClass = RangedAttackConfig.ProjectileClass;
@@ -759,7 +834,7 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 	Params.TeamID = GetGenericTeamId();
 	Params.BaseDamage = RangedAttackConfig.ProjectileDamage;
 	Params.StructureDamageMultiplier = RangedAttackConfig.StructureDamageMultiplier;
-	Params.SplashRadiusCm = RangedAttackConfig.ImpactSplashRadiusCm;
+	Params.SplashRadiusCm = SplashRadius;
 	Params.LaunchVelocity = LaunchVelocity;
 	Params.GravityScale = GravityScale;
 	Params.VisualScaleOverride = RangedAttackConfig.ProjectileVisualScale;
@@ -767,25 +842,16 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 
 	Pool->AcquireProjectile(ProjClass, SpawnTransform, Params);
 
-	if (!RangedAttackConfig.MuzzleFlashVFX.IsNull())
+	if (UParticleSystem* const MuzzleFX = RangedAttackConfig.MuzzleFlashVFX.Get())
 	{
-		UParticleSystem* MuzzleFX = RangedAttackConfig.MuzzleFlashVFX.Get();
-		if (!IsValid(MuzzleFX))
+		FRotator FlashRotation = SpawnTransform.Rotator();
+		if (bIsMortar && IsValid(GetMesh()) && GetMesh()->DoesSocketExist(RangedAttackConfig.MuzzleSocketName))
 		{
-			MuzzleFX = RangedAttackConfig.MuzzleFlashVFX.LoadSynchronous();
+			// The flash follows the barrel; the shell follows the independently solved mortar arc.
+			FlashRotation = GetMesh()->GetSocketRotation(RangedAttackConfig.MuzzleSocketName);
 		}
-		if (IsValid(MuzzleFX))
-		{
-			UGameplayStatics::SpawnEmitterAtLocation(
-				World,
-				MuzzleFX,
-				MuzzleLoc,
-				SpawnTransform.Rotator(),
-				FVector(FMath::Max(0.1f, RangedAttackConfig.MuzzleFlashScale)),
-				true,
-				EPSCPoolMethod::AutoRelease,
-				true);
-		}
+		UGameplayStatics::SpawnEmitterAtLocation(World, MuzzleFX, MuzzleLoc, FlashRotation,
+			FVector(FMath::Max(0.1f, RangedAttackConfig.MuzzleFlashScale)), true, EPSCPoolMethod::AutoRelease);
 	}
 }
 

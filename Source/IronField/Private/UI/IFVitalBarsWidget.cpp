@@ -100,13 +100,11 @@ void UIFVitalBarsWidget::SetInteractionPrompt(const FText& PromptText)
 void UIFVitalBarsWidget::SetTacticalOverlayActive(bool bTacticalActive)
 {
 	bIsTacticalOverlayActive = bTacticalActive;
-	RefreshInteractionPromptVisibility();
-
-	// Keep the minimal Territory Pip Strip unobtrusive in Action Mode and tucked cleanly in Tactical Mode.
-	if (IsValid(TerritoryStripBorder))
+	if (IsValid(TacticalModeBanner))
 	{
-		TerritoryStripBorder->SetRenderTranslation(bTacticalActive ? FVector2D(0.f, 40.f) : FVector2D::ZeroVector);
+		TacticalModeBanner->SetVisibility(bTacticalActive ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
+	RefreshInteractionPromptVisibility();
 }
 
 void UIFVitalBarsWidget::UnsubscribeVitalDelegates()
