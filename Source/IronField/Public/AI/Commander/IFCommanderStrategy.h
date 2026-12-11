@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GenericTeamAgentInterface.h"
 #include "AI/Commander/IFCommanderPersonalityDataAsset.h"
 #include "AI/Commander/IFFortressTemplateDataAsset.h"
 #include "Economy/IFEconomyTypes.h"
@@ -74,6 +75,10 @@ struct IRONFIELD_API FIFCommanderStrategyConfig
 	EIFTacticalFormationType PreferredEscortFormation = EIFTacticalFormationType::Line;
 	float RetreatHealthPercent = 0.30f;
 	float ResumeHealthPercent = 0.70f;
+	float EmergencyRetreatHealthPercent = 0.15f;
+	float FinishableTargetHealthPercent = 0.30f;
+	float RetreatCooldownSeconds = 6.0f;
+	float RecentDamageWindowSeconds = 1.5f;
 	float LastStandKeepHealthPercent = 0.35f;
 	float HeroEngageRadiusCm = 900.f;
 	float HeroCombatTickIntervalSeconds = 0.40f;
@@ -88,16 +93,21 @@ struct IRONFIELD_API FIFCommanderBoardSnapshot
 	double WorldTimeSeconds = 0.0;
 	double MatchElapsedSeconds = 0.0;
 
-	// TeamB Economy
+	/** Faction this snapshot describes (the possessing Commander's team). */
+	FGenericTeamId TeamId = FGenericTeamId::NoTeam;
+
+	// Friendly Economy
 	int32 Supplies = 0;
 	int32 Power = 0;
 	int32 NetSuppliesPerCycle = 0;
 	int32 NetPowerPerCycle = 0;
 	FIFResourceBundle CombatUnitRecruitCost;
 
-	// TeamB Structures & Territory
+	// Friendly Structures & Territory (build-goal counts include UnderConstruction)
 	int32 FriendlyKeepCount = 0;
 	int32 FriendlyBarracksCount = 0;
+	int32 FriendlyActiveBarracksCount = 0;
+	int32 FriendlyActiveGuardTowerCount = 0;
 	int32 FriendlyHomeBarracksCount = 0;
 	int32 FriendlyMidBarracksCount = 0;
 	int32 FriendlySupplyBayCount = 0;
@@ -146,7 +156,7 @@ struct IRONFIELD_API FIFCommanderBoardSnapshot
 	float CommanderHealthPercent = 1.f;
 	bool bHasEnemyKeep = false;
 
-	// Local Threat Around TeamB Territory / Keep / Structures
+	// Local Threat Around Friendly Territory / Keep / Structures
 	int32 LocalAttackerCount = 0;
 	int32 LocalDefenderCount = 0;
 	float FriendlyKeepHealthPercent = 1.f;

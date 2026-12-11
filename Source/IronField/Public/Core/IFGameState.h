@@ -9,7 +9,7 @@
 class AIFTerritory;
 class UIFFactionRegistryDataAsset;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnTerritoryCountsChanged, int32, TeamACount, int32, NeutralCount, int32, TeamBCount);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnTerritoryCountsChanged, int32, TeamACount, int32, TeamBCount, int32, TeamCCount, int32, NeutralCount);
 
 UCLASS()
 class IRONFIELD_API AIFGameState : public AGameStateBase
@@ -41,11 +41,20 @@ public:
 	void RegisterTerritory(AIFTerritory* Territory);
 	void UnregisterTerritory(AIFTerritory* Territory);
 	int32 CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const;
-	void GetTerritoryCounts(int32& OutTeamACount, int32& OutNeutralCount, int32& OutTeamBCount) const;
+	void GetTerritoryCountsByTeam(TMap<uint8, int32>& OutCountsByTeam) const;
 	const TArray<TWeakObjectPtr<AIFTerritory>>& GetRegisteredTerritories() const { return RegisteredTerritories; }
 	AIFTerritory* FindTerritoryAtLocation(const FVector& WorldLocation) const;
 	AIFTerritory* FindTerritoryContainingBox(const FVector& WorldCenter, const FVector2D& HalfExtents, float YawDegrees) const;
 	AIFTerritory* FindNearestOwnedTerritoryWithKeep(FGenericTeamId TeamID, const FVector& ReferenceLocation) const;
+	AIFTerritory* FindNearestOwnedTerritory(FGenericTeamId TeamID, const FVector& ReferenceLocation) const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Match")
+	bool IsMatchInitialized() const { return bMatchInitialized; }
+	void MarkMatchInitialized();
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Match")
+	bool IsFactionEliminated(uint8 TeamId) const { return EliminatedTeams.Contains(TeamId); }
+	void MarkFactionEliminated(uint8 TeamId);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
 	const UIFFactionRegistryDataAsset* GetFactionRegistry() const { return FactionRegistry; }
@@ -59,6 +68,7 @@ protected:
 private:
 	UFUNCTION()
 	void HandleTerritoryOwnershipChanged(AIFTerritory* Territory, uint8 PreviousTeamId, uint8 NewTeamId);
+	void BroadcastTerritoryCounts();
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
 	EIFGameResult MatchResult = EIFGameResult::None;
 
@@ -69,4 +79,6 @@ private:
 	int32 PlayerRespawnCountdownSeconds = 0;
 
 	TArray<TWeakObjectPtr<AIFTerritory>> RegisteredTerritories;
+	TSet<uint8> EliminatedTeams;
+	bool bMatchInitialized = false;
 };

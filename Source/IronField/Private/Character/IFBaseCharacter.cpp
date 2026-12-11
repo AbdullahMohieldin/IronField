@@ -39,6 +39,7 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
+		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
 		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
@@ -174,6 +175,7 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
+		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
 		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
@@ -202,6 +204,7 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 
 	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Block);
+	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	Capsule->CanCharacterStepUpOn = ECB_No;
 	Capsule->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));

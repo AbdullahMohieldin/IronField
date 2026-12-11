@@ -157,6 +157,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Hero Combat", meta = (ClampMin = "0.20", ClampMax = "0.99", DisplayName = "Resume Health Fraction (0-1)"))
 	float ResumeHealthPercent = 0.70f;
 
+	/** Critical HP floor: at or below this fraction the Commander always retreats when a hostile is nearby (0.15 = 15% HP). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Hero Combat", meta = (ClampMin = "0.05", ClampMax = "0.50", DisplayName = "Emergency Retreat Fraction (0-1)"))
+	float EmergencyRetreatHealthPercent = 0.15f;
+
+	/** Enemy-duelist HP fraction below which the fight is considered finishable, so the Commander commits instead of retreating (0.30 = 30% HP). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Hero Combat", meta = (ClampMin = "0.05", ClampMax = "0.80", DisplayName = "Finishable Target Fraction (0-1)"))
+	float FinishableTargetHealthPercent = 0.30f;
+
+	/** Seconds a retreat must last before resuming, and the standard-band re-retreat lockout after resuming (anti ping-pong). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Hero Combat", meta = (ClampMin = "0.0", ClampMax = "30.0", DisplayName = "Retreat Cooldown (s)"))
+	float RetreatCooldownSeconds = 6.0f;
+
+	/** How recently the Commander must have taken damage to count as under active focus fire (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Hero Combat", meta = (ClampMin = "0.25", ClampMax = "5.0", DisplayName = "Recent Damage Window (s)"))
+	float RecentDamageWindowSeconds = 1.5f;
+
 	/** Keep health fraction below which the Commander refuses to retreat and fights to the death (0.35 = 35% HP). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Hero Combat", meta = (ClampMin = "0.05", ClampMax = "0.80", DisplayName = "Last Stand Keep HP Fraction (0-1)"))
 	float LastStandKeepHealthPercent = 0.35f;

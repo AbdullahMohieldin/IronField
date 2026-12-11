@@ -150,9 +150,9 @@ namespace
 		return FallbackKeep;
 	}
 
-	float EstimateLocalTeamAPower(const UWorld* World, const FVector& Center, float RadiusCm = 950.f)
+	float EstimateLocalHostilePower(const UWorld* World, FGenericTeamId SourceTeamId, const FVector& Center, float RadiusCm = 950.f)
 	{
-		if (!IsValid(World))
+		if (!IsValid(World) || SourceTeamId == FGenericTeamId::NoTeam)
 		{
 			return 0.f;
 		}
@@ -165,11 +165,12 @@ namespace
 			return 0.f;
 		}
 
-		TArray<AIFBaseCharacter*> TeamACharacters;
-		Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamACharacters);
-		for (const AIFBaseCharacter* const Char : TeamACharacters)
+		TArray<AIFBaseCharacter*> AllCharacters;
+		Registry->GetAllCharacters(AllCharacters);
+		for (const AIFBaseCharacter* const Char : AllCharacters)
 		{
-			if (!IsValid(Char) || Char->IsDead() || Char->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
+			if (!IsValid(Char) || Char->IsDead()
+				|| IFTeamUtils::SolveAttitude(SourceTeamId, Char->GetGenericTeamId()) != ETeamAttitude::Hostile)
 			{
 				continue;
 			}
@@ -179,17 +180,18 @@ namespace
 			}
 		}
 
-		TArray<AIFStructure*> TeamAStructures;
-		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamAStructures);
-		for (const AIFStructure* const Struct : TeamAStructures)
+		TArray<AIFStructure*> AllStructures;
+		Registry->GetAllStructures(AllStructures);
+		for (const AIFStructure* const Struct : AllStructures)
 		{
-			if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
+			if (!IsValid(Struct) || !Struct->IsStructureAlive()
+				|| IFTeamUtils::SolveAttitude(SourceTeamId, Struct->GetGenericTeamId()) != ETeamAttitude::Hostile)
 			{
 				continue;
 			}
 			const EIFStructureType Type = Struct->GetStructureType();
 			const float DistSq = FVector::DistSquared2D(Struct->GetActorLocation(), Center);
-			if (Type == EIFStructureType::GuardTower && DistSq <= RadiusSq)
+			if (Type == EIFStructureType::GuardTower && Struct->IsStructureActive() && DistSq <= RadiusSq)
 			{
 				Power += 4.0f;
 			}
@@ -201,7 +203,7 @@ namespace
 		return Power;
 	}
 
-	float EstimateTeamBForcePower(int32 UnitCount, bool bIncludeCommander)
+	float EstimateFriendlyForcePower(int32 UnitCount, bool bIncludeCommander)
 	{
 		return static_cast<float>(FMath::Max(0, UnitCount)) + (bIncludeCommander ? 3.0f : 0.f);
 	}
@@ -221,7 +223,7 @@ namespace
 		return SurfacePt + OutwardDir * 140.f;
 	}
 
-	AIFStructure* FindCoveringTeamATower(const UWorld* World, const FVector& TargetLoc, float RadiusCm = 950.f)
+	AIFStructure* FindCoveringHostileTower(const UWorld* World, FGenericTeamId SourceTeamId, const FVector& TargetLoc, float RadiusCm = 950.f)
 	{
 		if (!IsValid(World))
 		{
@@ -235,13 +237,14 @@ namespace
 		{
 			return nullptr;
 		}
-		TArray<AIFStructure*> TeamAStructures;
-		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamAStructures);
-		for (AIFStructure* const Struct : TeamAStructures)
+		TArray<AIFStructure*> AllStructures;
+		Registry->GetAllStructures(AllStructures);
+		for (AIFStructure* const Struct : AllStructures)
 		{
 			if (!IsValid(Struct)
 				|| !Struct->IsStructureAlive()
-				|| Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamA
+				|| !Struct->IsStructureActive()
+				|| IFTeamUtils::SolveAttitude(SourceTeamId, Struct->GetGenericTeamId()) != ETeamAttitude::Hostile
 				|| Struct->GetStructureType() != EIFStructureType::GuardTower)
 			{
 				continue;
@@ -285,13 +288,18 @@ void AIFCommanderAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 
-	if (const AIFBaseCharacter* const BaseChar = Cast<AIFBaseCharacter>(InPawn))
+	if (const AIFCommanderCharacter* const CommanderChar = Cast<AIFCommanderCharacter>(InPawn))
+	{
+		FGenericTeamId PawnTeam = CommanderChar->GetGenericTeamId();
+		if (PawnTeam == FGenericTeamId::NoTeam)
+		{
+			PawnTeam = CommanderChar->GetDefaultTeamId();
+		}
+		SetGenericTeamId(PawnTeam);
+	}
+	else if (const AIFBaseCharacter* const BaseChar = Cast<AIFBaseCharacter>(InPawn))
 	{
 		SetGenericTeamId(BaseChar->GetGenericTeamId());
-	}
-	else
-	{
-		SetGenericTeamId(FGenericTeamId(IFTeamIds::TeamB));
 	}
 
 	if (UWorld* const World = GetWorld())
@@ -440,6 +448,8 @@ void AIFCommanderAIController::HandleCommanderDied()
 	bHasHeroMoveGoal = false;
 	bCommanderRetreating = false;
 	bCommanderInLastStand = false;
+	LastRetreatStartTimeSeconds = -1000.0;
+	LastResumeTimeSeconds = -1000.0;
 	if (UPathFollowingComponent* const PathComp = GetPathFollowingComponent())
 	{
 		PathComp->SetComponentTickEnabled(false);
@@ -453,7 +463,7 @@ void AIFCommanderAIController::NotifyFriendlyUnitUnderRangedFire(AActor* Damaged
 	{
 		return;
 	}
-	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(FGenericTeamId(IFTeamIds::TeamB), AttackerActor))
+	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetMyTeamId(), AttackerActor))
 	{
 		return;
 	}
@@ -474,15 +484,15 @@ void AIFCommanderAIController::NotifyFriendlyUnitUnderRangedFire(AActor* Damaged
 	int32 NearbyCommittedCount = 0;
 
 	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
-	TArray<AIFBaseCharacter*> TeamBCharacters;
+	TArray<AIFBaseCharacter*> FriendlyCharacters;
 	if (IsValid(Registry))
 	{
-		Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBCharacters);
+		Registry->GetCharactersForTeam(GetMyTeamId(), FriendlyCharacters);
 	}
-	for (AIFBaseCharacter* const Char : TeamBCharacters)
+	for (AIFBaseCharacter* const Char : FriendlyCharacters)
 	{
 		AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
-		if (!IsValid(Unit) || Unit->IsDead() || Unit->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+		if (!IsValid(Unit) || Unit->IsDead() || Unit->GetGenericTeamId().GetId() != GetMyTeamIdRaw())
 		{
 			continue;
 		}
@@ -531,7 +541,7 @@ void AIFCommanderAIController::NotifyFriendlyUnitUnderRangedFire(AActor* Damaged
 		const int32 DetachCount = FMath::Min(FreeMeleeFlankers.Num(), 4);
 		TArray<AIFUnitCharacter*> Detachment;
 		Detachment.Append(FreeMeleeFlankers.GetData(), DetachCount);
-		SquadCmd->IssueAttackTargetOrder(FGenericTeamId(IFTeamIds::TeamB), Detachment, AttackerActor);
+		SquadCmd->IssueAttackTargetOrder(GetMyTeamId(), Detachment, AttackerActor);
 
 		UE_LOG(LogIronField, Log,
 			TEXT("[IF-Commander] Response=CounterCharge (%d melee flankers vs %s at %.0fcm; reason: free melee available to flush harasser)."),
@@ -543,7 +553,7 @@ void AIFCommanderAIController::NotifyFriendlyUnitUnderRangedFire(AActor* Damaged
 	// Decision 2: No melee flankers free -> focus-fire with in-range Marksman/Siege units.
 	if (IsValid(SquadCmd) && !FreeInRangeSupport.IsEmpty())
 	{
-		SquadCmd->IssueAttackTargetOrder(FGenericTeamId(IFTeamIds::TeamB), FreeInRangeSupport, AttackerActor);
+		SquadCmd->IssueAttackTargetOrder(GetMyTeamId(), FreeInRangeSupport, AttackerActor);
 		UE_LOG(LogIronField, Log,
 			TEXT("[IF-Commander] Response=FocusFire (%d ranged/siege units vs %s at %.0fcm; reason: no free melee flankers)."),
 			FreeInRangeSupport.Num(), *GetNameSafe(AttackerActor), EngagementDist);
@@ -693,7 +703,7 @@ void AIFCommanderAIController::HandleStructureDamaged(
 	}
 
 	const UWorld* const World = GetWorld();
-	if (!IsValid(World) || Structure->GetWorld() != World || Structure->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+	if (!IsValid(World) || Structure->GetWorld() != World || Structure->GetGenericTeamId().GetId() != GetMyTeamIdRaw())
 	{
 		return;
 	}
@@ -836,11 +846,44 @@ float AIFCommanderAIController::ComputeRecentCriticalDamageRatio(double NowSecon
 
 FIFCommanderStrategyConfig AIFCommanderAIController::BuildStrategyConfig() const
 {
+	const AIFCommanderCharacter* const CommanderChar = Cast<AIFCommanderCharacter>(GetPawn());
+	if (IsValid(CommanderChar) && IsValid(CommanderChar->GetPersonalityAsset()))
+	{
+		FIFCommanderStrategyConfig CharacterConfig = FIFCommanderStrategyConfig::FromPersonality(CommanderChar->GetPersonalityAsset());
+		if (!CommanderChar->GetPreferredFortressTemplates().IsEmpty())
+		{
+			CharacterConfig.FortressTemplates = CommanderChar->GetPreferredFortressTemplates();
+		}
+		return CharacterConfig;
+	}
 	if (IsValid(PersonalityAsset))
 	{
 		return FIFCommanderStrategyConfig::FromPersonality(PersonalityAsset.Get());
 	}
 	return FIFCommanderStrategyConfig::FromPreset(ActivePersonalityPreset);
+}
+
+void AIFCommanderAIController::DeactivateCommanderAI()
+{
+	bEnableCommanderAI = false;
+	StopStrategicTimer();
+	StopHeroCombatTimer();
+	UnbindStrategicEvents();
+	StopMovement();
+	bHasHeroMoveGoal = false;
+	bCommanderRetreating = false;
+	bCommanderInLastStand = false;
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->UnregisterCommanderController(this);
+		}
+	}
+	if (UPathFollowingComponent* const PathComp = GetPathFollowingComponent())
+	{
+		PathComp->SetComponentTickEnabled(false);
+	}
 }
 
 void AIFCommanderAIController::BuildBoardSnapshot(
@@ -856,18 +899,19 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 	}
 
 	OutSnapshot.WorldTimeSeconds = World->GetTimeSeconds();
+	OutSnapshot.TeamId = GetMyTeamId();
 	OutSnapshot.MatchElapsedSeconds = (MatchStartTimeSeconds >= 0.0)
 		? FMath::Max(0.0, OutSnapshot.WorldTimeSeconds - MatchStartTimeSeconds)
 		: OutSnapshot.WorldTimeSeconds;
 
 	if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
 	{
-		const FIFResourceBundle Balances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+		const FIFResourceBundle Balances = Economy->GetTeamBalances(GetMyTeamIdRaw());
 		OutSnapshot.Supplies = Balances.Supplies;
 		OutSnapshot.Power = Balances.Power;
-		OutSnapshot.NetSuppliesPerCycle = Economy->GetNetPerCycle(IFTeamIds::TeamB, EIFResourceType::Supplies);
-		OutSnapshot.NetPowerPerCycle = Economy->GetNetPerCycle(IFTeamIds::TeamB, EIFResourceType::Power);
-		OutSnapshot.bIsTeamStarving = Economy->IsTeamStarving(IFTeamIds::TeamB);
+		OutSnapshot.NetSuppliesPerCycle = Economy->GetNetPerCycle(GetMyTeamIdRaw(), EIFResourceType::Supplies);
+		OutSnapshot.NetPowerPerCycle = Economy->GetNetPerCycle(GetMyTeamIdRaw(), EIFResourceType::Power);
+		OutSnapshot.bIsTeamStarving = Economy->IsTeamStarving(GetMyTeamIdRaw());
 		if (const UIFEconomyConfig* const EcoCfg = Economy->GetEconomyConfig(); IsValid(EcoCfg))
 		{
 			OutSnapshot.UnitSuppliesUpkeepPerCycle = FMath::Max(0, EcoCfg->CombatUnitSuppliesUpkeepPerCycle);
@@ -877,11 +921,11 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 
 	if (const UIFRecruitmentSubsystem* const RecruitSubsystem = World->GetSubsystem<UIFRecruitmentSubsystem>())
 	{
-		OutSnapshot.QueuedMeleeUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::CombatUnit);
-		OutSnapshot.QueuedMarksmanUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::RangedUnit);
-		OutSnapshot.QueuedBruteUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::HeavyMeleeUnit);
-		OutSnapshot.QueuedSiegeUnits = RecruitSubsystem->GetQueuedCount(IFTeamIds::TeamB, EIFRecruitUnitType::SiegeUnit);
-		OutSnapshot.QueuedCombatUnits = RecruitSubsystem->GetTotalQueuedCount(IFTeamIds::TeamB);
+		OutSnapshot.QueuedMeleeUnits = RecruitSubsystem->GetQueuedCount(GetMyTeamIdRaw(), EIFRecruitUnitType::CombatUnit);
+		OutSnapshot.QueuedMarksmanUnits = RecruitSubsystem->GetQueuedCount(GetMyTeamIdRaw(), EIFRecruitUnitType::RangedUnit);
+		OutSnapshot.QueuedBruteUnits = RecruitSubsystem->GetQueuedCount(GetMyTeamIdRaw(), EIFRecruitUnitType::HeavyMeleeUnit);
+		OutSnapshot.QueuedSiegeUnits = RecruitSubsystem->GetQueuedCount(GetMyTeamIdRaw(), EIFRecruitUnitType::SiegeUnit);
+		OutSnapshot.QueuedCombatUnits = RecruitSubsystem->GetTotalQueuedCount(GetMyTeamIdRaw());
 		OutSnapshot.CombatUnitRecruitCost = RecruitSubsystem->GetRecruitCost(EIFRecruitUnitType::CombatUnit);
 	}
 
@@ -907,7 +951,7 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 			}
 
 			const uint8 OwnerId = Territory->GetGenericTeamId().GetId();
-			if (OwnerId == IFTeamIds::TeamB)
+			if (OwnerId == GetMyTeamIdRaw())
 			{
 				++OutSnapshot.FriendlyOwnedTerritories;
 				FriendlyTerritories.Add(Territory);
@@ -919,7 +963,7 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 						OutSnapshot.bHasCapturedMidTerritoryNeedingKeep = true;
 						OutSnapshot.bMidTerritoryNeedsBuildOrFortify = true;
 					}
-					if (Territory->HasFriendlyBuildPresence(FGenericTeamId(IFTeamIds::TeamB), GetPawn()))
+					if (Territory->HasFriendlyBuildPresence(GetMyTeamId(), GetPawn()))
 					{
 						OutSnapshot.bHasFriendlyPresenceInMidTerritory = true;
 					}
@@ -947,7 +991,7 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 			{
 				++OutSnapshot.NeutralTerritoryCount;
 			}
-			else if (OwnerId == IFTeamIds::TeamA)
+			else if (IFTeamUtils::SolveAttitude(GetMyTeamId(), FGenericTeamId(OwnerId)) == ETeamAttitude::Hostile)
 			{
 				if (const AIFStructure* const EnemyKeep = Territory->GetActiveKeep();
 					IsValid(EnemyKeep) && EnemyKeep->IsStructureAlive())
@@ -961,6 +1005,8 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 	TArray<FVector> FriendlyStructureAnchors;
 	int32 EnemyDefenseCount = 0;
 	bool bFoundKeep = false;
+	const float RecentCriticalDamageRatio = ComputeRecentCriticalDamageRatio(
+		OutSnapshot.WorldTimeSeconds, Config.RapidDamageWindowSeconds);
 	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
 	TArray<AIFStructure*> AllStructures;
 	if (IsValid(Registry))
@@ -975,9 +1021,9 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		}
 
 		const uint8 TeamId = Struct->GetGenericTeamId().GetId();
-		if (TeamId != IFTeamIds::TeamB)
+		if (TeamId != GetMyTeamIdRaw())
 		{
-			if (TeamId == IFTeamIds::TeamA)
+			if (IFTeamUtils::SolveAttitude(GetMyTeamId(), FGenericTeamId(TeamId)) == ETeamAttitude::Hostile)
 			{
 				if (Struct->IsKeep())
 				{
@@ -994,23 +1040,31 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		FriendlyStructureAnchors.Add(Struct->GetActorLocation());
 		const EIFStructureType StructType = Struct->GetStructureType();
 
+		const bool bCriticalAlarmApplies = !Struct->IsUnderConstruction() || RecentCriticalDamageRatio > 0.f;
 		if (StructType == EIFStructureType::Keep)
 		{
 			++OutSnapshot.FriendlyKeepCount;
 			if (const UIFHealthComponent* const HP = Struct->GetHealthComponent())
 			{
 				const float Pct = HP->GetHealthPercent();
-				OutSnapshot.FriendlyKeepHealthPercent = bFoundKeep
-					? FMath::Min(OutSnapshot.FriendlyKeepHealthPercent, Pct)
-					: Pct;
-				OutSnapshot.LowestCriticalStructureHealthPercent = FMath::Min(
-					OutSnapshot.LowestCriticalStructureHealthPercent, Pct);
-				bFoundKeep = true;
+				if (bCriticalAlarmApplies)
+				{
+					OutSnapshot.FriendlyKeepHealthPercent = bFoundKeep
+						? FMath::Min(OutSnapshot.FriendlyKeepHealthPercent, Pct)
+						: Pct;
+					OutSnapshot.LowestCriticalStructureHealthPercent = FMath::Min(
+						OutSnapshot.LowestCriticalStructureHealthPercent, Pct);
+					bFoundKeep = true;
+				}
 			}
 		}
 		else if (StructType == EIFStructureType::Barracks)
 		{
 			++OutSnapshot.FriendlyBarracksCount;
+			if (Struct->IsStructureActive())
+			{
+				++OutSnapshot.FriendlyActiveBarracksCount;
+			}
 			const AIFTerritory* const Terr = Struct->GetOwningTerritory();
 			if (IsValid(Terr) && Terr->IsInitiallyNeutralTerritory())
 			{
@@ -1020,10 +1074,13 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 			{
 				++OutSnapshot.FriendlyHomeBarracksCount;
 			}
-			if (const UIFHealthComponent* const HP = Struct->GetHealthComponent())
+			if (bCriticalAlarmApplies)
 			{
-				OutSnapshot.LowestCriticalStructureHealthPercent = FMath::Min(
-					OutSnapshot.LowestCriticalStructureHealthPercent, HP->GetHealthPercent());
+				if (const UIFHealthComponent* const HP = Struct->GetHealthComponent())
+				{
+					OutSnapshot.LowestCriticalStructureHealthPercent = FMath::Min(
+						OutSnapshot.LowestCriticalStructureHealthPercent, HP->GetHealthPercent());
+				}
 			}
 		}
 		else if (StructType == EIFStructureType::Farm)
@@ -1037,6 +1094,10 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		else if (IsDefensiveStructure(StructType))
 		{
 			++OutSnapshot.FriendlyDefenseStructureCount;
+			if (StructType == EIFStructureType::GuardTower && Struct->IsStructureActive())
+			{
+				++OutSnapshot.FriendlyActiveGuardTowerCount;
+			}
 		}
 	}
 
@@ -1106,7 +1167,7 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		const uint8 TeamId = Char->GetGenericTeamId().GetId();
 		const FVector CharLoc = Char->GetActorLocation();
 
-		if (TeamId == IFTeamIds::TeamB)
+		if (TeamId == GetMyTeamIdRaw())
 		{
 			if (const AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(Char))
 			{
@@ -1125,7 +1186,7 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 				++OutSnapshot.LocalDefenderCount;
 			}
 		}
-		else if (TeamId == IFTeamIds::TeamA)
+		else if (IFTeamUtils::SolveAttitude(GetMyTeamId(), FGenericTeamId(TeamId)) == ETeamAttitude::Hostile)
 		{
 			++OutSnapshot.EnemyCombatants;
 			if (const AIFUnitCharacter* const EnemyUnit = Cast<AIFUnitCharacter>(Char))
@@ -1146,8 +1207,7 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		}
 	}
 
-	OutSnapshot.CriticalStructureRecentDamageRatio = ComputeRecentCriticalDamageRatio(
-		OutSnapshot.WorldTimeSeconds, Config.RapidDamageWindowSeconds);
+	OutSnapshot.CriticalStructureRecentDamageRatio = RecentCriticalDamageRatio;
 
 	const double SectorWindowCutoff = OutSnapshot.WorldTimeSeconds - 25.0;
 	for (const FDefensiveSectorSample& Sample : RecentSectorDamageSamples)
@@ -1197,13 +1257,13 @@ int32 AIFCommanderAIController::CountAliveEnemyFortifications() const
 	{
 		return 0;
 	}
-	TArray<AIFStructure*> TeamAStructures;
-	Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamAStructures);
-	for (const AIFStructure* const Struct : TeamAStructures)
+	TArray<AIFStructure*> AllStructures;
+	Registry->GetAllStructures(AllStructures);
+	for (const AIFStructure* const Struct : AllStructures)
 	{
 		if (IsValid(Struct)
 			&& Struct->IsStructureAlive()
-			&& Struct->GetGenericTeamId().GetId() == IFTeamIds::TeamA
+			&& IFTeamUtils::SolveAttitude(GetMyTeamId(), Struct->GetGenericTeamId()) == ETeamAttitude::Hostile
 			&& (Struct->IsKeep() || Struct->GetStructureType() == EIFStructureType::GuardTower || Struct->GetStructureType() == EIFStructureType::Gate))
 		{
 			++Count;
@@ -1363,7 +1423,7 @@ bool AIFCommanderAIController::TryExecuteRecruitment(
 			break;
 		}
 
-		const FIFResourceBundle Balances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+		const FIFResourceBundle Balances = Economy->GetTeamBalances(GetMyTeamIdRaw());
 		const float Denom = static_cast<float>(FMath::Max(1, TotalEffective + 1));
 
 		struct FRoleCandidate
@@ -1429,8 +1489,8 @@ bool AIFCommanderAIController::TryExecuteRecruitment(
 			}
 
 			AIFStructure* const Barracks = RecruitSubsystem->FindBestProducerForTeam(
-				IFTeamIds::TeamB, EIFProductionCapability::Military);
-			if (!IsValid(Barracks) || !RecruitSubsystem->RequestRecruitById(IFTeamIds::TeamB, Cand.UnitId, Barracks))
+				GetMyTeamIdRaw(), EIFProductionCapability::Military);
+			if (!IsValid(Barracks) || !RecruitSubsystem->RequestRecruitById(GetMyTeamIdRaw(), Cand.UnitId, Barracks))
 			{
 				continue;
 			}
@@ -1446,7 +1506,7 @@ bool AIFCommanderAIController::TryExecuteRecruitment(
 			default:                                 ++CurMelee; break;
 			}
 
-			const FIFResourceBundle PostBalances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+			const FIFResourceBundle PostBalances = Economy->GetTeamBalances(GetMyTeamIdRaw());
 			UE_LOG(LogIFCommander, Log,
 				TEXT("[%.1fs] Action: Queued %s at %s (Army: %d+%d/%d | S:%d B:%d M:%d Sg:%d | Supplies:%d Power:%d)"),
 				Snapshot.WorldTimeSeconds,
@@ -1485,12 +1545,13 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 	}
 	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
 
-	const AIFStructure* const TeamBKeep = FindTeamKeep(World, IFTeamIds::TeamB);
-	const FVector KeepLoc = IsValid(TeamBKeep) ? TeamBKeep->GetActorLocation() : FVector(2940.f, 0.f, 140.f);
+	const AIFStructure* const FriendlyKeep = FindTeamKeep(World, GetMyTeamIdRaw());
+	const FVector KeepLoc = IsValid(FriendlyKeep) ? FriendlyKeep->GetActorLocation()
+		: (IsValid(GetPawn()) ? GetPawn()->GetActorLocation() : FVector::ZeroVector);
 	const FVector ForwardDir = ComputeForwardDirFromKeep(KeepLoc);
 	const FVector StagingLoc = KeepLoc + ForwardDir * 440.f;
 
-	// 1. Defend: protect TeamB base & territories from local attackers.
+	// 1. Defend: protect friendly base & territories from local attackers.
 	if (CurrentDecision.Intent == EIFCommanderIntent::Defend)
 	{
 		TArray<const AIFTerritory*> FriendlyTerritories;
@@ -1499,7 +1560,7 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
 			{
 				if (const AIFTerritory* const Terr = TerrWeak.Get();
-					IsValid(Terr) && Terr->GetGenericTeamId().GetId() == IFTeamIds::TeamB)
+					IsValid(Terr) && Terr->GetGenericTeamId().GetId() == GetMyTeamIdRaw())
 				{
 					FriendlyTerritories.Add(Terr);
 				}
@@ -1510,14 +1571,15 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		float BestDistSq = TNumericLimits<float>::Max();
 		const float ThreatRadiusSq = FMath::Square(Config.LocalThreatRadiusCm + 400.f);
 
-		TArray<AIFBaseCharacter*> TeamACharacters;
+		TArray<AIFBaseCharacter*> AllCharacters;
 		if (IsValid(Registry))
 		{
-			Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamACharacters);
+			Registry->GetAllCharacters(AllCharacters);
 		}
-		for (AIFBaseCharacter* const Char : TeamACharacters)
+		for (AIFBaseCharacter* const Char : AllCharacters)
 		{
-			if (!IsValid(Char) || Char->IsDead() || Char->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
+			if (!IsValid(Char) || Char->IsDead()
+				|| IFTeamUtils::SolveAttitude(GetMyTeamId(), Char->GetGenericTeamId()) != ETeamAttitude::Hostile)
 			{
 				continue;
 			}
@@ -1548,18 +1610,19 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			int32 StandingDefenseTowers = 0;
 			const AIFGateDoor* NearestGate = nullptr;
 			float NearestGateToThreatSq = TNumericLimits<float>::Max();
-			TArray<AIFStructure*> TeamBStructures;
+			TArray<AIFStructure*> FriendlyStructures;
 			if (IsValid(Registry))
 			{
-				Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBStructures);
+				Registry->GetStructuresForTeam(GetMyTeamId(), FriendlyStructures);
 			}
-			for (const AIFStructure* const Struct : TeamBStructures)
+			for (const AIFStructure* const Struct : FriendlyStructures)
 			{
-				if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+				if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != GetMyTeamIdRaw())
 				{
 					continue;
 				}
 				if (Struct->GetStructureType() == EIFStructureType::GuardTower
+					&& Struct->IsStructureActive()
 					&& FVector::DistSquared2D(Struct->GetActorLocation(), KeepLoc) <= FMath::Square(1500.f))
 				{
 					++StandingDefenseTowers;
@@ -1580,15 +1643,15 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 
 			float SumDefenderHp = 0.f;
 			int32 AliveDefenders = 0;
-			TArray<AIFBaseCharacter*> TeamBCharacters;
+			TArray<AIFBaseCharacter*> FriendlyCharacters;
 			if (IsValid(Registry))
 			{
-				Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBCharacters);
+				Registry->GetCharactersForTeam(GetMyTeamId(), FriendlyCharacters);
 			}
-			for (const AIFBaseCharacter* const Char : TeamBCharacters)
+			for (const AIFBaseCharacter* const Char : FriendlyCharacters)
 			{
 				const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
-				if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == IFTeamIds::TeamB)
+				if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == GetMyTeamIdRaw())
 				{
 					if (const UIFHealthComponent* const UHP = Unit->GetHealthComponent())
 					{
@@ -1600,10 +1663,10 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			const float AvgUnitHp = (AliveDefenders > 0) ? (SumDefenderHp / static_cast<float>(AliveDefenders)) : 1.f;
 			const bool bHealthyDefenders = (AvgUnitHp >= 0.78f) && (!bHasAliveCommander || Snapshot.CommanderHealthPercent >= 0.72f);
 
-			const float UnitForcePower = EstimateTeamBForcePower(AvailableUnitCount, bHasAliveCommander && !bCommanderRetreating);
+			const float UnitForcePower = EstimateFriendlyForcePower(AvailableUnitCount, bHasAliveCommander && !bCommanderRetreating);
 			const float TowerSupportPower = static_cast<float>(StandingDefenseTowers) * 2.5f;
 			const float FriendlyDefPower = UnitForcePower + TowerSupportPower;
-			const float AttackerPower = EstimateLocalTeamAPower(World, KeepLoc, 1650.f);
+			const float AttackerPower = EstimateLocalHostilePower(World, GetMyTeamId(), KeepLoc, 1650.f);
 			const bool bEnemyOutsideCourtyard = (FVector::DistSquared2D(BestThreat->GetActorLocation(), KeepLoc) > FMath::Square(580.f));
 
 			float HoldInsideScore = 0.f;
@@ -1684,22 +1747,22 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 	float BestUnguardedDistSq = TNumericLimits<float>::Max();
 	int32 UnguardedReqUnits = 3;
 
-	TArray<AIFStructure*> TeamAStructures;
+	TArray<AIFStructure*> AllStructures;
 	if (IsValid(Registry))
 	{
-		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamAStructures);
+		Registry->GetAllStructures(AllStructures);
 	}
-	for (AIFStructure* const Struct : TeamAStructures)
+	for (AIFStructure* const Struct : AllStructures)
 	{
 		if (!IsValid(Struct)
 			|| !Struct->IsStructureAlive()
-			|| Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamA
+			|| IFTeamUtils::SolveAttitude(GetMyTeamId(), Struct->GetGenericTeamId()) != ETeamAttitude::Hostile
 			|| Struct->IsKeep())
 		{
 			continue;
 		}
 		const FVector Loc = Struct->GetActorLocation();
-		const float LocalDefPower = EstimateLocalTeamAPower(World, Loc, 950.f);
+		const float LocalDefPower = EstimateLocalHostilePower(World, GetMyTeamId(), Loc, 950.f);
 		if (LocalDefPower <= 1.0f)
 		{
 			const float DistSq = FVector::DistSquared2D(KeepLoc, Loc);
@@ -1736,14 +1799,14 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 					AnyFlagDistSq = DistSq;
 					AnyNeutralFlag = Terr;
 				}
-				const float LocalDefPower = EstimateLocalTeamAPower(World, FlagLoc, 950.f);
+				const float LocalDefPower = EstimateLocalHostilePower(World, GetMyTeamId(), FlagLoc, 950.f);
 				if (LocalDefPower <= 1.0f && DistSq < BestFlagDistSq)
 				{
 					BestFlagDistSq = DistSq;
 					BestNeutralFlag = Terr;
 				}
 			}
-			else if (OwnerId == IFTeamIds::TeamB && Terr->IsInitiallyNeutralTerritory())
+			else if (OwnerId == GetMyTeamIdRaw() && Terr->IsInitiallyNeutralTerritory())
 			{
 				HeldMidTerritory = Terr;
 			}
@@ -1760,8 +1823,8 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 	if (bCanSendCaptureForce)
 	{
 		const FVector FlagLocation = AnyNeutralFlag->GetFlagWorldLocation();
-		const float FriendlyPower = EstimateTeamBForcePower(AvailableUnitCount, bHasAliveCommander && !bCommanderRetreating);
-		const float OpposingPower = EstimateLocalTeamAPower(World, FlagLocation, 950.f);
+		const float FriendlyPower = EstimateFriendlyForcePower(AvailableUnitCount, bHasAliveCommander && !bCommanderRetreating);
+		const float OpposingPower = EstimateLocalHostilePower(World, GetMyTeamId(), FlagLocation, 950.f);
 		const float ForceAdvantage = (FriendlyPower - OpposingPower) / (1.f + FriendlyPower + OpposingPower);
 		const float Exposure = FMath::Clamp(FVector::Dist2D(KeepLoc, FlagLocation) / 4000.f, 0.f, 1.5f);
 		Plan.MidfieldUtility = 0.26f + 0.20f * Config.ExpandWeight + 0.18f * Config.EscortWeight + 0.18f * Config.AssaultWeight;
@@ -1809,9 +1872,9 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		}
 
 		const bool bCommanderReady = bHasAliveCommander && !bCommanderRetreating;
-		const float AvailablePower = EstimateTeamBForcePower(AvailableUnitCount, bCommanderReady);
+		const float AvailablePower = EstimateFriendlyForcePower(AvailableUnitCount, bCommanderReady);
 
-		// Prefer capturing reachable / Keep-less TeamA territories directly via their Flag (bypassing open doors or exposed flanks).
+		// Prefer capturing reachable / Keep-less hostile territories directly via their Flag (bypassing open doors or exposed flanks).
 		const AIFTerritory* BestCapturableEnemyTerr = nullptr;
 		float BestCapturableDistSq = TNumericLimits<float>::Max();
 		if (const AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
@@ -1819,7 +1882,8 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
 			{
 				const AIFTerritory* const Terr = TerrWeak.Get();
-				if (!IsValid(Terr) || Terr->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
+				if (!IsValid(Terr)
+					|| IFTeamUtils::SolveAttitude(GetMyTeamId(), Terr->GetGenericTeamId()) != ETeamAttitude::Hostile)
 				{
 					continue;
 				}
@@ -1841,7 +1905,7 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		if (IsValid(BestCapturableEnemyTerr))
 		{
 			const FVector FlagLoc = BestCapturableEnemyTerr->GetFlagWorldLocation();
-			const float LocalDefPower = EstimateLocalTeamAPower(World, FlagLoc, 950.f);
+			const float LocalDefPower = EstimateLocalHostilePower(World, GetMyTeamId(), FlagLoc, 950.f);
 			const float RequiredAdvantageRatio = 0.95f + (0.12f * static_cast<float>(Snapshot.ConsecutiveFailedAssaults));
 			const bool bMaxForcePush = (AvailableUnitCount >= FMath::Max(Config.TargetArmySize, Config.MaxArmySize - 4));
 			const bool bEnoughForCapture = (AvailableUnitCount >= Snapshot.EffectiveMinAssaultArmySize)
@@ -1861,14 +1925,15 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		float BestStructDistSq = TNumericLimits<float>::Max();
 		AIFStructure* EnemyKeep = nullptr;
 
-		TArray<AIFStructure*> AssaultTeamAStructures;
+		TArray<AIFStructure*> HostileStructures;
 		if (IsValid(Registry))
 		{
-			Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), AssaultTeamAStructures);
+			Registry->GetAllStructures(HostileStructures);
 		}
-		for (AIFStructure* const Struct : AssaultTeamAStructures)
+		for (AIFStructure* const Struct : HostileStructures)
 		{
-			if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
+			if (!IsValid(Struct) || !Struct->IsStructureAlive()
+				|| IFTeamUtils::SolveAttitude(GetMyTeamId(), Struct->GetGenericTeamId()) != ETeamAttitude::Hostile)
 			{
 				continue;
 			}
@@ -1889,17 +1954,18 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			}
 		}
 
-		// Only consider enemy units/Hero if they are forward or contesting near TeamB's push (never chase Hero across map when structures/flags exist).
+		// Only consider enemy units/Hero if they are forward or contesting near the friendly push (never chase Hero across map when structures/flags exist).
 		AIFBaseCharacter* BestForwardEnemy = nullptr;
 		float BestEnemyDistSq = TNumericLimits<float>::Max();
-		TArray<AIFBaseCharacter*> AssaultTeamACharacters;
+		TArray<AIFBaseCharacter*> HostileCharacters;
 		if (IsValid(Registry))
 		{
-			Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamA), AssaultTeamACharacters);
+			Registry->GetAllCharacters(HostileCharacters);
 		}
-		for (AIFBaseCharacter* const Char : AssaultTeamACharacters)
+		for (AIFBaseCharacter* const Char : HostileCharacters)
 		{
-			if (!IsValid(Char) || Char->IsDead() || Char->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
+			if (!IsValid(Char) || Char->IsDead()
+				|| IFTeamUtils::SolveAttitude(GetMyTeamId(), Char->GetGenericTeamId()) != ETeamAttitude::Hostile)
 			{
 				continue;
 			}
@@ -1926,14 +1992,14 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			// If a GuardTower covers this target within 950 cm, prioritize destroying the covering GuardTower first.
 			if (PrimaryStruct->GetStructureType() != EIFStructureType::GuardTower)
 			{
-				if (AIFStructure* const CoveringTower = FindCoveringTeamATower(World, PrimaryStruct->GetActorLocation(), 950.f))
+				if (AIFStructure* const CoveringTower = FindCoveringHostileTower(World, GetMyTeamId(), PrimaryStruct->GetActorLocation(), 950.f))
 				{
 					PrimaryStruct = CoveringTower;
 				}
 			}
 
 			const FVector TargetLoc = PrimaryStruct->GetActorLocation();
-			const float LocalDefPower = EstimateLocalTeamAPower(World, TargetLoc, 950.f);
+			const float LocalDefPower = EstimateLocalHostilePower(World, GetMyTeamId(), TargetLoc, 950.f);
 			const float RequiredAdvantageRatio = 1.05f + (0.15f * static_cast<float>(Snapshot.ConsecutiveFailedAssaults));
 			const bool bMaxForcePush = (AvailableUnitCount >= FMath::Max(Config.TargetArmySize, Config.MaxArmySize - 4));
 			const bool bEnoughForSiege = (AvailableUnitCount >= Snapshot.EffectiveMinAssaultArmySize)
@@ -2049,10 +2115,10 @@ void AIFCommanderAIController::DispatchSquadTactics(
 	TArray<AIFUnitCharacter*> AliveUnits;
 	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 	{
-		TArray<AIFBaseCharacter*> TeamBCharacters;
-		Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBCharacters);
-		AliveUnits.Reserve(TeamBCharacters.Num());
-		for (AIFBaseCharacter* const Char : TeamBCharacters)
+		TArray<AIFBaseCharacter*> FriendlyCharacters;
+		Registry->GetCharactersForTeam(GetMyTeamId(), FriendlyCharacters);
+		AliveUnits.Reserve(FriendlyCharacters.Num());
+		for (AIFBaseCharacter* const Char : FriendlyCharacters)
 		{
 			if (AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char); IsValid(Unit) && Unit->IsAlive())
 			{
@@ -2145,11 +2211,11 @@ void AIFCommanderAIController::DispatchSquadTactics(
 		}
 	}
 
-	const FGenericTeamId TeamBId(IFTeamIds::TeamB);
+	const FGenericTeamId MyTeamId = GetMyTeamId();
 	if (bEscortChanged && !EscortUnits.IsEmpty() && bHasAliveCommander)
 	{
 		SquadCmd->IssueFollowOrder(
-			TeamBId,
+			MyTeamId,
 			EscortUnits,
 			const_cast<AIFCommanderCharacter*>(Commander),
 			Config.PreferredEscortFormation,
@@ -2204,14 +2270,14 @@ void AIFCommanderAIController::DispatchSquadTactics(
 		AActor* const RaidActor = Plan.Raid.TargetActor.Get();
 		if (IsValid(RaidActor))
 		{
-			SquadCmd->IssueAttackTargetOrder(TeamBId, RaidUnits, RaidActor);
+			SquadCmd->IssueAttackTargetOrder(MyTeamId, RaidUnits, RaidActor);
 		}
 		else
 		{
 			const FVector RaidFwd = (Plan.Raid.Location - SortAnchor).GetSafeNormal2D();
 			const float RaidYaw = !RaidFwd.IsNearlyZero() ? RaidFwd.Rotation().Yaw : 180.f;
 			SquadCmd->IssueMoveOrder(
-				TeamBId, RaidUnits, Plan.Raid.Location, RaidYaw, Config.PreferredMainFormation, 105.f);
+				MyTeamId, RaidUnits, Plan.Raid.Location, RaidYaw, Config.PreferredMainFormation, 105.f);
 		}
 	}
 
@@ -2237,14 +2303,14 @@ void AIFCommanderAIController::DispatchSquadTactics(
 	if (IsValid(TargetActor))
 	{
 		OrderTypeLabel = TEXT("AttackTarget");
-		SquadCmd->IssueAttackTargetOrder(TeamBId, UnitsToOrder, TargetActor);
+		SquadCmd->IssueAttackTargetOrder(MyTeamId, UnitsToOrder, TargetActor);
 	}
 	else if (Objective.Purpose == EObjectivePurpose::DefendInsideWalls)
 	{
 		// Leashed defensive hold inside the gate/tower umbrella; defenders hold position rather than chasing attackers outside.
 		OrderTypeLabel = TEXT("Move(DefensiveHold)");
 		SquadCmd->IssueTemplatedFormationOrder(
-			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
+			MyTeamId, UnitsToOrder, Objective.Location, FacingYaw,
 			Config.DefensiveHoldFormationTemplate.Get(), EIFArmyFormationArchetype::DefensiveHold);
 	}
 	else if (CurrentDecision.Intent == EIFCommanderIntent::Assault
@@ -2269,14 +2335,14 @@ void AIFCommanderAIController::DispatchSquadTactics(
 
 		OrderTypeLabel = TEXT("Move(Templated)");
 		SquadCmd->IssueTemplatedFormationOrder(
-			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
+			MyTeamId, UnitsToOrder, Objective.Location, FacingYaw,
 			ChosenTemplate, ChosenArchetype);
 	}
 	else
 	{
 		OrderTypeLabel = TEXT("Move(DefensiveHold)");
 		SquadCmd->IssueTemplatedFormationOrder(
-			TeamBId, UnitsToOrder, Objective.Location, FacingYaw,
+			MyTeamId, UnitsToOrder, Objective.Location, FacingYaw,
 			Config.DefensiveHoldFormationTemplate.Get(), EIFArmyFormationArchetype::DefensiveHold);
 	}
 
@@ -2348,16 +2414,84 @@ void AIFCommanderAIController::TickHeroTactics()
 	const float HpPct = IsValid(HeroHP) ? HeroHP->GetHealthPercent() : 1.f;
 	const double Now = World->GetTimeSeconds();
 
-	const AIFStructure* const TeamBKeep = FindTeamKeep(World, IFTeamIds::TeamB);
-	const bool bKeepAlive = IsValid(TeamBKeep) && TeamBKeep->IsStructureAlive();
+	const AIFStructure* const FriendlyKeep = FindTeamKeep(World, GetMyTeamIdRaw());
+	const bool bKeepAlive = IsValid(FriendlyKeep) && FriendlyKeep->IsStructureAlive();
 	float KeepHpPct = 1.f;
 	if (bKeepAlive)
 	{
-		if (const UIFHealthComponent* const KeepHP = TeamBKeep->GetHealthComponent())
+		if (const UIFHealthComponent* const KeepHP = FriendlyKeep->GetHealthComponent())
 		{
 			KeepHpPct = KeepHP->GetHealthPercent();
 		}
 	}
+
+	const FVector SelfLoc = Commander->GetActorLocation();
+	const FVector AnchorLoc = bHasObjectiveLocation ? CurrentObjectiveLocation : SelfLoc;
+	AActor* Hostile = nullptr;
+	int32 NearbyHostileCount = 0;
+	int32 NearbyFriendlyCount = 0;
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
+	{
+		Registry->FindNearestHostileBounded(
+			SelfLoc,
+			Config.HeroEngageRadiusCm,
+			GetGenericTeamId(),
+			Hostile,
+			AnchorLoc,
+			1600.f,
+			true,
+			Commander);
+
+		TArray<AIFBaseCharacter*> AllCharacters;
+		Registry->GetAllCharacters(AllCharacters);
+		for (const AIFBaseCharacter* const Char : AllCharacters)
+		{
+			if (!IsValid(Char) || Char->IsDead() || Char == Commander)
+			{
+				continue;
+			}
+			if (FVector::Dist2D(Char->GetActorLocation(), SelfLoc) > Config.HeroEngageRadiusCm)
+			{
+				continue;
+			}
+			const ETeamAttitude::Type Attitude = IFTeamUtils::SolveAttitude(GetMyTeamId(), Char->GetGenericTeamId());
+			if (Attitude == ETeamAttitude::Hostile)
+			{
+				++NearbyHostileCount;
+			}
+			else if (Attitude == ETeamAttitude::Friendly)
+			{
+				++NearbyFriendlyCount;
+			}
+		}
+	}
+
+	float NearestHostileHpPct = 1.f;
+	if (IsValid(Hostile))
+	{
+		if (const AIFBaseCharacter* const HostileChar = Cast<AIFBaseCharacter>(Hostile))
+		{
+			if (const UIFHealthComponent* const HostileHP = HostileChar->GetHealthComponent(); IsValid(HostileHP))
+			{
+				NearestHostileHpPct = HostileHP->GetHealthPercent();
+			}
+		}
+		else if (const AIFStructure* const HostileStruct = Cast<AIFStructure>(Hostile))
+		{
+			if (const UIFHealthComponent* const HostileHP = HostileStruct->GetHealthComponent(); IsValid(HostileHP))
+			{
+				NearestHostileHpPct = HostileHP->GetHealthPercent();
+			}
+		}
+	}
+
+	const bool bRecentlyDamaged = IsValid(HeroHP)
+		&& HeroHP->GetTimeSinceLastDamage() < Config.RecentDamageWindowSeconds;
+	const bool bOutnumbered = NearbyHostileCount > NearbyFriendlyCount + 1;
+	const bool bFriendlySuperiority = NearbyFriendlyCount >= NearbyHostileCount;
+	const bool bEndangered = bOutnumbered || (bRecentlyDamaged && NearbyFriendlyCount == 0);
+	const bool bTargetFinishable = IsValid(Hostile)
+		&& (NearestHostileHpPct < Config.FinishableTargetHealthPercent || NearestHostileHpPct < HpPct);
 
 	const bool bLastStand = !bKeepAlive
 		|| (KeepHpPct < Config.LastStandKeepHealthPercent && CurrentDecision.Intent == EIFCommanderIntent::Defend);
@@ -2374,15 +2508,36 @@ void AIFCommanderAIController::TickHeroTactics()
 	else
 	{
 		bCommanderInLastStand = false;
-		if (!bCommanderRetreating && HpPct < Config.RetreatHealthPercent && bKeepAlive)
+		const bool bEmergencyRetreat = bKeepAlive
+			&& HpPct <= Config.EmergencyRetreatHealthPercent
+			&& NearbyHostileCount > 0;
+		const bool bStandardRetreat = bKeepAlive
+			&& !bEmergencyRetreat
+			&& HpPct < Config.RetreatHealthPercent
+			&& bEndangered
+			&& !bTargetFinishable
+			&& !bFriendlySuperiority;
+		const bool bStandardBlockedByCooldown = bStandardRetreat
+			&& (Now - LastResumeTimeSeconds) < static_cast<double>(Config.RetreatCooldownSeconds);
+		if (!bCommanderRetreating && (bEmergencyRetreat || (bStandardRetreat && !bStandardBlockedByCooldown)))
 		{
 			bCommanderRetreating = true;
+			LastRetreatStartTimeSeconds = Now;
 			bHasHeroMoveGoal = false;
-			UE_LOG(LogIFCommander, Log, TEXT("[%.1fs] Hero: Retreating (HP %.0f%%) -> Keep"), Now, HpPct * 100.f);
+			UE_LOG(LogIFCommander, Log, TEXT("[%.1fs] Hero: Retreating (%s, HP %.0f%%, Hostiles:%d Friendlies:%d TargetHP %.0f%%) -> Keep"),
+				Now,
+				bEmergencyRetreat ? TEXT("Emergency") : TEXT("Outmatched"),
+				HpPct * 100.f,
+				NearbyHostileCount,
+				NearbyFriendlyCount,
+				NearestHostileHpPct * 100.f);
 		}
-		else if (bCommanderRetreating && HpPct >= Config.ResumeHealthPercent)
+		else if (bCommanderRetreating
+			&& HpPct >= Config.ResumeHealthPercent
+			&& (Now - LastRetreatStartTimeSeconds) >= static_cast<double>(Config.RetreatCooldownSeconds))
 		{
 			bCommanderRetreating = false;
+			LastResumeTimeSeconds = Now;
 			bHasHeroMoveGoal = false;
 			UE_LOG(LogIFCommander, Log, TEXT("[%.1fs] Hero: Resuming combat (HP %.0f%%)"), Now, HpPct * 100.f);
 		}
@@ -2390,7 +2545,7 @@ void AIFCommanderAIController::TickHeroTactics()
 
 	if (bCommanderRetreating && bKeepAlive)
 	{
-		const FVector KeepLoc = TeamBKeep->GetActorLocation();
+		const FVector KeepLoc = FriendlyKeep->GetActorLocation();
 		const FVector RetreatSpot = KeepLoc - ComputeForwardDirFromKeep(KeepLoc) * 260.f;
 		if (FVector::DistSquared2D(Commander->GetActorLocation(), RetreatSpot) > FMath::Square(180.f))
 		{
@@ -2409,23 +2564,6 @@ void AIFCommanderAIController::TickHeroTactics()
 	}
 
 	// Healthy or Last Stand: engage nearest bounded hostile around objective / Commander.
-	const FVector SelfLoc = Commander->GetActorLocation();
-	const FVector AnchorLoc = bHasObjectiveLocation ? CurrentObjectiveLocation : SelfLoc;
-	AActor* Hostile = nullptr;
-
-	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
-	{
-		Registry->FindNearestHostileBounded(
-			SelfLoc,
-			Config.HeroEngageRadiusCm,
-			GetGenericTeamId(),
-			Hostile,
-			AnchorLoc,
-			1600.f,
-			true,
-			Commander);
-	}
-
 	UIFPlayerCombatComponent* const Combat = Commander->GetCommanderCombatComponent();
 	if (IsValid(Hostile))
 	{
@@ -2542,7 +2680,7 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 	if (CurrentDecision.IsValid() && (CurrentDecision.bIntentChanged || CurrentDecision.bWasUrgentOverride))
 	{
 		UE_LOG(LogIFCommander, Log,
-			TEXT("[%.1fs] Intent: %s -> %s (Score: %.2f | Supplies: %d, Power: %d | TeamB Units: %d | Reason: %s)"),
+			TEXT("[%.1fs] Intent: %s -> %s (Score: %.2f | Supplies: %d, Power: %d | Friendly Units: %d | Reason: %s)"),
 			Snapshot.WorldTimeSeconds,
 			FIFCommanderStrategicEvaluator::IntentToString(PreviousIntent),
 			FIFCommanderStrategicEvaluator::IntentToString(CurrentDecision.Intent),
@@ -2702,17 +2840,17 @@ void AIFCommanderAIController::UpdateDynamicGateControls()
 		|| (LastDispatchedPurpose == EObjectivePurpose::InterceptBaseThreat));
 
 	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
-	TArray<AIFStructure*> TeamBGates;
+	TArray<AIFStructure*> FriendlyGates;
 	TArray<AIFBaseCharacter*> AllCharacters;
 	if (IsValid(Registry))
 	{
-		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBGates);
+		Registry->GetStructuresForTeam(GetMyTeamId(), FriendlyGates);
 		Registry->GetAllCharacters(AllCharacters);
 	}
-	for (AIFStructure* const Struct : TeamBGates)
+	for (AIFStructure* const Struct : FriendlyGates)
 	{
 		AIFGateDoor* const Gate = Cast<AIFGateDoor>(Struct);
-		if (!IsValid(Gate) || !Gate->IsStructureAlive() || Gate->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+		if (!IsValid(Gate) || !Gate->IsStructureAlive() || Gate->GetGenericTeamId().GetId() != GetMyTeamIdRaw())
 		{
 			continue;
 		}
@@ -2742,7 +2880,7 @@ void AIFCommanderAIController::UpdateDynamicGateControls()
 			const float DistSq = FVector::DistSquared2D(CharLoc, GateLoc);
 			const uint8 CharTeam = Char->GetGenericTeamId().GetId();
 
-			if (CharTeam == IFTeamIds::TeamA)
+			if (IFTeamUtils::SolveAttitude(GetMyTeamId(), FGenericTeamId(CharTeam)) == ETeamAttitude::Hostile)
 			{
 				if (DistSq <= FMath::Square(720.f))
 				{
@@ -2750,7 +2888,7 @@ void AIFCommanderAIController::UpdateDynamicGateControls()
 				}
 				continue;
 			}
-			if (CharTeam != IFTeamIds::TeamB || DistSq > FMath::Square(680.f))
+			if (CharTeam != GetMyTeamIdRaw() || DistSq > FMath::Square(680.f))
 			{
 				continue;
 			}

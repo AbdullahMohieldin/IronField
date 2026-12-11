@@ -88,10 +88,6 @@ void UIFGameOverWidget::RefreshDisplay()
 			{
 				Subtitle = VictoryKeepDestroyedSubtitle;
 			}
-			else if (CurrentReason == EIFMatchEndReason::EnemyCommanderSlain)
-			{
-				Subtitle = VictoryCommanderSlainSubtitle;
-			}
 			else
 			{
 				Subtitle = VictorySubtitle;
@@ -102,10 +98,6 @@ void UIFGameOverWidget::RefreshDisplay()
 			if (CurrentReason == EIFMatchEndReason::KeepDestroyed)
 			{
 				Subtitle = DefeatKeepDestroyedSubtitle;
-			}
-			else if (CurrentReason == EIFMatchEndReason::PlayerSlainWithoutKeep)
-			{
-				Subtitle = DefeatHeroSlainSubtitle;
 			}
 			else
 			{

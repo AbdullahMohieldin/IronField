@@ -10,13 +10,12 @@
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
+#include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameMode.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
 #include "Economy/IFEconomySubsystem.h"
-#include "Engine/AssetManager.h"
-#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
@@ -103,46 +102,8 @@ void UIFRecruitmentSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	BoundProducers.Reset();
 }
 
-void UIFRecruitmentSubsystem::OnWorldBeginPlay(UWorld& InWorld)
-{
-	Super::OnWorldBeginPlay(InWorld);
-
-	const AIFGameMode* const GameMode = InWorld.GetAuthGameMode<AIFGameMode>();
-	const UIFEconomyConfig* const Config = IsValid(GameMode) ? GameMode->GetEconomyConfigAsset() : nullptr;
-	if (!IsValid(Config))
-	{
-		return;
-	}
-
-	TArray<FIFUnitProductionDefinition> AllDefs;
-	Config->GetAllUnitProductionDefinitions(AllDefs);
-
-	TArray<FSoftObjectPath> UnitPaths;
-	for (const FIFUnitProductionDefinition& Def : AllDefs)
-	{
-		if (!Def.TeamAUnitClass.IsNull())
-		{
-			UnitPaths.AddUnique(Def.TeamAUnitClass.ToSoftObjectPath());
-		}
-		if (!Def.TeamBUnitClass.IsNull())
-		{
-			UnitPaths.AddUnique(Def.TeamBUnitClass.ToSoftObjectPath());
-		}
-	}
-
-	if (!UnitPaths.IsEmpty())
-	{
-		UnitClassPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(UnitPaths);
-	}
-}
-
 void UIFRecruitmentSubsystem::Deinitialize()
 {
-	if (UnitClassPreloadHandle.IsValid())
-	{
-		UnitClassPreloadHandle->CancelHandle();
-		UnitClassPreloadHandle.Reset();
-	}
 	StopProductionTimer();
 	for (const TWeakObjectPtr<AIFStructure>& ProducerPtr : BoundProducers)
 	{
@@ -154,6 +115,20 @@ void UIFRecruitmentSubsystem::Deinitialize()
 	BoundProducers.Reset();
 	ProducerQueues.Reset();
 	Super::Deinitialize();
+}
+
+UClass* UIFRecruitmentSubsystem::ResolveUnitClass(uint8 TeamId, const FIFUnitProductionDefinition& Def) const
+{
+	const UWorld* const World = GetWorld();
+	if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(World); IsValid(Registry))
+	{
+		if (UClass* const RegistryClass = Registry->ResolveUnitClass(TeamId, Def.UnitType, Def.UnitId); IsValid(RegistryClass))
+		{
+			return RegistryClass;
+		}
+	}
+
+	return nullptr;
 }
 
 bool UIFRecruitmentSubsystem::ResolveUnitDefinition(FName UnitId, FIFUnitProductionDefinition& OutDefinition) const
@@ -307,7 +282,7 @@ bool UIFRecruitmentSubsystem::CanRecruitById(uint8 TeamId, FName UnitId, AIFStru
 	{
 		return false;
 	}
-	if ((TeamId == IFTeamIds::TeamB ? Def.TeamBUnitClass : Def.TeamAUnitClass).IsNull())
+	if (ResolveUnitClass(TeamId, Def) == nullptr)
 	{
 		return false;
 	}
@@ -595,6 +570,27 @@ void UIFRecruitmentSubsystem::HandleProducerDestroyed(AIFStructure* DestroyedStr
 	CancelAndRefundProducerQueue(DestroyedStructure);
 }
 
+void UIFRecruitmentSubsystem::CancelAllQueuesForTeam(uint8 TeamId)
+{
+	TArray<TWeakObjectPtr<AIFStructure>> ProducerKeys;
+	ProducerQueues.GetKeys(ProducerKeys);
+	for (const TWeakObjectPtr<AIFStructure>& ProducerKey : ProducerKeys)
+	{
+		const FIFProducerQueueState* const State = ProducerQueues.Find(ProducerKey);
+		if (State && State->TeamId == TeamId)
+		{
+			if (AIFStructure* const Producer = ProducerKey.Get(); IsValid(Producer))
+			{
+				CancelAndRefundProducerQueue(Producer);
+			}
+			else
+			{
+				ProducerQueues.Remove(ProducerKey);
+			}
+		}
+	}
+}
+
 void UIFRecruitmentSubsystem::CancelAndRefundProducerQueue(AIFStructure* Producer)
 {
 	if (!Producer)
@@ -736,14 +732,7 @@ void UIFRecruitmentSubsystem::TickProduction()
 		bool bHasClearSpawn = false;
 		if (ResolveUnitDefinition(Completed.UnitId, Def))
 		{
-			const TSoftClassPtr<AIFBaseCharacter>& SoftUnitClass = (TeamId == IFTeamIds::TeamB) ? Def.TeamBUnitClass : Def.TeamAUnitClass;
-			UnitClass = SoftUnitClass.Get();
-			if (!IsValid(UnitClass) && !SoftUnitClass.IsNull())
-			{
-				// OnWorldBeginPlay async preload normally resolves this; sync fallback guarantees
-				// resolution at completion instead of failing (and refunding) a paid recruit.
-				UnitClass = SoftUnitClass.LoadSynchronous();
-			}
+			UnitClass = ResolveUnitClass(TeamId, Def);
 			const AIFBaseCharacter* const UnitDefaults = IsValid(UnitClass) && !UnitClass->HasAnyClassFlags(CLASS_Abstract)
 				? UnitClass->GetDefaultObject<AIFBaseCharacter>() : nullptr;
 			if (const UCapsuleComponent* const Capsule = IsValid(UnitDefaults) ? UnitDefaults->GetCapsuleComponent() : nullptr;

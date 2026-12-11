@@ -907,6 +907,7 @@ void AIFStructure::SetStructureCollisionBlocking(bool bBlockPawnsAndNav)
 		Box->SetCollisionResponseToChannel(ECC_Pawn, PawnResponse);
 		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamA, PawnResponse);
 		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamB, PawnResponse);
+		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamC, PawnResponse);
 		Box->SetCanEverAffectNavigation(bShouldBlock);
 		FNavigationSystem::UpdateComponentData(*Box);
 	};

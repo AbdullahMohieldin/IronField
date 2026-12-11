@@ -87,6 +87,9 @@ protected:
 	TObjectPtr<UTextBlock> TeamBTerritoryCountText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TeamCTerritoryCountText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UBorder> TacticalModeBanner;
 
 	// Hero respawn countdown banner (optional; bound on WBP_PlayerHUD only).
@@ -104,7 +107,7 @@ private:
 	void HandleStaminaChanged(float Percent);
 
 	UFUNCTION()
-	void HandleTerritoryCountsChanged(int32 TeamACount, int32 NeutralCount, int32 TeamBCount);
+	void HandleTerritoryCountsChanged(int32 TeamACount, int32 TeamBCount, int32 TeamCCount, int32 NeutralCount);
 
 	UFUNCTION()
 	void HandlePlayerRespawnCountdownChanged(int32 RemainingSeconds);

@@ -22,7 +22,7 @@ class IRONFIELD_API AIFGameMode : public AGameModeBase
 public:
 	AIFGameMode();
 
-	void EndMatch(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::KeepDestroyed);
+	void EndMatch(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::AllTerritoriesConquered);
 	void NotifyKeepDestroyed(FGenericTeamId LostKeepTeamId);
 	void EvaluateTerritoryMatchOutcome();
 	void RequestHeroRespawn(AIFBaseCharacter* DeadHero);
@@ -34,9 +34,6 @@ public:
 
 	UFUNCTION(Exec)
 	void DebugDefeat();
-
-	UFUNCTION(Exec)
-	void DebugBuildDuskTemplate(int32 TemplateIndex = 0);
 
 protected:
 	virtual void BeginPlay() override;
@@ -78,20 +75,24 @@ protected:
 	float TerritoryHealIntervalSeconds = 1.0f;
 
 private:
-	float ComputeScaledHeroRespawnDelay(bool bIsTeamBHero);
+	struct FIFHeroRespawnState
+	{
+		int32 Streak = 0;
+		double LastRespawnTimeSeconds = -1.0;
+		FTimerHandle RespawnTimerHandle;
+	};
+
+	float ComputeScaledHeroRespawnDelay(uint8 TeamId);
 	void ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero);
-	void TickTeamAHeroRespawnCountdown();
-	void ClearTeamAHeroRespawnCountdown();
+	void TickPlayerRespawnCountdown();
+	void ClearPlayerRespawnCountdown();
 	void TickTerritoryHealing();
+	void CancelHeroRespawnForTeam(uint8 TeamId);
+	void EliminateFaction(uint8 TeamId);
+	TArray<uint8> ResolveActiveTeamIds() const;
 
-	FTimerHandle TeamAHeroRespawnTimerHandle;
-	FTimerHandle TeamAHeroRespawnCountdownTimerHandle;
-	FTimerHandle TeamBHeroRespawnTimerHandle;
+	TMap<uint8, FIFHeroRespawnState> HeroRespawnStates;
+	FTimerHandle PlayerRespawnCountdownTimerHandle;
 	FTimerHandle TerritoryHealTimerHandle;
-	int32 TeamAHeroRespawnSecondsRemaining = 0;
-
-	int32 TeamARespawnStreak = 0;
-	int32 TeamBRespawnStreak = 0;
-	double TeamALastRespawnTimeSeconds = -1.0;
-	double TeamBLastRespawnTimeSeconds = -1.0;
+	int32 PlayerRespawnSecondsRemaining = 0;
 };

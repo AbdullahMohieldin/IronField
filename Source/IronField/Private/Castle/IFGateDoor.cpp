@@ -35,6 +35,7 @@ AIFGateDoor::AIFGateDoor()
 	InteractionBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
 	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
+	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	InteractionBox->SetGenerateOverlapEvents(true);
 	InteractionBox->SetCanEverAffectNavigation(false);
 	InteractionBox->bDynamicObstacle = false;

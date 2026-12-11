@@ -4,15 +4,17 @@
 #include "Character/IFBaseCharacter.h"
 #include "IFCommanderCharacter.generated.h"
 
+class UIFCommanderPersonalityDataAsset;
+class UIFFortressTemplateDataAsset;
 class UIFPlayerCombatComponent;
 class UIFStaminaComponent;
 class UWidgetComponent;
 
 /**
- * AI-controlled Enemy Commander character.
+ * AI-controlled Commander character (one per AI faction).
  * Shares the hero's 3-hit combo, directional shield block, and LeapSlam via UIFPlayerCombatComponent,
- * uses unified PawnTeamB team collision, participates in friendly unit parting, and follows the symmetric
- * 4s Keep-backed respawn / permadeath rule in AIFGameMode.
+ * uses its faction team collision channel, participates in friendly unit parting, and follows the
+ * symmetric escalating respawn rule in AIFGameMode.
  */
 UCLASS()
 class IRONFIELD_API AIFCommanderCharacter : public AIFBaseCharacter
@@ -34,10 +36,31 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Components")
 	UIFPlayerCombatComponent* GetCommanderCombatComponent() const;
 
+	/** Faction this Commander belongs to when its pawn team ID is unset (NoTeam). */
+	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Identity")
+	FGenericTeamId GetDefaultTeamId() const { return DefaultTeamId; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Identity")
+	UIFCommanderPersonalityDataAsset* GetPersonalityAsset() const { return PersonalityAsset; }
+
+	const TArray<TObjectPtr<UIFFortressTemplateDataAsset>>& GetPreferredFortressTemplates() const { return PreferredFortressTemplates; }
+
 	void UpdateMovementSpeed();
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
 
 protected:
+	/** Owning faction applied by the Commander controller when the pawn has no team ID yet. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|Identity")
+	FGenericTeamId DefaultTeamId = FGenericTeamId::NoTeam;
+
+	/** Personality weights for this Commander (overrides the controller asset when set). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|Identity")
+	TObjectPtr<UIFCommanderPersonalityDataAsset> PersonalityAsset;
+
+	/** Preferred fortress build styles for this Commander (overrides personality templates when set). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|Identity")
+	TArray<TObjectPtr<UIFFortressTemplateDataAsset>> PreferredFortressTemplates;
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnDeathStarted() override;

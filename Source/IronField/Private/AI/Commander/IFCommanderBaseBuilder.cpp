@@ -124,32 +124,28 @@ namespace
 		return true;
 	}
 
-	bool FindTeamBHomeTerritory(
+	bool FindTeamHomeTerritory(
 		const UWorld* World,
+		FGenericTeamId BuilderTeamId,
 		const AIFTerritory*& OutTerritory,
 		const AIFStructure*& OutKeep)
 	{
 		OutTerritory = nullptr;
 		OutKeep = nullptr;
-		if (!IsValid(World))
+		if (!IsValid(World) || BuilderTeamId == FGenericTeamId::NoTeam)
 		{
 			return false;
 		}
 
 		if (const AIFGameState* const GS = World->GetGameState<AIFGameState>(); IsValid(GS))
 		{
-			for (int32 Pass = 0; Pass < 3; ++Pass)
+			for (int32 Pass = 0; Pass < 2; ++Pass)
 			{
-				const bool bRequireDuskSide = (Pass == 0);
-				const bool bRequireNonNeutral = (Pass <= 1);
+				const bool bRequireNonNeutral = (Pass == 0);
 				for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
 				{
 					const AIFTerritory* const Terr = TerrWeak.Get();
-					if (!IsValid(Terr) || Terr->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
-					{
-						continue;
-					}
-					if (bRequireDuskSide && Terr->GetActorLocation().X <= 0.f)
+					if (!IsValid(Terr) || Terr->GetGenericTeamId() != BuilderTeamId)
 					{
 						continue;
 					}
@@ -170,7 +166,7 @@ namespace
 		return false;
 	}
 
-	bool IsFortificationSlotOccupied(const UWorld* World, const FVector& SlotLocation)
+	bool IsFortificationSlotOccupied(const UWorld* World, FGenericTeamId BuilderTeamId, const FVector& SlotLocation)
 	{
 		if (!IsValid(World))
 		{
@@ -182,13 +178,13 @@ namespace
 		{
 			return true;
 		}
-		TArray<AIFStructure*> TeamBStructures;
-		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBStructures);
-		for (const AIFStructure* const Struct : TeamBStructures)
+		TArray<AIFStructure*> BuilderStructures;
+		Registry->GetStructuresForTeam(BuilderTeamId, BuilderStructures);
+		for (const AIFStructure* const Struct : BuilderStructures)
 		{
 			if (IsValid(Struct)
 				&& Struct->IsStructureAlive()
-				&& Struct->GetGenericTeamId().GetId() == IFTeamIds::TeamB
+				&& Struct->GetGenericTeamId() == BuilderTeamId
 				&& FVector::DistSquared2D(Struct->GetActorLocation(), SlotLocation) <= OccupiedRadiusSq)
 			{
 				return true;
@@ -224,7 +220,7 @@ namespace
 		for (const FIFFortressTemplatePiece& Piece : Template->Pieces)
 		{
 			const FVector SlotWorld = TransformTemplateOffsetToWorld(Territory, Piece.RelativeLocationCm);
-			if (IsFortificationSlotOccupied(World, SlotWorld))
+			if (IsFortificationSlotOccupied(World, Territory->GetGenericTeamId(), SlotWorld))
 			{
 				continue;
 			}
@@ -251,7 +247,7 @@ namespace
 		for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
 		{
 			const AIFTerritory* const Terr = TerrWeak.Get();
-			if (!IsValid(Terr) || Terr->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+			if (!IsValid(Terr) || Terr->GetGenericTeamId() != Snapshot.TeamId)
 			{
 				continue;
 			}
@@ -309,6 +305,7 @@ namespace
 
 	bool IsInsideKeepOrBarracksKeepOut(
 		const UWorld* World,
+		FGenericTeamId BuilderTeamId,
 		const FVector& CandidateLocation,
 		bool bCheckBarracksRallyCorridor,
 		bool bIsPerimeterFortification = false)
@@ -327,11 +324,11 @@ namespace
 		{
 			return true;
 		}
-		TArray<AIFStructure*> TeamBStructures;
-		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBStructures);
-		for (const AIFStructure* const Struct : TeamBStructures)
+		TArray<AIFStructure*> BuilderStructures;
+		Registry->GetStructuresForTeam(BuilderTeamId, BuilderStructures);
+		for (const AIFStructure* const Struct : BuilderStructures)
 		{
-			if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
+			if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId() != BuilderTeamId)
 			{
 				continue;
 			}
@@ -451,6 +448,7 @@ namespace
 
 	bool CanAffordWithReservePolicy(
 		const UIFEconomySubsystem* Economy,
+		uint8 TeamId,
 		EIFStructureType StructureType,
 		const UIFStructureDataAsset* StructureData,
 		int32 ReserveSupplies,
@@ -461,7 +459,7 @@ namespace
 			return false;
 		}
 		const FIFResourceBundle Cost = Economy->ResolveStructureCost(StructureType, StructureData);
-		const FIFResourceBundle Balances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+		const FIFResourceBundle Balances = Economy->GetTeamBalances(TeamId);
 		return (Balances.Supplies - Cost.Supplies) >= ReserveSupplies
 			&& (Balances.Power - Cost.Power) >= ReservePower;
 	}
@@ -476,7 +474,7 @@ namespace
 		FIFResourceBundle PostBalances;
 		if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
 		{
-			PostBalances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+			PostBalances = Economy->GetTeamBalances(BuiltStructure->GetGenericTeamId().GetId());
 		}
 
 		const FVector Loc = BuiltStructure->GetActorLocation();
@@ -491,6 +489,7 @@ namespace
 
 	AIFStructure* TryPlaceSnappedCandidate(
 		UWorld* World,
+		FGenericTeamId BuilderTeamId,
 		UIFStructureDataAsset* StructureData,
 		const FVector& RawLocation,
 		float DesiredYawDegrees,
@@ -513,10 +512,9 @@ namespace
 			return nullptr;
 		}
 
-		const FGenericTeamId TeamBId(IFTeamIds::TeamB);
 		FIFSnapSolverScratch Scratch;
 		FIFBuildingSnapSolver::GatherAliveStructures(
-			World, TeamBId, nullptr, Scratch.AllAliveStructures, Scratch.FriendlyStructures);
+			World, BuilderTeamId, nullptr, Scratch.AllAliveStructures, Scratch.FriendlyStructures);
 
 		FIFSnapQuery Query;
 		Query.World = World;
@@ -525,7 +523,7 @@ namespace
 		Query.FreeYawIndex = FMath::RoundToInt(FRotator::NormalizeAxis(DesiredYawDegrees) / 90.f);
 		Query.SnapRadiusCm = ConnectorSnapRadiusCm;
 		Query.BonusPadSnapRadiusCm = BonusPadSnapRadiusCm;
-		Query.BuilderTeamId = TeamBId;
+		Query.BuilderTeamId = BuilderTeamId;
 
 		FIFSnapResult Snap = FIFBuildingSnapSolver::SolvePlacementTransform(
 			Query, Scratch.FriendlyStructures, Scratch);
@@ -539,7 +537,7 @@ namespace
 			&& StructureData->StructureType != EIFStructureType::GoldMine
 			&& StructureData->StructureType != EIFStructureType::Keep);
 
-		if (bEnforceKeepOutAfterSnap && IsInsideKeepOrBarracksKeepOut(World, Snap.Location, bCheckBarracksRallyCorridor, bIsPerimeterPiece))
+		if (bEnforceKeepOutAfterSnap && IsInsideKeepOrBarracksKeepOut(World, BuilderTeamId, Snap.Location, bCheckBarracksRallyCorridor, bIsPerimeterPiece))
 		{
 			OutInvalidReason = EIFPlacementInvalidReason::BlockedByObstacle;
 			return nullptr;
@@ -549,7 +547,7 @@ namespace
 		OutInvalidReason = EIFPlacementInvalidReason::None;
 		AIFStructure* const Built = FIFStructurePlacementService::TryPlaceStructureForTeam(
 			World,
-			TeamBId,
+			BuilderTeamId,
 			StructureData,
 			Snap.Location,
 			Snap.YawDegrees,
@@ -677,7 +675,7 @@ namespace
 			return nullptr;
 		}
 
-		if (!CanAffordWithReservePolicy(Economy, StructureType, Data, ReserveSupplies, ReservePower))
+		if (!CanAffordWithReservePolicy(Economy, Snapshot.TeamId.GetId(), StructureType, Data, ReserveSupplies, ReservePower))
 		{
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
@@ -688,8 +686,8 @@ namespace
 			return nullptr;
 		}
 
-		TArray<const AIFEconomyBonusZone*> HomeTeamBPads;
-		TArray<const AIFEconomyBonusZone*> MidTeamBPads;
+		TArray<const AIFEconomyBonusZone*> HomeFriendlyPads;
+		TArray<const AIFEconomyBonusZone*> MidFriendlyPads;
 
 		TArray<AIFEconomyBonusZone*> BonusZones;
 		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
@@ -707,21 +705,21 @@ namespace
 
 			const FVector PadLoc = Pad->GetActorLocation();
 			const AIFTerritory* const PadTerr = GS->FindTerritoryAtLocation(PadLoc);
-			if (!IsValid(PadTerr) || PadTerr->GetGenericTeamId().GetId() != IFTeamIds::TeamB || !PadTerr->HasActiveKeep())
+			if (!IsValid(PadTerr) || PadTerr->GetGenericTeamId() != Snapshot.TeamId || !PadTerr->HasActiveKeep())
 			{
 				continue;
 			}
 
 			if (PadTerr->IsInitiallyNeutralTerritory())
 			{
-				if (PadTerr->HasFriendlyBuildPresence(FGenericTeamId(IFTeamIds::TeamB)))
+				if (PadTerr->HasFriendlyBuildPresence(Snapshot.TeamId))
 				{
-					MidTeamBPads.Add(Pad);
+					MidFriendlyPads.Add(Pad);
 				}
 			}
 			else
 			{
-				HomeTeamBPads.Add(Pad);
+				HomeFriendlyPads.Add(Pad);
 			}
 		}
 
@@ -730,13 +728,13 @@ namespace
 			for (const AIFEconomyBonusZone* const Pad : Pads)
 			{
 				const FVector PadLoc = Pad->GetActorLocation();
-				if (IsInsideKeepOrBarracksKeepOut(World, PadLoc, false))
+				if (IsInsideKeepOrBarracksKeepOut(World, Snapshot.TeamId, PadLoc, false))
 				{
 					continue;
 				}
 				const float FacingYaw = ComputeBattlefieldForwardDir(PadLoc).Rotation().Yaw;
 				EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
-				if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, Data, PadLoc, FacingYaw, true, false, InvalidReason))
+				if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, Snapshot.TeamId, Data, PadLoc, FacingYaw, true, false, InvalidReason))
 				{
 					return Built;
 				}
@@ -752,11 +750,11 @@ namespace
 		};
 
 		// Prefer midfield Bonus Pads when captured & unlocked; fallback to Home pads.
-		if (AIFStructure* const BuiltMid = TryPadList(MidTeamBPads))
+		if (AIFStructure* const BuiltMid = TryPadList(MidFriendlyPads))
 		{
 			return BuiltMid;
 		}
-		return TryPadList(HomeTeamBPads);
+		return TryPadList(HomeFriendlyPads);
 	}
 
 	AIFStructure* TryBuildResourceNonPadSpatial(
@@ -776,7 +774,7 @@ namespace
 			return nullptr;
 		}
 
-		if (!CanAffordWithReservePolicy(Economy, StructureType, Data, Config.SuppliesReserve, Config.PowerReserve))
+		if (!CanAffordWithReservePolicy(Economy, Snapshot.TeamId.GetId(), StructureType, Data, Config.SuppliesReserve, Config.PowerReserve))
 		{
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
@@ -812,7 +810,7 @@ namespace
 			{
 				continue;
 			}
-			if (IsInsideKeepOrBarracksKeepOut(World, Cand, true))
+			if (IsInsideKeepOrBarracksKeepOut(World, Snapshot.TeamId, Cand, true))
 			{
 				continue;
 			}
@@ -853,7 +851,7 @@ namespace
 		{
 			EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
 			if (AIFStructure* const Built = TryPlaceSnappedCandidate(
-				World, Data, Site.Location, FacingYaw, true, true, InvalidReason))
+				World, Snapshot.TeamId, Data, Site.Location, FacingYaw, true, true, InvalidReason))
 			{
 				return Built;
 			}
@@ -1029,7 +1027,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 	const AIFStructure* Keep = nullptr;
 	if (IsValid(TargetTerritory))
 	{
-		if (TargetTerritory->GetGenericTeamId().GetId() != IFTeamIds::TeamB || !TargetTerritory->HasActiveKeep())
+		if (TargetTerritory->GetGenericTeamId() != Snapshot.TeamId || !TargetTerritory->HasActiveKeep())
 		{
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
@@ -1039,13 +1037,13 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 		}
 		Keep = TargetTerritory->GetActiveKeep();
 	}
-	else if (!FindTeamBHomeTerritory(World, TargetTerritory, Keep))
+	else if (!FindTeamHomeTerritory(World, Snapshot.TeamId, TargetTerritory, Keep))
 	{
 		return nullptr;
 	}
 
 	if (TargetTerritory->IsInitiallyNeutralTerritory()
-		&& !TargetTerritory->HasFriendlyBuildPresence(FGenericTeamId(IFTeamIds::TeamB)))
+		&& !TargetTerritory->HasFriendlyBuildPresence(Snapshot.TeamId))
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
@@ -1063,7 +1061,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 
 	const int32 ReserveS = bRequireReserves ? (Config.SuppliesReserve * 2) : 0;
 	const int32 ReserveP = bRequireReserves ? (Config.PowerReserve * 2) : 0;
-	if (!CanAffordWithReservePolicy(Economy, EIFStructureType::Barracks, BarracksData, ReserveS, ReserveP))
+	if (!CanAffordWithReservePolicy(Economy, Snapshot.TeamId.GetId(), EIFStructureType::Barracks, BarracksData, ReserveS, ReserveP))
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
@@ -1100,7 +1098,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 		{
 			continue;
 		}
-		if (IsInsideKeepOrBarracksKeepOut(World, Cand, true))
+		if (IsInsideKeepOrBarracksKeepOut(World, Snapshot.TeamId, Cand, true))
 		{
 			continue;
 		}
@@ -1144,7 +1142,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildBarracks(
 	{
 		EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
 		if (AIFStructure* const Built = TryPlaceSnappedCandidate(
-			World, BarracksData, Site.Location, BaseYaw, true, true, InvalidReason))
+			World, Snapshot.TeamId, BarracksData, Site.Location, BaseYaw, true, true, InvalidReason))
 		{
 			return Built;
 		}
@@ -1172,7 +1170,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildMidfieldKeep(
 		return nullptr;
 	}
 
-	if (!CanAffordWithReservePolicy(Economy, EIFStructureType::Keep, KeepData, 0, 0))
+	if (!CanAffordWithReservePolicy(Economy, Snapshot.TeamId.GetId(), EIFStructureType::Keep, KeepData, 0, 0))
 	{
 		if (OutFailureReason && OutFailureReason->IsEmpty())
 		{
@@ -1190,13 +1188,13 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildMidfieldKeep(
 	{
 		const AIFTerritory* const Terr = TerrWeak.Get();
 		if (!IsValid(Terr)
-			|| Terr->GetGenericTeamId().GetId() != IFTeamIds::TeamB
+			|| Terr->GetGenericTeamId() != Snapshot.TeamId
 			|| !Terr->IsInitiallyNeutralTerritory()
 			|| Terr->HasActiveKeep())
 		{
 			continue;
 		}
-		if (!Terr->HasFriendlyBuildPresence(FGenericTeamId(IFTeamIds::TeamB)))
+		if (!Terr->HasFriendlyBuildPresence(Snapshot.TeamId))
 		{
 			if (OutFailureReason && OutFailureReason->IsEmpty())
 			{
@@ -1264,7 +1262,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryBuildMidfieldKeep(
 		for (const FScoredKeepSite& Site : ScoredSites)
 		{
 			EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
-			if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, KeepData, Site.Location, KeepYaw, false, false, InvalidReason))
+			if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, Snapshot.TeamId, KeepData, Site.Location, KeepYaw, false, false, InvalidReason))
 			{
 				return Built;
 			}
@@ -1304,7 +1302,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteExpand(
 
 	const AIFTerritory* HomeTerritory = nullptr;
 	const AIFStructure* HomeKeep = nullptr;
-	if (!FindTeamBHomeTerritory(World, HomeTerritory, HomeKeep))
+	if (!FindTeamHomeTerritory(World, Snapshot.TeamId, HomeTerritory, HomeKeep))
 	{
 		return nullptr;
 	}
@@ -1361,7 +1359,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteExpand(
 			{
 				const AIFTerritory* const Terr = TerrWeak.Get();
 				if (IsValid(Terr)
-					&& Terr->GetGenericTeamId().GetId() == IFTeamIds::TeamB
+					&& Terr->GetGenericTeamId() == Snapshot.TeamId
 					&& Terr->IsInitiallyNeutralTerritory()
 					&& Terr->HasActiveKeep()
 					&& Snapshot.FriendlyMidBarracksCount == 0
@@ -1435,7 +1433,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 
 	const AIFTerritory* HomeTerritory = nullptr;
 	const AIFStructure* HomeKeep = nullptr;
-	if (!FindTeamBHomeTerritory(World, HomeTerritory, HomeKeep))
+	if (!FindTeamHomeTerritory(World, Snapshot.TeamId, HomeTerritory, HomeKeep))
 	{
 		return nullptr;
 	}
@@ -1501,12 +1499,12 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 			}
 
 			const FVector Candidate = AnchorLoc + ForwardDir * Piece->RelativeLocationCm.X + RightDir * Piece->RelativeLocationCm.Y;
-			if (IsFortificationSlotOccupied(World, Candidate))
+			if (IsFortificationSlotOccupied(World, Snapshot.TeamId, Candidate))
 			{
 				continue;
 			}
 
-			if (IsInsideKeepOrBarracksKeepOut(World, Candidate, false, true))
+			if (IsInsideKeepOrBarracksKeepOut(World, Snapshot.TeamId, Candidate, false, true))
 			{
 				if (OutFailureReason && OutFailureReason->IsEmpty())
 				{
@@ -1516,7 +1514,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 				continue;
 			}
 
-			if (!CanAffordWithReservePolicy(Economy, Piece->StructureType, StructData, Config.SuppliesReserve, Config.PowerReserve))
+			if (!CanAffordWithReservePolicy(Economy, Snapshot.TeamId.GetId(), Piece->StructureType, StructData, Config.SuppliesReserve, Config.PowerReserve))
 			{
 				if (OutFailureReason && OutFailureReason->IsEmpty())
 				{
@@ -1528,7 +1526,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 
 			const float DesiredYaw = FRotator::NormalizeAxis(BaseYaw + Piece->RelativeYawDegrees);
 			EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
-			if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, StructData, Candidate, DesiredYaw, true, false, InvalidReason))
+			if (AIFStructure* const Built = TryPlaceSnappedCandidate(World, Snapshot.TeamId, StructData, Candidate, DesiredYaw, true, false, InvalidReason))
 			{
 				// New Gates start closed; AIFCommanderAIController::UpdateDynamicGateControls opens them on demand.
 				if (AIFGateDoor* const Gate = Cast<AIFGateDoor>(Built))
@@ -1553,15 +1551,14 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 	};
 
 	// Fortify held captured Midfield territory first (only once Keep & friendly presence exist), then Home Territory.
-	const FGenericTeamId TeamBId(IFTeamIds::TeamB);
 	for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
 	{
 		const AIFTerritory* const Terr = TerrWeak.Get();
 		if (IsValid(Terr)
-			&& Terr->GetGenericTeamId().GetId() == IFTeamIds::TeamB
+			&& Terr->GetGenericTeamId() == Snapshot.TeamId
 			&& Terr->IsInitiallyNeutralTerritory()
 			&& Terr->HasActiveKeep()
-			&& Terr->HasFriendlyBuildPresence(TeamBId))
+			&& Terr->HasFriendlyBuildPresence(Snapshot.TeamId))
 		{
 			TryBuildTemplateInTerritory(Terr);
 			if (BuiltThisCall >= MaxBuiltPerFortifyCall)
@@ -1579,7 +1576,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteFortify(
 	return FirstBuilt;
 }
 
-int32 FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(UWorld* World, int32 TemplateIndex)
+int32 FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(UWorld* World, int32 TemplateIndex, FGenericTeamId BuilderTeamId)
 {
 	if (!IsValid(World))
 	{
@@ -1614,7 +1611,7 @@ int32 FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(UWorld* World, in
 	else
 	{
 		const AIFStructure* DummyKeep = nullptr;
-		FindTeamBHomeTerritory(World, TargetTerr, DummyKeep);
+		FindTeamHomeTerritory(World, BuilderTeamId, TargetTerr, DummyKeep);
 	}
 
 	if (!IsValid(TargetTerr))
@@ -1637,13 +1634,13 @@ int32 FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(UWorld* World, in
 			continue;
 		}
 		const FVector Candidate = AnchorLoc + ForwardDir * Piece.RelativeLocationCm.X + RightDir * Piece.RelativeLocationCm.Y;
-		if (IsFortificationSlotOccupied(World, Candidate) || IsInsideKeepOrBarracksKeepOut(World, Candidate, false, true))
+		if (IsFortificationSlotOccupied(World, BuilderTeamId, Candidate) || IsInsideKeepOrBarracksKeepOut(World, BuilderTeamId, Candidate, false, true))
 		{
 			continue;
 		}
 		EIFPlacementInvalidReason InvalidReason = EIFPlacementInvalidReason::None;
 		if (AIFStructure* const Built = TryPlaceSnappedCandidate(
-			World, StructData, Candidate, FRotator::NormalizeAxis(BaseYaw + Piece.RelativeYawDegrees), true, false, InvalidReason))
+			World, BuilderTeamId, StructData, Candidate, FRotator::NormalizeAxis(BaseYaw + Piece.RelativeYawDegrees), true, false, InvalidReason))
 		{
 			if (AIFGateDoor* const Gate = Cast<AIFGateDoor>(Built))
 			{
@@ -1694,13 +1691,14 @@ AIFStructure* FIFCommanderBaseBuilder::TryRepairDamagedStructure(
 	{
 		return nullptr;
 	}
-	TArray<AIFStructure*> TeamBStructures;
-	Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBStructures);
-	for (AIFStructure* const Struct : TeamBStructures)
+	TArray<AIFStructure*> BuilderStructures;
+	Registry->GetStructuresForTeam(Snapshot.TeamId, BuilderStructures);
+	for (AIFStructure* const Struct : BuilderStructures)
 	{
 		if (!IsValid(Struct)
 			|| !Struct->IsStructureAlive()
-			|| Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamB
+			|| Struct->IsUnderConstruction()
+			|| Struct->GetGenericTeamId() != Snapshot.TeamId
 			|| Struct->IsRepairing())
 		{
 			continue;
@@ -1724,7 +1722,7 @@ AIFStructure* FIFCommanderBaseBuilder::TryRepairDamagedStructure(
 		}
 
 		const FIFResourceBundle RepairCost = Struct->ComputeRepairCost();
-		const FIFResourceBundle Balances = Economy->GetTeamBalances(IFTeamIds::TeamB);
+		const FIFResourceBundle Balances = Economy->GetTeamBalances(Snapshot.TeamId.GetId());
 		const int32 ReserveS = Struct->IsKeep() ? 0 : (Config.SuppliesReserve / 2);
 		const int32 ReserveP = Struct->IsKeep() ? 0 : (Config.PowerReserve / 2);
 		if ((Balances.Supplies - RepairCost.Supplies) < ReserveS

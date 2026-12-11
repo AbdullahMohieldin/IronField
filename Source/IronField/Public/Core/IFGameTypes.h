@@ -11,6 +11,7 @@ namespace IFCollision
 	constexpr ECollisionChannel Damageable = ECC_GameTraceChannel1;
 	constexpr ECollisionChannel PawnTeamA = ECC_GameTraceChannel2;
 	constexpr ECollisionChannel PawnTeamB = ECC_GameTraceChannel3;
+	constexpr ECollisionChannel PawnTeamC = ECC_GameTraceChannel4;
 
 	inline ECollisionChannel GetTeamPawnChannel(FGenericTeamId TeamId)
 	{
@@ -23,6 +24,10 @@ namespace IFCollision
 		{
 			return PawnTeamB;
 		}
+		if (RawId == IFTeamIds::TeamC)
+		{
+			return PawnTeamC;
+		}
 		return ECC_Pawn;
 	}
 
@@ -32,6 +37,7 @@ namespace IFCollision
 		Params.AddObjectTypesToQuery(ECC_Pawn);
 		Params.AddObjectTypesToQuery(PawnTeamA);
 		Params.AddObjectTypesToQuery(PawnTeamB);
+		Params.AddObjectTypesToQuery(PawnTeamC);
 		return Params;
 	}
 }
@@ -49,9 +55,7 @@ enum class EIFMatchEndReason : uint8
 {
 	None,
 	KeepDestroyed,
-	AllTerritoriesConquered,
-	EnemyCommanderSlain,
-	PlayerSlainWithoutKeep
+	AllTerritoriesConquered
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGameResultChanged, EIFGameResult, NewResult);

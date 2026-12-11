@@ -42,6 +42,7 @@ AIFProjectile::AIFProjectile()
 	CollisionSphere->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	CollisionSphere->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
 	CollisionSphere->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
+	CollisionSphere->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	CollisionSphere->SetCollisionResponseToChannel(IFCollision::Damageable, ECR_Block);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);

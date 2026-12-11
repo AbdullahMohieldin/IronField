@@ -44,14 +44,6 @@ struct IRONFIELD_API FIFUnitProductionDefinition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	FText DisplayName;
 
-	/** Blueprint class spawned when Team A (Player) recruits this unit. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
-	TSoftClassPtr<AIFBaseCharacter> TeamAUnitClass;
-
-	/** Blueprint class spawned when Team B (Enemy Commander) recruits this unit. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
-	TSoftClassPtr<AIFBaseCharacter> TeamBUnitClass;
-
 	/** Supplies and Power spent immediately when queuing this unit. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Recruitment")
 	FIFResourceBundle Cost;
@@ -89,11 +81,11 @@ class IRONFIELD_API UIFEconomyConfig : public UPrimaryDataAsset
 
 public:
 
-	/** Starting Supplies granted equally to Team A and Team B at match start. */
+	/** Starting Supplies granted equally to every active faction at match start. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting Resources", meta = (ClampMin = "0"))
 	int32 StartingSupplies = 250;
 
-	/** Starting Power granted equally to Team A and Team B at match start. */
+	/** Starting Power granted equally to every active faction at match start. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting Resources", meta = (ClampMin = "0"))
 	int32 StartingPower = 50;
 

@@ -53,6 +53,10 @@ FIFCommanderStrategyConfig FIFCommanderStrategyConfig::FromPersonality(const UIF
 	Config.PreferredEscortFormation = Personality->PreferredEscortFormation;
 	Config.RetreatHealthPercent = Personality->RetreatHealthPercent;
 	Config.ResumeHealthPercent = Personality->ResumeHealthPercent;
+	Config.EmergencyRetreatHealthPercent = Personality->EmergencyRetreatHealthPercent;
+	Config.FinishableTargetHealthPercent = Personality->FinishableTargetHealthPercent;
+	Config.RetreatCooldownSeconds = Personality->RetreatCooldownSeconds;
+	Config.RecentDamageWindowSeconds = Personality->RecentDamageWindowSeconds;
 	Config.LastStandKeepHealthPercent = Personality->LastStandKeepHealthPercent;
 	Config.HeroEngageRadiusCm = Personality->HeroEngageRadiusCm;
 	Config.HeroCombatTickIntervalSeconds = Personality->HeroCombatTickIntervalSeconds;
@@ -368,7 +372,7 @@ FIFCommanderIntentScore FIFCommanderStrategicEvaluator::ScoreIntent(
 			}
 		}
 
-		const int32 MaxQueueTotal = Config.MaxSimultaneousRecruitQueue * FMath::Max(1, Snapshot.FriendlyBarracksCount);
+		const int32 MaxQueueTotal = Config.MaxSimultaneousRecruitQueue * FMath::Max(1, Snapshot.FriendlyActiveBarracksCount);
 		if (Snapshot.QueuedCombatUnits >= MaxQueueTotal)
 		{
 			Score *= 0.45f;

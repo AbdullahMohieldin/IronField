@@ -210,9 +210,13 @@ void UIFVitalBarsWidget::BindTerritoryState()
 			if (IsValid(TerritoryStripBorder))
 			{
 				GS->OnTerritoryCountsChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
-				int32 TeamA = 0, Neutral = 0, TeamB = 0;
-				GS->GetTerritoryCounts(TeamA, Neutral, TeamB);
-				HandleTerritoryCountsChanged(TeamA, Neutral, TeamB);
+				TMap<uint8, int32> CountsByTeam;
+				GS->GetTerritoryCountsByTeam(CountsByTeam);
+				HandleTerritoryCountsChanged(
+					CountsByTeam.FindRef(IFTeamIds::TeamA),
+					CountsByTeam.FindRef(IFTeamIds::TeamB),
+					CountsByTeam.FindRef(IFTeamIds::TeamC),
+					CountsByTeam.FindRef(IFTeamIds::Neutral));
 			}
 			if (IsValid(RespawnBannerBorder))
 			{
@@ -250,23 +254,27 @@ void UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged(int32 RemainingSeco
 	RespawnBannerBorder->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
-void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 TeamACount, int32 NeutralCount, int32 TeamBCount)
+void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 TeamACount, int32 TeamBCount, int32 TeamCCount, int32 NeutralCount)
 {
 	if (IsValid(TeamATerritoryCountText))
 	{
 		TeamATerritoryCountText->SetText(FText::AsNumber(TeamACount));
 	}
-	if (IsValid(NeutralTerritoryCountText))
-	{
-		NeutralTerritoryCountText->SetText(FText::AsNumber(NeutralCount));
-	}
 	if (IsValid(TeamBTerritoryCountText))
 	{
 		TeamBTerritoryCountText->SetText(FText::AsNumber(TeamBCount));
 	}
+	if (IsValid(TeamCTerritoryCountText))
+	{
+		TeamCTerritoryCountText->SetText(FText::AsNumber(TeamCCount));
+	}
+	if (IsValid(NeutralTerritoryCountText))
+	{
+		NeutralTerritoryCountText->SetText(FText::AsNumber(NeutralCount));
+	}
 	if (IsValid(TerritoryStripBorder))
 	{
-		const bool bHasTerritories = (TeamACount + NeutralCount + TeamBCount) > 0;
+		const bool bHasTerritories = (TeamACount + TeamBCount + TeamCCount + NeutralCount) > 0;
 		TerritoryStripBorder->SetVisibility(bHasTerritories ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }

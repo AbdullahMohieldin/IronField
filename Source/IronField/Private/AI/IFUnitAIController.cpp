@@ -204,17 +204,15 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 		return;
 	}
 	const double Dist2D = FVector::Dist2D(Unit->GetActorLocation(), InstigatorActor->GetActorLocation());
-	const bool bEnemyTeam = GetGenericTeamId().GetId() == IFTeamIds::TeamB;
-	if (bEnemyTeam)
+	bool bHasOwnCommander = false;
+	if (UWorld* const World = GetWorld())
 	{
-		if (UWorld* const World = GetWorld())
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+			if (AIFCommanderAIController* const CommanderController = Registry->FindCommanderControllerForTeam(GetGenericTeamId()))
 			{
-				if (AIFCommanderAIController* const CommanderController = Registry->FindCommanderControllerForTeam(GetGenericTeamId()))
-				{
-					CommanderController->NotifyFriendlyUnitUnderRangedFire(Unit, InstigatorActor);
-				}
+				bHasOwnCommander = true;
+				CommanderController->NotifyFriendlyUnitUnderRangedFire(Unit, InstigatorActor);
 			}
 		}
 	}
@@ -224,7 +222,7 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 		return;
 	}
 	const bool bAtPost = CurrentState == EIFUnitAIState::Idle || CurrentState == EIFUnitAIState::Returning;
-	if (bEnemyTeam && (!bAtPost || Dist2D > 320.0))
+	if (bHasOwnCommander && (!bAtPost || Dist2D > 320.0))
 	{
 		return;
 	}

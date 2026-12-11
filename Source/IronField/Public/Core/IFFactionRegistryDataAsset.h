@@ -62,6 +62,10 @@ struct IRONFIELD_API FIFFactionConfig
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
 	TMap<EIFRecruitUnitType, TSubclassOf<AIFBaseCharacter>> UnitClassesByRole;
 
+	/** Per-unit-definition class overrides keyed by FIFUnitProductionDefinition.UnitId (checked before UnitClassesByRole). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
+	TMap<FName, TSubclassOf<AIFBaseCharacter>> UnitClassesById;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
 	TSubclassOf<AIFBaseCharacter> CommanderClass;
 };
@@ -84,4 +88,12 @@ public:
 	const FIFFactionConfig* FindFactionConfig(uint8 TeamId) const;
 	const FIFFactionConfig& GetFactionConfig(uint8 TeamId) const;
 	const FIFFactionConfig& GetFactionConfig(FGenericTeamId TeamId) const;
+
+	/** Active (non-Neutral) team IDs registered in Factions, sorted ascending. */
+	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
+	void GetActiveTeamIds(TArray<uint8>& OutTeamIds) const;
+
+	/** Unit class for a team/role (ById override wins over ByRole); nullptr when unregistered. */
+	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
+	UClass* ResolveUnitClass(uint8 TeamId, EIFRecruitUnitType UnitType, FName UnitId = NAME_None) const;
 };

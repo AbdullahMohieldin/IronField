@@ -1,18 +1,21 @@
 #include "Core/IFGameMode.h"
 #include "AI/Commander/IFCommanderBuildCatalog.h"
 
-#include "AI/Commander/IFCommanderBaseBuilder.h"
+#include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFCommanderAIController.h"
+#include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFPlayerCharacter.h"
 #include "Combat/IFTeamTypes.h"
+#include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameState.h"
 #include "Core/IFLog.h"
 #include "Core/IFPlayerController.h"
 #include "Economy/IFEconomyConfig.h"
 #include "Economy/IFEconomySubsystem.h"
+#include "Economy/IFRecruitmentSubsystem.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "Stats/IFHealthComponent.h"
 #include "TimerManager.h"
 #include "UI/IFTacticalHUD.h"
@@ -42,6 +45,20 @@ void AIFGameMode::BeginPlay()
 			&AIFGameMode::TickTerritoryHealing,
 			FMath::Max(TerritoryHealIntervalSeconds, 0.25f),
 			true);
+
+		// Initial territory registration completes during BeginPlay; arm elimination checks next tick.
+		TWeakObjectPtr<AIFGameMode> WeakThis(this);
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [WeakThis]()
+		{
+			if (AIFGameMode* const Self = WeakThis.Get(); IsValid(Self))
+			{
+				if (AIFGameState* const GS = Self->GetGameState<AIFGameState>(); IsValid(GS))
+				{
+					GS->MarkMatchInitialized();
+					Self->EvaluateTerritoryMatchOutcome();
+				}
+			}
+		}));
 	}
 }
 
@@ -53,14 +70,34 @@ void AIFGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		{
 			EconomySubsystem->StopEconomyCycle();
 		}
-		World->GetTimerManager().ClearTimer(TeamAHeroRespawnTimerHandle);
-		World->GetTimerManager().ClearTimer(TeamAHeroRespawnCountdownTimerHandle);
-		World->GetTimerManager().ClearTimer(TeamBHeroRespawnTimerHandle);
+		for (TPair<uint8, FIFHeroRespawnState>& Pair : HeroRespawnStates)
+		{
+			World->GetTimerManager().ClearTimer(Pair.Value.RespawnTimerHandle);
+		}
+		World->GetTimerManager().ClearTimer(PlayerRespawnCountdownTimerHandle);
 		World->GetTimerManager().ClearTimer(TerritoryHealTimerHandle);
 	}
-	ClearTeamAHeroRespawnCountdown();
+	HeroRespawnStates.Reset();
+	ClearPlayerRespawnCountdown();
 
 	Super::EndPlay(EndPlayReason);
+}
+
+TArray<uint8> AIFGameMode::ResolveActiveTeamIds() const
+{
+	TArray<uint8> TeamIds;
+	if (const AIFGameState* const GS = GetGameState<AIFGameState>(); IsValid(GS))
+	{
+		if (const UIFFactionRegistryDataAsset* const Registry = GS->GetFactionRegistry(); IsValid(Registry))
+		{
+			Registry->GetActiveTeamIds(TeamIds);
+		}
+	}
+	if (TeamIds.IsEmpty())
+	{
+		TeamIds = { IFTeamIds::TeamA, IFTeamIds::TeamB, IFTeamIds::TeamC };
+	}
+	return TeamIds;
 }
 
 void AIFGameMode::EndMatch(EIFGameResult Result, EIFMatchEndReason Reason)
@@ -77,78 +114,150 @@ void AIFGameMode::EndMatch(EIFGameResult Result, EIFMatchEndReason Reason)
 		{
 			EconomySubsystem->StopEconomyCycle();
 		}
-		World->GetTimerManager().ClearTimer(TeamAHeroRespawnTimerHandle);
-		World->GetTimerManager().ClearTimer(TeamAHeroRespawnCountdownTimerHandle);
-		World->GetTimerManager().ClearTimer(TeamBHeroRespawnTimerHandle);
+		for (TPair<uint8, FIFHeroRespawnState>& Pair : HeroRespawnStates)
+		{
+			World->GetTimerManager().ClearTimer(Pair.Value.RespawnTimerHandle);
+		}
+		World->GetTimerManager().ClearTimer(PlayerRespawnCountdownTimerHandle);
 		World->GetTimerManager().ClearTimer(TerritoryHealTimerHandle);
 	}
-	ClearTeamAHeroRespawnCountdown();
+	HeroRespawnStates.Reset();
+	ClearPlayerRespawnCountdown();
 
 	GS->ApplyMatchResult(Result, Reason);
 }
 
 void AIFGameMode::NotifyKeepDestroyed(FGenericTeamId LostKeepTeamId)
 {
-	const AIFGameState* const GS = GetGameState<AIFGameState>();
-	if (!IsValid(GS) || GS->GetMatchResult() != EIFGameResult::None)
-	{
-		return;
-	}
-
-	const uint8 LostTeamRaw = LostKeepTeamId.GetId();
-	if (LostTeamRaw == IFTeamIds::TeamB)
-	{
-		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::KeepDestroyed);
-	}
-	else if (LostTeamRaw == IFTeamIds::TeamA)
-	{
-		EndMatch(EIFGameResult::Defeat, EIFMatchEndReason::KeepDestroyed);
-	}
+	// Keep destruction alone never ends the match here: AIFTerritory already collapsed that
+	// territory's structures and transferred its ownership. Only the 0-territory rule can eliminate.
+	(void)LostKeepTeamId;
+	EvaluateTerritoryMatchOutcome();
 }
 
 void AIFGameMode::EvaluateTerritoryMatchOutcome()
 {
-	const AIFGameState* const GS = GetGameState<AIFGameState>();
-	if (!IsValid(GS) || GS->GetMatchResult() != EIFGameResult::None)
+	AIFGameState* const GS = GetGameState<AIFGameState>();
+	if (!IsValid(GS) || GS->GetMatchResult() != EIFGameResult::None || !GS->IsMatchInitialized())
 	{
 		return;
 	}
 
-	const int32 TeamBTerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::TeamB));
-	if (TeamBTerritories == 0)
+	TArray<uint8> RemainingTeams;
+	for (const uint8 TeamId : ResolveActiveTeamIds())
 	{
-		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::AllTerritoriesConquered);
-		return;
+		if (GS->IsFactionEliminated(TeamId))
+		{
+			continue;
+		}
+		if (GS->CountTerritoriesOwnedByTeam(FGenericTeamId(TeamId)) == 0)
+		{
+			EliminateFaction(TeamId);
+		}
+		else
+		{
+			RemainingTeams.Add(TeamId);
+		}
 	}
 
-	const int32 TeamATerritories = GS->CountTerritoriesOwnedByTeam(FGenericTeamId(IFTeamIds::TeamA));
-	if (TeamATerritories == 0)
+	if (GS->IsFactionEliminated(IFTeamIds::TeamA))
 	{
 		EndMatch(EIFGameResult::Defeat, EIFMatchEndReason::AllTerritoriesConquered);
+		return;
+	}
+	if (RemainingTeams.Num() == 1 && RemainingTeams[0] == IFTeamIds::TeamA)
+	{
+		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::AllTerritoriesConquered);
 	}
 }
 
-float AIFGameMode::ComputeScaledHeroRespawnDelay(bool bIsTeamBHero)
+void AIFGameMode::CancelHeroRespawnForTeam(uint8 TeamId)
+{
+	if (FIFHeroRespawnState* const State = HeroRespawnStates.Find(TeamId))
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(State->RespawnTimerHandle);
+		}
+	}
+	HeroRespawnStates.Remove(TeamId);
+	if (TeamId == IFTeamIds::TeamA)
+	{
+		ClearPlayerRespawnCountdown();
+	}
+}
+
+void AIFGameMode::EliminateFaction(uint8 TeamId)
+{
+	AIFGameState* const GS = GetGameState<AIFGameState>();
+	UWorld* const World = GetWorld();
+	if (!IsValid(GS) || !IsValid(World) || GS->IsFactionEliminated(TeamId))
+	{
+		return;
+	}
+
+	GS->MarkFactionEliminated(TeamId);
+	UE_LOG(LogIronField, Log, TEXT("[IF-Match] Faction %u eliminated (0 territories)."), TeamId);
+
+	CancelHeroRespawnForTeam(TeamId);
+
+	if (UIFRecruitmentSubsystem* const Recruitment = World->GetSubsystem<UIFRecruitmentSubsystem>())
+	{
+		Recruitment->CancelAllQueuesForTeam(TeamId);
+	}
+
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
+	{
+		TArray<AIFBaseCharacter*> AllCharacters;
+		Registry->GetAllCharacters(AllCharacters);
+		for (AIFBaseCharacter* const Character : AllCharacters)
+		{
+			if (!IsValid(Character) || Character->IsDead() || Character->GetGenericTeamId().GetId() != TeamId)
+			{
+				continue;
+			}
+			if (UIFHealthComponent* const Health = Character->GetHealthComponent(); IsValid(Health))
+			{
+				Health->ApplyDamage(Health->GetCurrentHealth(), nullptr);
+			}
+		}
+
+		TArray<AIFStructure*> AllStructures;
+		Registry->GetAllStructures(AllStructures);
+		for (AIFStructure* const Structure : AllStructures)
+		{
+			if (IsValid(Structure) && Structure->IsStructureAlive() && Structure->GetGenericTeamId().GetId() == TeamId)
+			{
+				Structure->CollapseStructure(nullptr);
+			}
+		}
+
+		if (AIFCommanderAIController* const CommanderController = Registry->FindCommanderControllerForTeam(FGenericTeamId(TeamId)); IsValid(CommanderController))
+		{
+			CommanderController->DeactivateCommanderAI();
+		}
+	}
+}
+
+float AIFGameMode::ComputeScaledHeroRespawnDelay(uint8 TeamId)
 {
 	const UWorld* const World = GetWorld();
 	const double Now = IsValid(World) ? World->GetTimeSeconds() : 0.0;
 
-	int32& Streak = bIsTeamBHero ? TeamBRespawnStreak : TeamARespawnStreak;
-	const double LastRespawnTime = bIsTeamBHero ? TeamBLastRespawnTimeSeconds : TeamALastRespawnTimeSeconds;
-
-	if (LastRespawnTime >= 0.0 && (Now - LastRespawnTime) <= static_cast<double>(HeroRespawnEscalationWindowSeconds))
+	FIFHeroRespawnState& State = HeroRespawnStates.FindOrAdd(TeamId);
+	if (State.LastRespawnTimeSeconds >= 0.0 && (Now - State.LastRespawnTimeSeconds) <= static_cast<double>(HeroRespawnEscalationWindowSeconds))
 	{
-		++Streak;
+		++State.Streak;
 	}
 	else
 	{
-		Streak = 0;
+		State.Streak = 0;
 	}
 
 	const float ClampedBase = FMath::Max(1.f, BaseHeroRespawnDelaySeconds);
 	const float ClampedMax = FMath::Max(ClampedBase, MaxHeroRespawnDelaySeconds);
 	const float ClampedStep = FMath::Max(0.f, HeroRespawnEscalationStepSeconds);
-	return FMath::Clamp(ClampedBase + static_cast<float>(Streak) * ClampedStep, ClampedBase, ClampedMax);
+	return FMath::Clamp(ClampedBase + static_cast<float>(State.Streak) * ClampedStep, ClampedBase, ClampedMax);
 }
 
 void AIFGameMode::RequestHeroRespawn(AIFBaseCharacter* DeadHero)
@@ -160,61 +269,58 @@ void AIFGameMode::RequestHeroRespawn(AIFBaseCharacter* DeadHero)
 		return;
 	}
 
-	const bool bIsTeamBHero = (DeadHero->GetGenericTeamId().GetId() == IFTeamIds::TeamB);
-	FTimerHandle& TeamTimerHandle = bIsTeamBHero ? TeamBHeroRespawnTimerHandle : TeamAHeroRespawnTimerHandle;
-	if (World->GetTimerManager().IsTimerActive(TeamTimerHandle))
+	const uint8 TeamRaw = DeadHero->GetGenericTeamId().GetId();
+	if (GS->IsFactionEliminated(TeamRaw) || GS->CountTerritoriesOwnedByTeam(FGenericTeamId(TeamRaw)) <= 0)
 	{
 		return;
 	}
 
-	const float RespawnDelay = ComputeScaledHeroRespawnDelay(bIsTeamBHero);
-
-	if (!bIsTeamBHero)
+	FIFHeroRespawnState& State = HeroRespawnStates.FindOrAdd(TeamRaw);
+	if (World->GetTimerManager().IsTimerActive(State.RespawnTimerHandle))
 	{
-		const bool bHasStandingTeamAKeep = IsValid(GS->FindNearestOwnedTerritoryWithKeep(DeadHero->GetGenericTeamId(), DeadHero->GetActorLocation()));
-		if (bHasStandingTeamAKeep)
-		{
-			TeamAHeroRespawnSecondsRemaining = FMath::Max(1, FMath::CeilToInt(RespawnDelay));
-			GS->SetPlayerRespawnCountdownSeconds(TeamAHeroRespawnSecondsRemaining);
-			World->GetTimerManager().SetTimer(
-				TeamAHeroRespawnCountdownTimerHandle,
-				this,
-				&AIFGameMode::TickTeamAHeroRespawnCountdown,
-				1.0f,
-				true);
-		}
-		else
-		{
-			ClearTeamAHeroRespawnCountdown();
-		}
+		return;
+	}
+
+	const float RespawnDelay = ComputeScaledHeroRespawnDelay(TeamRaw);
+
+	if (TeamRaw == IFTeamIds::TeamA)
+	{
+		PlayerRespawnSecondsRemaining = FMath::Max(1, FMath::CeilToInt(RespawnDelay));
+		GS->SetPlayerRespawnCountdownSeconds(PlayerRespawnSecondsRemaining);
+		World->GetTimerManager().SetTimer(
+			PlayerRespawnCountdownTimerHandle,
+			this,
+			&AIFGameMode::TickPlayerRespawnCountdown,
+			1.0f,
+			true);
 	}
 
 	const TWeakObjectPtr<AIFBaseCharacter> HeroWeak(DeadHero);
 	World->GetTimerManager().SetTimer(
-		TeamTimerHandle,
+		State.RespawnTimerHandle,
 		FTimerDelegate::CreateUObject(this, &AIFGameMode::ExecuteHeroRespawn, HeroWeak),
 		RespawnDelay,
 		false);
 }
 
-void AIFGameMode::TickTeamAHeroRespawnCountdown()
+void AIFGameMode::TickPlayerRespawnCountdown()
 {
-	if (TeamAHeroRespawnSecondsRemaining > 1)
+	if (PlayerRespawnSecondsRemaining > 1)
 	{
-		--TeamAHeroRespawnSecondsRemaining;
+		--PlayerRespawnSecondsRemaining;
 		if (AIFGameState* const GS = GetGameState<AIFGameState>())
 		{
-			GS->SetPlayerRespawnCountdownSeconds(TeamAHeroRespawnSecondsRemaining);
+			GS->SetPlayerRespawnCountdownSeconds(PlayerRespawnSecondsRemaining);
 		}
 	}
 }
 
-void AIFGameMode::ClearTeamAHeroRespawnCountdown()
+void AIFGameMode::ClearPlayerRespawnCountdown()
 {
-	TeamAHeroRespawnSecondsRemaining = 0;
+	PlayerRespawnSecondsRemaining = 0;
 	if (UWorld* const World = GetWorld())
 	{
-		World->GetTimerManager().ClearTimer(TeamAHeroRespawnCountdownTimerHandle);
+		World->GetTimerManager().ClearTimer(PlayerRespawnCountdownTimerHandle);
 	}
 	if (AIFGameState* const GS = GetGameState<AIFGameState>())
 	{
@@ -231,38 +337,35 @@ void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
 		return;
 	}
 
-	const bool bIsTeamBHero = (Hero->GetGenericTeamId().GetId() == IFTeamIds::TeamB);
-	if (!bIsTeamBHero)
+	const uint8 TeamRaw = Hero->GetGenericTeamId().GetId();
+	if (GS->IsFactionEliminated(TeamRaw) || GS->CountTerritoriesOwnedByTeam(FGenericTeamId(TeamRaw)) <= 0)
 	{
-		ClearTeamAHeroRespawnCountdown();
-	}
-
-	if (const AIFTerritory* const RespawnTerritory = GS->FindNearestOwnedTerritoryWithKeep(Hero->GetGenericTeamId(), Hero->GetActorLocation()))
-	{
-		const FTransform SpawnXf = RespawnTerritory->GetHeroRespawnTransform();
-		Hero->RespawnAtCastle(SpawnXf.GetLocation(), SpawnXf.Rotator());
-		if (const UWorld* const World = GetWorld())
-		{
-			if (bIsTeamBHero)
-			{
-				TeamBLastRespawnTimeSeconds = World->GetTimeSeconds();
-			}
-			else
-			{
-				TeamALastRespawnTimeSeconds = World->GetTimeSeconds();
-			}
-		}
 		return;
 	}
 
-	// Symmetric Hero permadeath when no friendly territory has a standing Keep.
-	if (bIsTeamBHero)
+	if (TeamRaw == IFTeamIds::TeamA)
 	{
-		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::EnemyCommanderSlain);
+		ClearPlayerRespawnCountdown();
 	}
-	else
+
+	const AIFTerritory* RespawnTerritory = GS->FindNearestOwnedTerritoryWithKeep(FGenericTeamId(TeamRaw), Hero->GetActorLocation());
+	if (!IsValid(RespawnTerritory))
 	{
-		EndMatch(EIFGameResult::Defeat, EIFMatchEndReason::PlayerSlainWithoutKeep);
+		RespawnTerritory = GS->FindNearestOwnedTerritory(FGenericTeamId(TeamRaw), Hero->GetActorLocation());
+	}
+	if (!IsValid(RespawnTerritory))
+	{
+		return;
+	}
+
+	const FTransform SpawnXf = RespawnTerritory->GetHeroRespawnTransform();
+	Hero->RespawnAtCastle(SpawnXf.GetLocation(), SpawnXf.Rotator());
+	if (const UWorld* const World = GetWorld())
+	{
+		if (FIFHeroRespawnState* const State = HeroRespawnStates.Find(TeamRaw))
+		{
+			State->LastRespawnTimeSeconds = World->GetTimeSeconds();
+		}
 	}
 }
 
@@ -286,10 +389,16 @@ void AIFGameMode::TickTerritoryHealing()
 	}
 
 	const float HealFractionPerTick = TerritoryHealPercentPerSecond * FMath::Max(TerritoryHealIntervalSeconds, 0.25f);
-
-	for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+	if (!IsValid(Registry))
 	{
-		AIFBaseCharacter* const Character = *It;
+		return;
+	}
+
+	TArray<AIFBaseCharacter*> AllCharacters;
+	Registry->GetAllCharacters(AllCharacters);
+	for (AIFBaseCharacter* const Character : AllCharacters)
+	{
 		if (!IsValid(Character) || Character->IsDead())
 		{
 			continue;
@@ -336,21 +445,5 @@ void AIFGameMode::DebugDefeat()
 {
 #if !UE_BUILD_SHIPPING
 	EndMatch(EIFGameResult::Defeat);
-#endif
-}
-
-void AIFGameMode::DebugBuildDuskTemplate(int32 TemplateIndex)
-{
-#if !UE_BUILD_SHIPPING
-	if (UWorld* const World = GetWorld())
-	{
-		if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
-		{
-			Economy->Add(IFTeamIds::TeamB, EIFResourceType::Supplies, 3000);
-			Economy->Add(IFTeamIds::TeamB, EIFResourceType::Power, 1000);
-		}
-		const int32 Built = FIFCommanderBaseBuilder::BuildTemplateSlotsForInspection(World, TemplateIndex);
-		UE_LOG(LogIronField, Log, TEXT("[IF-Debug] DebugBuildDuskTemplate(%d) built %d structures."), TemplateIndex, Built);
-	}
 #endif
 }

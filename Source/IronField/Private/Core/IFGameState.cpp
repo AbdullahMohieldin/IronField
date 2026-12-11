@@ -44,9 +44,7 @@ void AIFGameState::RegisterTerritory(AIFTerritory* Territory)
 	RegisteredTerritories.AddUnique(Territory);
 	Territory->OnTerritoryOwnershipChanged.AddUniqueDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
 
-	int32 TeamA = 0, Neutral = 0, TeamB = 0;
-	GetTerritoryCounts(TeamA, Neutral, TeamB);
-	OnTerritoryCountsChanged.Broadcast(TeamA, Neutral, TeamB);
+	BroadcastTerritoryCounts();
 }
 
 void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
@@ -57,9 +55,7 @@ void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
 	}
 	RegisteredTerritories.RemoveSingleSwap(Territory);
 
-	int32 TeamA = 0, Neutral = 0, TeamB = 0;
-	GetTerritoryCounts(TeamA, Neutral, TeamB);
-	OnTerritoryCountsChanged.Broadcast(TeamA, Neutral, TeamB);
+	BroadcastTerritoryCounts();
 }
 
 int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
@@ -75,37 +71,48 @@ int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
 	return Count;
 }
 
-void AIFGameState::GetTerritoryCounts(int32& OutTeamACount, int32& OutNeutralCount, int32& OutTeamBCount) const
+void AIFGameState::GetTerritoryCountsByTeam(TMap<uint8, int32>& OutCountsByTeam) const
 {
-	OutTeamACount = 0;
-	OutNeutralCount = 0;
-	OutTeamBCount = 0;
+	OutCountsByTeam.Reset();
+	OutCountsByTeam.Add(IFTeamIds::TeamA, 0);
+	OutCountsByTeam.Add(IFTeamIds::TeamB, 0);
+	OutCountsByTeam.Add(IFTeamIds::TeamC, 0);
+	OutCountsByTeam.Add(IFTeamIds::Neutral, 0);
 	for (const TWeakObjectPtr<AIFTerritory>& Ptr : RegisteredTerritories)
 	{
 		if (const AIFTerritory* const Territory = Ptr.Get(); IsValid(Territory))
 		{
 			const uint8 RawTeam = Territory->GetGenericTeamId().GetId();
-			if (RawTeam == IFTeamIds::TeamA)
-			{
-				++OutTeamACount;
-			}
-			else if (RawTeam == IFTeamIds::TeamB)
-			{
-				++OutTeamBCount;
-			}
-			else
-			{
-				++OutNeutralCount;
-			}
+			int32& Count = OutCountsByTeam.FindOrAdd(RawTeam);
+			++Count;
 		}
 	}
 }
 
+void AIFGameState::BroadcastTerritoryCounts()
+{
+	TMap<uint8, int32> CountsByTeam;
+	GetTerritoryCountsByTeam(CountsByTeam);
+	OnTerritoryCountsChanged.Broadcast(
+		CountsByTeam.FindRef(IFTeamIds::TeamA),
+		CountsByTeam.FindRef(IFTeamIds::TeamB),
+		CountsByTeam.FindRef(IFTeamIds::TeamC),
+		CountsByTeam.FindRef(IFTeamIds::Neutral));
+}
+
+void AIFGameState::MarkMatchInitialized()
+{
+	bMatchInitialized = true;
+}
+
+void AIFGameState::MarkFactionEliminated(uint8 TeamId)
+{
+	EliminatedTeams.Add(TeamId);
+}
+
 void AIFGameState::HandleTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
 {
-	int32 TeamA = 0, Neutral = 0, TeamB = 0;
-	GetTerritoryCounts(TeamA, Neutral, TeamB);
-	OnTerritoryCountsChanged.Broadcast(TeamA, Neutral, TeamB);
+	BroadcastTerritoryCounts();
 
 	if (const UWorld* const World = GetWorld())
 	{
@@ -157,6 +164,30 @@ AIFTerritory* AIFGameState::FindNearestOwnedTerritoryWithKeep(FGenericTeamId Tea
 		const AIFStructure* const Keep = Territory->GetActiveKeep();
 		const FVector KeepLocation = IsValid(Keep) ? Keep->GetActorLocation() : Territory->GetHeroRespawnTransform().GetLocation();
 		const float DistSq = FVector::DistSquared(ReferenceLocation, KeepLocation);
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			BestTerritory = Territory;
+		}
+	}
+
+	return BestTerritory;
+}
+
+AIFTerritory* AIFGameState::FindNearestOwnedTerritory(FGenericTeamId TeamID, const FVector& ReferenceLocation) const
+{
+	AIFTerritory* BestTerritory = nullptr;
+	float BestDistSq = MAX_flt;
+
+	for (const TWeakObjectPtr<AIFTerritory>& Ptr : RegisteredTerritories)
+	{
+		AIFTerritory* const Territory = Ptr.Get();
+		if (!IsValid(Territory) || Territory->GetGenericTeamId() != TeamID)
+		{
+			continue;
+		}
+
+		const float DistSq = FVector::DistSquared(ReferenceLocation, Territory->GetActorLocation());
 		if (DistSq < BestDistSq)
 		{
 			BestDistSq = DistSq;

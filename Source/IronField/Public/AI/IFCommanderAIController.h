@@ -30,6 +30,7 @@ public:
 	AIFCommanderAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	void HandleCommanderDied();
+	void DeactivateCommanderAI();
 	void NotifyFriendlyUnitUnderRangedFire(AActor* DamagedActor, AActor* AttackerActor);
 
 	EIFCommanderIntent GetCommittedIntent() const { return CurrentDecision.Intent; }
@@ -56,6 +57,9 @@ protected:
 	TObjectPtr<UIFCommanderPersonalityDataAsset> PersonalityAsset;
 
 private:
+	FGenericTeamId GetMyTeamId() const { return GetGenericTeamId(); }
+	uint8 GetMyTeamIdRaw() const { return GetGenericTeamId().GetId(); }
+
 	struct FCriticalDamageSample
 	{
 		double TimeSeconds = 0.0;
@@ -172,6 +176,8 @@ private:
 	bool bHasHeroMoveGoal = false;
 
 	double MatchStartTimeSeconds = -1.0;
+	double LastRetreatStartTimeSeconds = -1000.0;
+	double LastResumeTimeSeconds = -1000.0;
 	double LastDamageEvalTimeSeconds = -1000.0;
 	double LastBuildFailureLogTimeSeconds = -1000.0;
 	double ExpandBackoffUntilSeconds = -1000.0;

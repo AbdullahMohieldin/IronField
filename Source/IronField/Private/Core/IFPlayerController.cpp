@@ -391,7 +391,17 @@ bool AIFPlayerController::RecruitCombatUnit()
 		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
 		{
 			AIFStructure* const SelectedStructure = IsValid(BuildingSystem) ? BuildingSystem->GetSelectedStructure() : nullptr;
-			return Recruit->RequestRecruit(IFTeamIds::TeamA, EIFRecruitUnitType::CombatUnit, SelectedStructure);
+			// Local player faction (Dawn) owns this controller; derive from the possessed pawn when available.
+			uint8 PlayerTeamRaw = IFTeamIds::TeamA;
+			if (IsValid(GetPawn()))
+			{
+				const FGenericTeamId PawnTeam = IFTeamUtils::GetActorTeamId(GetPawn());
+				if (PawnTeam != FGenericTeamId::NoTeam)
+				{
+					PlayerTeamRaw = PawnTeam.GetId();
+				}
+			}
+			return Recruit->RequestRecruit(PlayerTeamRaw, EIFRecruitUnitType::CombatUnit, SelectedStructure);
 		}
 	}
 	return false;

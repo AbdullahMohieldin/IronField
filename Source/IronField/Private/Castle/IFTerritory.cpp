@@ -73,6 +73,7 @@ AIFTerritory::AIFTerritory()
 	FlagCaptureZone->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
 	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
+	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	FlagCaptureZone->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	FlagCaptureZone->SetGenerateOverlapEvents(true);
 	FlagCaptureZone->SetCanEverAffectNavigation(false);
@@ -123,6 +124,7 @@ void AIFTerritory::BeginPlay()
 		FlagCaptureZone->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
 		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
+		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 		FlagCaptureZone->SetGenerateOverlapEvents(true);
 
 		FlagCaptureZone->OnComponentBeginOverlap.AddUniqueDynamic(this, &AIFTerritory::HandleFlagZoneBeginOverlap);
@@ -557,8 +559,7 @@ void AIFTerritory::StopCaptureTimer()
 void AIFTerritory::TickFlagCapture()
 {
 	// Prune invalid or dead characters so corpses never capture or contest.
-	int32 TeamACount = 0;
-	int32 TeamBCount = 0;
+	TMap<uint8, int32> CountsByTeam;
 	for (auto It = OverlappingCharacters.CreateIterator(); It; ++It)
 	{
 		const AIFBaseCharacter* const Char = It->Get();
@@ -569,13 +570,28 @@ void AIFTerritory::TickFlagCapture()
 		}
 
 		const uint8 CharTeam = Char->GetGenericTeamId().GetId();
-		if (CharTeam == IFTeamIds::TeamA)
+		if (CharTeam == IFTeamIds::Neutral)
 		{
-			++TeamACount;
+			continue;
 		}
-		else if (CharTeam == IFTeamIds::TeamB)
+		int32& TeamCount = CountsByTeam.FindOrAdd(CharTeam);
+		++TeamCount;
+	}
+
+	int32 Top1Count = 0;
+	int32 Top2Count = 0;
+	uint8 TopTeamRaw = IFTeamIds::Neutral;
+	for (const TPair<uint8, int32>& Pair : CountsByTeam)
+	{
+		if (Pair.Value > Top1Count)
 		{
-			++TeamBCount;
+			Top2Count = Top1Count;
+			Top1Count = Pair.Value;
+			TopTeamRaw = Pair.Key;
+		}
+		else if (Pair.Value > Top2Count)
+		{
+			Top2Count = Pair.Value;
 		}
 	}
 
@@ -588,7 +604,7 @@ void AIFTerritory::TickFlagCapture()
 	// - Equal non-zero counts -> Contested (progress frozen, dominant color kept visible).
 	// - Strictly greater count -> Dominant team drains rival progress to 0 first, then fills.
 	// - Empty -> Decays back to 0 and shuts down timer (Zero Idle Tick).
-	if (TeamACount > 0 && TeamACount == TeamBCount)
+	if (Top1Count > 0 && Top1Count == Top2Count)
 	{
 		SetCaptureState(EIFTerritoryCaptureState::Contested);
 		if (CaptureState != PrevState)
@@ -600,13 +616,9 @@ void AIFTerritory::TickFlagCapture()
 	}
 
 	FGenericTeamId DominantTeam = FGenericTeamId(IFTeamIds::Neutral);
-	if (TeamACount > TeamBCount)
+	if (Top1Count > Top2Count)
 	{
-		DominantTeam = FGenericTeamId(IFTeamIds::TeamA);
-	}
-	else if (TeamBCount > TeamACount)
-	{
-		DominantTeam = FGenericTeamId(IFTeamIds::TeamB);
+		DominantTeam = FGenericTeamId(TopTeamRaw);
 	}
 
 	const bool bIsHostileDominant = (DominantTeam != FGenericTeamId::NoTeam) && (DominantTeam != TeamID);

@@ -6,6 +6,7 @@
 #include "Castle/IFTerritory.h"
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
+#include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameState.h"
 #include "Core/IFLog.h"
 #include "Economy/IFEconomyConfig.h"
@@ -23,6 +24,20 @@ namespace
 		EIFResourceType::Supplies,
 		EIFResourceType::Power
 	};
+
+	TArray<uint8> ResolveActiveTeamIds(const UWorld* World)
+	{
+		TArray<uint8> TeamIds;
+		if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(World); IsValid(Registry))
+		{
+			Registry->GetActiveTeamIds(TeamIds);
+		}
+		if (TeamIds.IsEmpty())
+		{
+			TeamIds = { IFTeamIds::TeamA, IFTeamIds::TeamB, IFTeamIds::TeamC };
+		}
+		return TeamIds;
+	}
 }
 
 bool UIFEconomySubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -81,7 +96,7 @@ void UIFEconomySubsystem::InitializeConfig(const UIFEconomyConfig* InConfig)
 	StarvingTeams.Reset();
 
 	const FIFResourceBundle StartingBundle = ActiveConfig->GetStartingBundle();
-	const uint8 Teams[] = { IFTeamIds::TeamA, IFTeamIds::TeamB };
+	const TArray<uint8> Teams = ResolveActiveTeamIds(GetWorld());
 	for (const uint8 TeamId : Teams)
 	{
 		TeamBalances.Add(TeamId, StartingBundle);
@@ -270,7 +285,7 @@ void UIFEconomySubsystem::RefreshAllTeamNetRates()
 		return;
 	}
 
-	const uint8 Teams[] = { IFTeamIds::TeamA, IFTeamIds::TeamB };
+	const TArray<uint8> Teams = ResolveActiveTeamIds(GetWorld());
 	for (const uint8 TeamId : Teams)
 	{
 		EnsureTeamInitialized(TeamId);
@@ -397,7 +412,7 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 
 	++CompletedCycleCount;
 
-	const uint8 Teams[] = { IFTeamIds::TeamA, IFTeamIds::TeamB };
+	const TArray<uint8> Teams = ResolveActiveTeamIds(GetWorld());
 	for (const uint8 TeamId : Teams)
 	{
 		EnsureTeamInitialized(TeamId);

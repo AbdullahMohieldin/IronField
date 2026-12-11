@@ -388,6 +388,7 @@ void AIFUnitCharacter::ActivateRagdollDeath()
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
+		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 		MeshComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 	};

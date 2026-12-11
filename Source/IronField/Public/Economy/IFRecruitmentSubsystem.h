@@ -8,7 +8,6 @@
 #include "UObject/ObjectKey.h"
 #include "IFRecruitmentSubsystem.generated.h"
 
-struct FStreamableHandle;
 class AActor;
 class AIFBaseCharacter;
 class AIFStructure;
@@ -68,7 +67,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	SpawnedUnit);
 
 /**
- * Shared authoritative recruitment subsystem for both TeamA and TeamB.
+ * Shared authoritative recruitment subsystem for every active faction.
  * Supports independent per-producer queues (Barracks for Military units),
  * data-driven unit production definitions extensible to future unit types,
  * safe NavMesh spawning outside producer footprints, and full refund on destruction or spawn failure.
@@ -81,7 +80,6 @@ class IRONFIELD_API UIFRecruitmentSubsystem : public UWorldSubsystem
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
@@ -102,6 +100,7 @@ public:
 	bool CanRecruitById(uint8 TeamId, FName UnitId, AIFStructure* OptionalProducer = nullptr) const;
 
 	bool CancelActiveRecruitment(uint8 TeamId, AIFStructure* Producer);
+	void CancelAllQueuesForTeam(uint8 TeamId);
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Recruitment")
 	bool CancelRecruitment(uint8 TeamId, AIFStructure* Producer, int32 EntryId);
@@ -168,6 +167,7 @@ private:
 	void StopProductionTimer();
 	void TickProduction();
 
+	UClass* ResolveUnitClass(uint8 TeamId, const FIFUnitProductionDefinition& Def) const;
 	bool IsValidProducerForCapability(const AIFStructure* Producer, uint8 TeamId, EIFProductionCapability Capability) const;
 	AIFStructure* ResolveProducerForRequest(uint8 TeamId, EIFProductionCapability Capability, AIFStructure* OptionalProducer) const;
 	bool ComputeSafeSpawnTransform(const AIFStructure& Producer, const FIFUnitProductionDefinition& Def,
@@ -185,7 +185,6 @@ private:
 	TMap<TObjectKey<const AIFStructure>, int32> ProducerRallyCounters;
 	TSet<TWeakObjectPtr<AIFStructure>> BoundProducers;
 	FTimerHandle ProductionTimerHandle;
-	TSharedPtr<FStreamableHandle> UnitClassPreloadHandle;
 
 	static constexpr float ProductionTickIntervalSeconds = 0.25f;
 };
