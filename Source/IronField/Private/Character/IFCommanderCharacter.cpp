@@ -64,8 +64,7 @@ AIFCommanderCharacter::AIFCommanderCharacter(const FObjectInitializer& ObjectIni
 	OverheadWidgetComponent->SetupAttachment(GetRootComponent());
 	OverheadWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
 	OverheadWidgetComponent->SetTickMode(ETickMode::Automatic);
-	OverheadWidgetComponent->SetDrawSize(FVector2D(72.f, 8.f));
-	OverheadWidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, 130.f));
+	// DrawSize and overhead height are authored per Blueprint (BP_Commander* OverheadVitals).
 	OverheadWidgetComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	OverheadWidgetComponent->SetGenerateOverlapEvents(false);
 	OverheadWidgetComponent->SetCastShadow(false);

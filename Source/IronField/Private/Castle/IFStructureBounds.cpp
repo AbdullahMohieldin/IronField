@@ -245,17 +245,12 @@ namespace IFStructureBounds
 	const FIFStructureBlueprintLayout& GetBlueprintLayout(const UIFStructureDataAsset* Data)
 	{
 		static const FIFStructureBlueprintLayout EmptyLayout;
-		if (!IsValid(Data) || Data->StructureClass.IsNull())
+		if (!IsValid(Data) || !IsValid(Data->StructureClassHard))
 		{
 			return EmptyLayout;
 		}
 
-		UClass* StructClass = Data->StructureClass.Get();
-		if (!IsValid(StructClass))
-		{
-			StructClass = Data->StructureClass.LoadSynchronous();
-		}
-		return GetBlueprintLayoutForClass(StructClass);
+		return GetBlueprintLayoutForClass(Data->StructureClassHard);
 	}
 
 	FVector GetFootprintExtent(const UIFStructureDataAsset* Data)

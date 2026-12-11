@@ -11,6 +11,7 @@ class AActor;
 class AIFBaseCharacter;
 class AIFUnitCharacter;
 class UIFCombatantRegistrySubsystem;
+struct FIFUnitAITuningConfig;
 
 UENUM(BlueprintType)
 enum class EIFUnitAIState : uint8
@@ -99,6 +100,7 @@ private:
 	void UpdateFollowHeading(const AActor* Leader);
 	FVector ComputeFollowWorldSlot(const AActor& Leader) const;
 	void IssueApproachMove(AActor& Target, AIFUnitCharacter& Unit);
+	const FIFUnitAITuningConfig& GetAITuning() const;
 	void ResetUnitSpeedToDefault();
 	void SetDesiredFacingYaw(float YawDegrees);
 	void RestoreMovementFacing();

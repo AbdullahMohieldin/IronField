@@ -1,8 +1,11 @@
 #include "Tactical/IFTacticalCameraRig.h"
 
+#include "Tactical/IFTacticalCameraBoundsVolume.h"
+
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -31,6 +34,27 @@ AIFTacticalCameraRig::AIFTacticalCameraRig()
 	TacticalCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("TacticalCamera"));
 	TacticalCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	TacticalCamera->bUsePawnControlRotation = false;
+}
+
+void AIFTacticalCameraRig::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// One-time init scan: derive pan bounds from the first placed bounds volume, if any.
+	bHasCameraBoundsVolume = false;
+	if (UWorld* const World = GetWorld())
+	{
+		for (TActorIterator<AIFTacticalCameraBoundsVolume> It(World); It; ++It)
+		{
+			AIFTacticalCameraBoundsVolume* const Volume = *It;
+			if (IsValid(Volume))
+			{
+				Volume->GetWorldBoundsXY(CameraBoundsVolumeMin, CameraBoundsVolumeMax);
+				bHasCameraBoundsVolume = true;
+				break;
+			}
+		}
+	}
 }
 
 void AIFTacticalCameraRig::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -321,7 +345,12 @@ FVector AIFTacticalCameraRig::ClampLocationToBounds(const FVector& DesiredLocati
 		}
 	}
 
-	if (bUseWorldBoundsClamp)
+	if (bHasCameraBoundsVolume)
+	{
+		Clamped.X = FMath::Clamp(Clamped.X, FMath::Min(CameraBoundsVolumeMin.X, CameraBoundsVolumeMax.X), FMath::Max(CameraBoundsVolumeMin.X, CameraBoundsVolumeMax.X));
+		Clamped.Y = FMath::Clamp(Clamped.Y, FMath::Min(CameraBoundsVolumeMin.Y, CameraBoundsVolumeMax.Y), FMath::Max(CameraBoundsVolumeMin.Y, CameraBoundsVolumeMax.Y));
+	}
+	else if (bUseWorldBoundsClamp)
 	{
 		Clamped.X = FMath::Clamp(Clamped.X, FMath::Min(WorldBoundsMin.X, WorldBoundsMax.X), FMath::Max(WorldBoundsMin.X, WorldBoundsMax.X));
 		Clamped.Y = FMath::Clamp(Clamped.Y, FMath::Min(WorldBoundsMin.Y, WorldBoundsMax.Y), FMath::Max(WorldBoundsMin.Y, WorldBoundsMax.Y));

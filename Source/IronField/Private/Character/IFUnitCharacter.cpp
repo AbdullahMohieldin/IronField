@@ -99,8 +99,7 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 	OverheadWidgetComponent->SetupAttachment(GetRootComponent());
 	OverheadWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
 	OverheadWidgetComponent->SetTickMode(ETickMode::Automatic);
-	OverheadWidgetComponent->SetDrawSize(FVector2D(48.f, 6.f));
-	OverheadWidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, 118.f));
+	// DrawSize and overhead height are authored per Blueprint (BP_Unit_* OverheadVitals).
 	OverheadWidgetComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	OverheadWidgetComponent->SetGenerateOverlapEvents(false);
 	OverheadWidgetComponent->SetCastShadow(false);
@@ -167,11 +166,10 @@ void AIFUnitCharacter::BeginPlay()
 
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
-		Movement->DefaultLandMovementMode = MOVE_Walking;
-		Movement->bAlwaysCheckFloor = false;
-		Movement->MaxSimulationTimeStep = 0.05f;
-		Movement->MaxSimulationIterations = 8;
-		Movement->GetNavMovementProperties()->bUseAccelerationForPaths = true;
+		// Movement values (MaxAcceleration, BrakingDecelerationWalking, GroundFriction,
+		// RotationRate, bAlwaysCheckFloor, DefaultLandMovementMode, simulation limits)
+		// are owned by the constructor + Blueprint defaults; BeginPlay only applies
+		// possession-dependent state below so Blueprint edits always win.
 		if (Movement->MovementMode == MOVE_NavWalking)
 		{
 			Movement->SetMovementMode(MOVE_Walking);
@@ -180,10 +178,6 @@ void AIFUnitCharacter::BeginPlay()
 		Movement->SetAvoidanceEnabled(false);
 		UnscaledDesiredMoveSpeed = DefaultMoveSpeed;
 		Movement->MaxWalkSpeed = UnscaledDesiredMoveSpeed * GetTeamMoveSpeedMultiplier();
-		Movement->MaxAcceleration = 2200.f;
-		Movement->BrakingDecelerationWalking = 2200.f;
-		Movement->GroundFriction = 8.f;
-		Movement->RotationRate = FRotator(0.f, 720.f, 0.f);
 	}
 
 	if (UIFHealthComponent* const Health = GetHealthComponent())

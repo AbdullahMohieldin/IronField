@@ -7,7 +7,11 @@
 
 class AActor;
 class AIFBaseCharacter;
+class AIFCommanderAIController;
+class AIFEconomyBonusZone;
 class AIFStructure;
+
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnAnyStructureDamaged, AIFStructure* /*Structure*/, AActor* /*InstigatorActor*/, float /*DamageAmount*/);
 
 /**
  * Zero-tick world registry of alive combatants (characters + destructible structures) indexed by team.
@@ -26,6 +30,16 @@ public:
 
 	void RegisterStructure(AIFStructure* Structure);
 	void UnregisterStructure(AIFStructure* Structure);
+
+	void RegisterBonusZone(AIFEconomyBonusZone* BonusZone);
+	void UnregisterBonusZone(AIFEconomyBonusZone* BonusZone);
+
+	void RegisterCommanderController(AIFCommanderAIController* Controller, FGenericTeamId TeamId);
+	void UnregisterCommanderController(AIFCommanderAIController* Controller);
+	AIFCommanderAIController* FindCommanderControllerForTeam(FGenericTeamId TeamId) const;
+
+	/** World-scoped structure damage broadcast (replaces the former AIFStructure static delegate). */
+	FOnAnyStructureDamaged OnAnyStructureDamaged;
 
 	static bool IsValidHostileTarget(FGenericTeamId SourceTeamId, const AActor* Candidate);
 
@@ -55,6 +69,10 @@ public:
 		const AActor* IgnoreActor = nullptr) const;
 
 	void GetStructuresForTeam(FGenericTeamId TeamId, TArray<AIFStructure*>& OutStructures) const;
+	void GetAllStructures(TArray<AIFStructure*>& OutStructures) const;
+	void GetCharactersForTeam(FGenericTeamId TeamId, TArray<AIFBaseCharacter*>& OutCharacters) const;
+	void GetAllCharacters(TArray<AIFBaseCharacter*>& OutCharacters) const;
+	void GetBonusZones(TArray<AIFEconomyBonusZone*>& OutBonusZones) const;
 
 	bool FindNearestHostileForRole(
 		const FVector& Origin,
@@ -74,4 +92,6 @@ private:
 
 	TMap<uint8, TArray<TWeakObjectPtr<AIFBaseCharacter>>> CharactersByTeam;
 	TMap<uint8, TArray<TWeakObjectPtr<AIFStructure>>> StructuresByTeam;
+	TArray<TWeakObjectPtr<AIFEconomyBonusZone>> BonusZones;
+	TMap<uint8, TWeakObjectPtr<AIFCommanderAIController>> CommanderControllersByTeam;
 };

@@ -99,7 +99,6 @@ void UIFTacticalCommandComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	RemoveTacticalMappingContext();
 
 	FormationPreviewDecals.Reset();
-	FormationPreviewMaterial = nullptr;
 	FiringArcDecals.Reset();
 
 	if (IsValid(TacticalCameraRig))

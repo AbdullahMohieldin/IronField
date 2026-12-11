@@ -1,5 +1,6 @@
 #include "AI/Commander/IFCommanderBaseBuilder.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/Commander/IFCommanderBuildCatalog.h"
 #include "AI/Commander/IFFortressTemplateDataAsset.h"
 #include "Castle/IFBuildingSnapSolver.h"
@@ -176,9 +177,15 @@ namespace
 			return true;
 		}
 		constexpr float OccupiedRadiusSq = 185.f * 185.f;
-		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (!IsValid(Registry))
 		{
-			const AIFStructure* const Struct = *It;
+			return true;
+		}
+		TArray<AIFStructure*> TeamBStructures;
+		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBStructures);
+		for (const AIFStructure* const Struct : TeamBStructures)
+		{
 			if (IsValid(Struct)
 				&& Struct->IsStructureAlive()
 				&& Struct->GetGenericTeamId().GetId() == IFTeamIds::TeamB
@@ -315,9 +322,15 @@ namespace
 		const float EffectiveRespawnRadiusSq = FMath::Square(bIsPerimeterFortification ? PerimeterRespawnKeepOutRadiusCm : KeepRespawnKeepOutRadiusCm);
 		const float EffectiveBarracksRadiusSq = FMath::Square(bIsPerimeterFortification ? PerimeterBarracksKeepOutRadiusCm : BarracksKeepOutRadiusCm);
 
-		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (!IsValid(Registry))
 		{
-			const AIFStructure* const Struct = *It;
+			return true;
+		}
+		TArray<AIFStructure*> TeamBStructures;
+		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBStructures);
+		for (const AIFStructure* const Struct : TeamBStructures)
+		{
 			if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
 			{
 				continue;
@@ -361,9 +374,15 @@ namespace
 		{
 			return false;
 		}
-		for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (!IsValid(Registry))
 		{
-			const AIFEconomyBonusZone* const Pad = *It;
+			return false;
+		}
+		TArray<AIFEconomyBonusZone*> BonusZones;
+		Registry->GetBonusZones(BonusZones);
+		for (const AIFEconomyBonusZone* const Pad : BonusZones)
+		{
 			if (!IsValid(Pad))
 			{
 				continue;
@@ -391,9 +410,15 @@ namespace
 			return false;
 		}
 
-		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (!IsValid(Registry))
 		{
-			const AIFStructure* const Existing = *It;
+			return false;
+		}
+		TArray<AIFStructure*> AllStructures;
+		Registry->GetAllStructures(AllStructures);
+		for (const AIFStructure* const Existing : AllStructures)
+		{
 			if (!IsValid(Existing) || !Existing->IsStructureAlive())
 			{
 				continue;
@@ -666,9 +691,13 @@ namespace
 		TArray<const AIFEconomyBonusZone*> HomeTeamBPads;
 		TArray<const AIFEconomyBonusZone*> MidTeamBPads;
 
-		for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
+		TArray<AIFEconomyBonusZone*> BonusZones;
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			const AIFEconomyBonusZone* const Pad = *It;
+			Registry->GetBonusZones(BonusZones);
+		}
+		for (const AIFEconomyBonusZone* const Pad : BonusZones)
+		{
 			if (!IsValid(Pad)
 				|| Pad->GetResourceType() != DesiredResource
 				|| Pad->IsOccupiedByEconomyStructure(World))
@@ -1660,9 +1689,15 @@ AIFStructure* FIFCommanderBaseBuilder::TryRepairDamagedStructure(
 	int32 BestPriority = 0;
 	float BestLowestHpPct = 1.f;
 
-	for (TActorIterator<AIFStructure> It(World); It; ++It)
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+	if (!IsValid(Registry))
 	{
-		AIFStructure* const Struct = *It;
+		return nullptr;
+	}
+	TArray<AIFStructure*> TeamBStructures;
+	Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBStructures);
+	for (AIFStructure* const Struct : TeamBStructures)
+	{
 		if (!IsValid(Struct)
 			|| !Struct->IsStructureAlive()
 			|| Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamB

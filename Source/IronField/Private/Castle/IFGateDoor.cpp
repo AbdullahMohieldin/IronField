@@ -41,26 +41,19 @@ AIFGateDoor::AIFGateDoor()
 
 	LeftDoorPivot = CreateDefaultSubobject<USceneComponent>(TEXT("LeftDoorPivot"));
 	LeftDoorPivot->SetupAttachment(VisualRoot);
-	LeftDoorPivot->SetRelativeLocation(FVector(-90.f, 0.f, 0.f));
+	// Pivot offset (±90 cm closed) and leaf mesh transforms/scales are authored in BP_Structure_Gate.
 
 	LeftDoorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LeftDoorMesh"));
 	LeftDoorMesh->SetupAttachment(LeftDoorPivot);
-	LeftDoorMesh->SetRelativeLocation(FVector::ZeroVector);
-	LeftDoorMesh->SetRelativeRotation(FRotator::ZeroRotator);
-	LeftDoorMesh->SetRelativeScale3D(FVector(1.f, 0.88f, 0.99f));
 	LeftDoorMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	LeftDoorMesh->SetGenerateOverlapEvents(false);
 	LeftDoorMesh->SetCanEverAffectNavigation(false);
 
 	RightDoorPivot = CreateDefaultSubobject<USceneComponent>(TEXT("RightDoorPivot"));
 	RightDoorPivot->SetupAttachment(VisualRoot);
-	RightDoorPivot->SetRelativeLocation(FVector(90.f, 0.f, 0.f));
 
 	RightDoorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RightDoorMesh"));
 	RightDoorMesh->SetupAttachment(RightDoorPivot);
-	RightDoorMesh->SetRelativeLocation(FVector::ZeroVector);
-	RightDoorMesh->SetRelativeRotation(FRotator(0.f, 180.f, 0.f));
-	RightDoorMesh->SetRelativeScale3D(FVector(1.f, 0.88f, 0.99f));
 	RightDoorMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	RightDoorMesh->SetGenerateOverlapEvents(false);
 	RightDoorMesh->SetCanEverAffectNavigation(false);
@@ -117,19 +110,15 @@ bool AIFGateDoor::IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshCom
 void AIFGateDoor::GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const
 {
 	Super::GatherStructureAssetPaths(OutAssetPaths);
-	if (!DoorLeafMesh.IsNull())
+	if (IsValid(DoorLeafMeshHard))
 	{
-		OutAssetPaths.AddUnique(DoorLeafMesh.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(FSoftObjectPath(DoorLeafMeshHard->GetPathName()));
 	}
 }
 
 void AIFGateDoor::EnsureDoorLeafMeshes()
 {
-	UStaticMesh* LeafAsset = DoorLeafMesh.Get();
-	if (!IsValid(LeafAsset) && !DoorLeafMesh.IsNull())
-	{
-		LeafAsset = DoorLeafMesh.LoadSynchronous();
-	}
+	UStaticMesh* const LeafAsset = DoorLeafMeshHard;
 	if (!IsValid(LeafAsset))
 	{
 		return;

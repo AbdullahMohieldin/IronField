@@ -27,6 +27,58 @@ enum class EIFUnitRole : uint8
 };
 
 /**
+ * Per-unit-type AI tuning previously hardcoded in IFUnitAIController.cpp.
+ * Header defaults preserve the exact pre-Phase-2a values; Blueprint bases may override per role.
+ */
+USTRUCT(BlueprintType)
+struct IRONFIELD_API FIFUnitAITuningConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Self Defense Radius (cm)"))
+	float SelfDefenseRadius = 520.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Local Reacquire Radius (cm)"))
+	float LocalReacquireRadius = 600.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Explicit Attack Leash (cm)"))
+	float ExplicitAttackLeash = 1150.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Follow Defend Radius (cm)"))
+	float FollowDefendRadius = 550.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Follow Leash Radius (cm)"))
+	float FollowLeashRadius = 750.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Gate Approach Distance (cm)"))
+	float GateApproachDistance = 305.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Follow Repath Distance (cm)"))
+	float FollowRepathDistance = 70.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Approach Repath Distance (cm)"))
+	float ApproachRepathDistance = 70.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Slot Acceptance (cm)"))
+	float SlotAcceptance = 12.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Travel Acceptance (cm)"))
+	float TravelAcceptance = 22.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.01", DisplayName = "Scan Interval (s)"))
+	float ScanInterval = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.01", DisplayName = "Follow Interval (s)"))
+	float FollowInterval = 0.20f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.01", DisplayName = "Combat Interval (s)"))
+	float CombatInterval = 0.10f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.01", DisplayName = "Travel Interval (s)"))
+	float TravelInterval = 0.15f;
+};
+
+/**
  * Data-driven ranged/artillery firing parameters for Marksman and Siege units.
  */
 USTRUCT(BlueprintType)
@@ -151,6 +203,9 @@ public:
 
 	const FIFRangedAttackConfig& GetRangedAttackConfig() const { return RangedAttackConfig; }
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
+	const FIFUnitAITuningConfig& GetAITuningConfig() const { return AITuningConfig; }
+
 	void SetDesiredMoveSpeed(float SpeedCmPerSec);
 	void SetCohesiveMarchSpeedOverride(float SpeedCmPerSec);
 	void ClearCohesiveMarchSpeedOverride();
@@ -201,6 +256,10 @@ protected:
 	/** Ranged and artillery firing parameters (used when UnitRole is Ranged or Siege). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
 	FIFRangedAttackConfig RangedAttackConfig;
+
+	/** Per-unit AI radii, leashes, acceptances, and scan/combat timer intervals (defaults = pre-Phase-2a constants). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI")
+	FIFUnitAITuningConfig AITuningConfig;
 
 	/** Supplies consumed per economy cycle by this unit (stamped from DA_EconomyConfig on spawn). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Economy", meta = (ClampMin = "0"))

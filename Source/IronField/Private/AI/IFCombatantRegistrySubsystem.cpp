@@ -1,6 +1,8 @@
 #include "AI/IFCombatantRegistrySubsystem.h"
 
+#include "AI/IFCommanderAIController.h"
 #include "Character/IFUnitCharacter.h"
+#include "Economy/IFEconomyBonusZone.h"
 
 #include "Algo/Sort.h"
 #include "Castle/IFGateDoor.h"
@@ -132,6 +134,54 @@ void UIFCombatantRegistrySubsystem::UnregisterStructure(AIFStructure* Structure)
 			return !Ptr.IsValid() || Ptr.Get() == Structure;
 		}, EAllowShrinking::No);
 	}
+}
+
+void UIFCombatantRegistrySubsystem::RegisterBonusZone(AIFEconomyBonusZone* BonusZone)
+{
+	if (!IsValid(BonusZone))
+	{
+		return;
+	}
+	BonusZones.RemoveAllSwap([](const TWeakObjectPtr<AIFEconomyBonusZone>& Ptr)
+	{
+		return !Ptr.IsValid();
+	}, EAllowShrinking::No);
+	BonusZones.AddUnique(BonusZone);
+}
+
+void UIFCombatantRegistrySubsystem::UnregisterBonusZone(AIFEconomyBonusZone* BonusZone)
+{
+	BonusZones.RemoveAllSwap([BonusZone](const TWeakObjectPtr<AIFEconomyBonusZone>& Ptr)
+	{
+		return !Ptr.IsValid() || Ptr.Get() == BonusZone;
+	}, EAllowShrinking::No);
+}
+
+void UIFCombatantRegistrySubsystem::RegisterCommanderController(AIFCommanderAIController* Controller, FGenericTeamId TeamId)
+{
+	if (!IsValid(Controller))
+	{
+		return;
+	}
+	UnregisterCommanderController(Controller);
+	CommanderControllersByTeam.Add(TeamId.GetId(), Controller);
+}
+
+void UIFCombatantRegistrySubsystem::UnregisterCommanderController(AIFCommanderAIController* Controller)
+{
+	for (TPair<uint8, TWeakObjectPtr<AIFCommanderAIController>>& Pair : CommanderControllersByTeam)
+	{
+		if (Pair.Value.Get() == Controller)
+		{
+			Pair.Value.Reset();
+		}
+	}
+}
+
+AIFCommanderAIController* UIFCombatantRegistrySubsystem::FindCommanderControllerForTeam(FGenericTeamId TeamId) const
+{
+	const TWeakObjectPtr<AIFCommanderAIController>* const Found = CommanderControllersByTeam.Find(TeamId.GetId());
+	return Found ? Found->Get() : nullptr;
 }
 
 bool UIFCombatantRegistrySubsystem::IsValidHostileTarget(FGenericTeamId SourceTeamId, const AActor* Candidate)
@@ -365,6 +415,70 @@ void UIFCombatantRegistrySubsystem::GetStructuresForTeam(FGenericTeamId TeamId, 
 		if (AIFStructure* const Struct = Ptr.Get(); IsValid(Struct) && Struct->IsStructureAlive())
 		{
 			OutStructures.Add(Struct);
+		}
+	}
+}
+
+void UIFCombatantRegistrySubsystem::GetAllStructures(TArray<AIFStructure*>& OutStructures) const
+{
+	OutStructures.Reset();
+	for (const TPair<uint8, TArray<TWeakObjectPtr<AIFStructure>>>& Pair : StructuresByTeam)
+	{
+		OutStructures.Reserve(OutStructures.Num() + Pair.Value.Num());
+		for (const TWeakObjectPtr<AIFStructure>& Ptr : Pair.Value)
+		{
+			if (AIFStructure* const Struct = Ptr.Get(); IsValid(Struct) && Struct->IsStructureAlive())
+			{
+				OutStructures.Add(Struct);
+			}
+		}
+	}
+}
+
+void UIFCombatantRegistrySubsystem::GetCharactersForTeam(FGenericTeamId TeamId, TArray<AIFBaseCharacter*>& OutCharacters) const
+{
+	OutCharacters.Reset();
+	const TArray<TWeakObjectPtr<AIFBaseCharacter>>* const TeamList = CharactersByTeam.Find(TeamId.GetId());
+	if (!TeamList)
+	{
+		return;
+	}
+
+	OutCharacters.Reserve(TeamList->Num());
+	for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : *TeamList)
+	{
+		if (AIFBaseCharacter* const Char = Ptr.Get(); IsValid(Char) && Char->IsAlive())
+		{
+			OutCharacters.Add(Char);
+		}
+	}
+}
+
+void UIFCombatantRegistrySubsystem::GetAllCharacters(TArray<AIFBaseCharacter*>& OutCharacters) const
+{
+	OutCharacters.Reset();
+	for (const TPair<uint8, TArray<TWeakObjectPtr<AIFBaseCharacter>>>& Pair : CharactersByTeam)
+	{
+		OutCharacters.Reserve(OutCharacters.Num() + Pair.Value.Num());
+		for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : Pair.Value)
+		{
+			if (AIFBaseCharacter* const Char = Ptr.Get(); IsValid(Char) && Char->IsAlive())
+			{
+				OutCharacters.Add(Char);
+			}
+		}
+	}
+}
+
+void UIFCombatantRegistrySubsystem::GetBonusZones(TArray<AIFEconomyBonusZone*>& OutBonusZones) const
+{
+	OutBonusZones.Reset();
+	OutBonusZones.Reserve(BonusZones.Num());
+	for (const TWeakObjectPtr<AIFEconomyBonusZone>& Ptr : BonusZones)
+	{
+		if (AIFEconomyBonusZone* const Zone = Ptr.Get(); IsValid(Zone))
+		{
+			OutBonusZones.Add(Zone);
 		}
 	}
 }

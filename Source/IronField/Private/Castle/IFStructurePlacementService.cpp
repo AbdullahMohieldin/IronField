@@ -109,11 +109,7 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 		}
 	}
 
-	UClass* StructureClass = StructureData->StructureClass.Get();
-	if (!IsValid(StructureClass) && !StructureData->StructureClass.IsNull())
-	{
-		StructureClass = StructureData->StructureClass.LoadSynchronous();
-	}
+	UClass* StructureClass = StructureData->StructureClassHard;
 	if (!IsValid(StructureClass))
 	{
 		StructureClass = AIFStructure::StaticClass();

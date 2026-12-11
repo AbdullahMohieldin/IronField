@@ -1,7 +1,5 @@
 #include "Castle/IFStructure.h"
 
-AIFStructure::FOnAnyStructureDamaged AIFStructure::OnAnyStructureDamaged;
-
 #include "AI/IFCombatantRegistrySubsystem.h"
 
 #include "AI/NavigationSystemBase.h"
@@ -80,8 +78,7 @@ AIFStructure::AIFStructure()
 	OverheadWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("OverheadVitals"));
 	OverheadWidgetComponent->SetupAttachment(StructureRoot);
 	OverheadWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
-	OverheadWidgetComponent->SetDrawSize(FVector2D(76.f, 7.f));
-	OverheadWidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, 340.f));
+	// DrawSize and overhead height are authored per Blueprint (BP_Structure_* OverheadVitals).
 	OverheadWidgetComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	OverheadWidgetComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
 	OverheadWidgetComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
@@ -733,7 +730,13 @@ float AIFStructure::TakeDamage(
 	const float AppliedDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
 	if (AppliedDamage > 0.f)
 	{
-		OnAnyStructureDamaged.Broadcast(this, InstigatorActor, AppliedDamage);
+		if (UWorld* const World = GetWorld())
+		{
+			if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+			{
+				Registry->OnAnyStructureDamaged.Broadcast(this, InstigatorActor, AppliedDamage);
+			}
+		}
 	}
 	return AppliedDamage;
 }

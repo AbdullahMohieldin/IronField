@@ -36,6 +36,7 @@ public:
 	bool IsTacticalCameraActive() const { return bIsTacticalActive; }
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Tactical|Camera")
@@ -145,4 +146,9 @@ private:
 
 	bool bIsTacticalActive = false;
 	bool bNeedsInitialGroundTrace = false;
+
+	/** Cached XY rectangle from the first placed AIFTacticalCameraBoundsVolume (resolved once in BeginPlay). */
+	bool bHasCameraBoundsVolume = false;
+	FVector2D CameraBoundsVolumeMin = FVector2D::ZeroVector;
+	FVector2D CameraBoundsVolumeMax = FVector2D::ZeroVector;
 };

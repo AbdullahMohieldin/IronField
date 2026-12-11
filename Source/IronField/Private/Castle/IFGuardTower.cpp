@@ -11,17 +11,11 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 
-namespace
-{
-	// The emitter cap on SM_Citadel_GuardTower is 640 cm high.
-	constexpr float DefaultMuzzleHeightCm = 664.f;
-}
-
 AIFGuardTower::AIFGuardTower()
 {
 	MuzzlePoint = CreateDefaultSubobject<USceneComponent>(TEXT("MuzzlePoint"));
 	MuzzlePoint->SetupAttachment(VisualRoot);
-	MuzzlePoint->SetRelativeLocation(FVector(0.f, 0.f, DefaultMuzzleHeightCm));
+	// Muzzle height (664 cm, emitter cap on SM_Citadel_GuardTower) is authored on BP_Structure_GuardTower's MuzzlePoint.
 
 	ProjectileClass = AIFTowerProjectile::StaticClass();
 }
@@ -152,9 +146,10 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		return A.Key < B.Key;
 	});
 
+	// MuzzlePoint is a native subobject and always valid on spawned towers; actor origin is only a defensive fallback.
 	const FVector MuzzleLocation = IsValid(MuzzlePoint)
 		? MuzzlePoint->GetComponentLocation()
-		: GetActorTransform().TransformPosition(FVector(0.f, 0.f, DefaultMuzzleHeightCm));
+		: GetActorLocation();
 	AIFBaseCharacter* BestTarget = nullptr;
 
 	TArray<AIFStructure*> FriendlyStructures;

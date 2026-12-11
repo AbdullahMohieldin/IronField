@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 #include "Economy/IFEconomyTypes.h"
 #include "GameFramework/Actor.h"
-#include "UObject/SoftObjectPtr.h"
 #include "IFEconomyBonusZone.generated.h"
 
 class AIFStructure;
@@ -59,6 +58,7 @@ public:
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Economy|BonusZone")
 	TObjectPtr<UBoxComponent> ZoneBounds;
@@ -74,21 +74,21 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy|Bonus Pad", meta = (ClampMin = "1.0", DisplayName = "Yield Multiplier"))
 	float Multiplier = 1.75f;
 
-	/** Optional Supplies pad mesh override; leave unset when PadVisualMesh is authored directly in the Blueprint. */
+	/** Optional Supplies pad mesh override (hard reference); leave unset when PadVisualMesh is authored directly in the Blueprint. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
-	TSoftObjectPtr<UStaticMesh> SuppliesPadMesh;
+	TObjectPtr<UStaticMesh> SuppliesPadMeshHard;
 
-	/** Optional Power pad mesh override; leave unset when PadVisualMesh is authored directly in the Blueprint. */
+	/** Optional Power pad mesh override (hard reference); leave unset when PadVisualMesh is authored directly in the Blueprint. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
-	TSoftObjectPtr<UStaticMesh> PowerPadMesh;
+	TObjectPtr<UStaticMesh> PowerPadMeshHard;
 
 	/** Saved Material Instance applied to the PadGlow slot when ResourceType is Supplies. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Bonus Pad|Visuals")
-	TSoftObjectPtr<UMaterialInterface> SuppliesPadGlowMaterial;
+	TObjectPtr<UMaterialInterface> SuppliesPadGlowMaterialHard;
 
 	/** Saved Material Instance applied to the PadGlow slot when ResourceType is Power. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Bonus Pad|Visuals")
-	TSoftObjectPtr<UMaterialInterface> PowerPadGlowMaterial;
+	TObjectPtr<UMaterialInterface> PowerPadGlowMaterialHard;
 
 	/** Base emissive strength for the pad glow material (scaled up during build-mode highlight). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals", meta = (ClampMin = "0.0"))

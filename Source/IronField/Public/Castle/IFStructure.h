@@ -38,9 +38,6 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Structure|Events")
 	FOnStructureDestroyed OnStructureDestroyed;
 
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnAnyStructureDamaged, AIFStructure* /*Structure*/, AActor* /*InstigatorActor*/, float /*DamageAmount*/);
-	static FOnAnyStructureDamaged OnAnyStructureDamaged;
-
 	// Initializes spawned structure from data, team, and owning territory before BeginPlay.
 	void InitializeStructure(
 		UIFStructureDataAsset* InStructureData,

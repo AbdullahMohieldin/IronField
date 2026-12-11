@@ -1,27 +1,7 @@
 #include "Economy/IFEconomyConfig.h"
 
 #include "Castle/IFStructureDataAsset.h"
-
-namespace
-{
-	FIFResourceBundle GetFallbackStructureCost(EIFStructureType StructureType)
-	{
-		FIFResourceBundle Cost;
-		switch (StructureType)
-		{
-		case EIFStructureType::WallSegment: Cost.Supplies = 20;  Cost.Power = 0;  break;
-		case EIFStructureType::WallCorner:  Cost.Supplies = 25;  Cost.Power = 0;  break;
-		case EIFStructureType::Gate:        Cost.Supplies = 40;  Cost.Power = 0;  break;
-		case EIFStructureType::GuardTower:  Cost.Supplies = 60;  Cost.Power = 25; break;
-		case EIFStructureType::Keep:        Cost.Supplies = 200; Cost.Power = 50; break;
-		case EIFStructureType::Farm:        Cost.Supplies = 70;  Cost.Power = 0;  break;
-		case EIFStructureType::GoldMine:    Cost.Supplies = 80;  Cost.Power = 0;  break;
-		case EIFStructureType::Barracks:    Cost.Supplies = 100; Cost.Power = 20; break;
-		default:                            break;
-		}
-		return Cost;
-	}
-}
+#include "Core/IFLog.h"
 
 FIFResourceBundle UIFEconomyConfig::GetStartingBundle() const
 {
@@ -44,7 +24,12 @@ FIFResourceBundle UIFEconomyConfig::GetStructureCost(EIFStructureType StructureT
 		}
 	}
 
-	return GetFallbackStructureCost(StructureType);
+	// Every DA_Structure_* asset carries a non-zero BuildCost; a zero here is an authoring error, never a free structure.
+	ensureMsgf(false, TEXT("GetStructureCost: missing/zero BuildCost for structure type %d (StructureData=%s). Author BuildCost on the DA_Structure asset."),
+		static_cast<int32>(StructureType), StructureData ? *StructureData->GetName() : TEXT("null"));
+	UE_LOG(LogIronField, Error, TEXT("GetStructureCost: missing/zero BuildCost for structure type %d. Author BuildCost on the DA_Structure asset."),
+		static_cast<int32>(StructureType));
+	return FIFResourceBundle();
 }
 
 FName UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType UnitType)

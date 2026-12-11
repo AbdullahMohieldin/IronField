@@ -4,7 +4,6 @@
 #include "Castle/IFCastleTypes.h"
 #include "Economy/IFEconomyTypes.h"
 #include "Engine/DataAsset.h"
-#include "UObject/SoftObjectPtr.h"
 #include "IFStructureDataAsset.generated.h"
 
 class AIFStructure;
@@ -28,9 +27,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure")
 	FText DisplayName;
 
-	/** Blueprint actor class spawned when built. Owns the static mesh, collision boxes, snap connectors, and overhead bar placement. */
+	/** Blueprint actor class spawned when built. Owns the static mesh, collision boxes, snap connectors, and overhead bar placement. Hard reference: loads with the asset, no runtime sync load. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure")
-	TSoftClassPtr<AIFStructure> StructureClass;
+	TSubclassOf<AIFStructure> StructureClassHard;
 
 	/** Maximum hit points of the structure when built at full health (HP). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Stats", meta = (ClampMin = "1.0", DisplayName = "Max Health (HP)"))

@@ -150,10 +150,7 @@ void UIFBuildingComponent::EnsureBuildableStructuresLoaded()
 		if (IsValid(LoadedData))
 		{
 			LoadedBuildableStructures.Add(LoadedData);
-			if (!LoadedData->StructureClass.IsNull() && !IsValid(LoadedData->StructureClass.Get()))
-			{
-				StructureClassPaths.AddUnique(LoadedData->StructureClass.ToSoftObjectPath());
-			}
+			// StructureClassHard is a hard reference: the class loads with the asset, no async preload needed.
 		}
 	}
 
@@ -349,10 +346,6 @@ bool UIFBuildingComponent::BeginBuildPlacementInternal(UIFStructureDataAsset* St
 		InRelocatingStructure->OnStructureDestroyed.AddUniqueDynamic(this, &UIFBuildingComponent::HandleRelocatingStructureDestroyed);
 	}
 
-	if (!StructureData->StructureClass.IsNull() && !IsValid(StructureData->StructureClass.Get()))
-	{
-		StructureData->StructureClass.LoadSynchronous();
-	}
 	ResolveGhostMaterials();
 
 	if (AIFPlacementGhost* const Ghost = EnsurePlacementGhostSpawned())

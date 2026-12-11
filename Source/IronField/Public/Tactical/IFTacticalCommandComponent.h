@@ -185,10 +185,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Formation", meta = (ClampMin = "10.0"))
 	float FormationPreviewRadiusCm = 36.f;
 
-	/** Procedural ground-projected decal material showing ranged/siege firing arc and min/max range. */
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
-	TSoftObjectPtr<UMaterialInterface> FiringArcMaterial;
-
 	/** Saved Material Instance for formation slot preview decals. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Tactical|Indicators")
 	TSoftObjectPtr<UMaterialInterface> SlotPreviewMaterial;
@@ -200,14 +196,6 @@ protected:
 	/** Saved Material Instance for Siege unit firing arc decals. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Tactical|Indicators")
 	TSoftObjectPtr<UMaterialInterface> SiegeRangeConeMaterial;
-
-	/** Tint color for the Marksman (Ranged) firing arc decal. */
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
-	FLinearColor RangedFiringArcColor = FLinearColor(0.12f, 0.84f, 1.0f, 1.0f);
-
-	/** Tint color for the Siege artillery firing arc decal. */
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Firing Arc")
-	FLinearColor SiegeFiringArcColor = FLinearColor(1.0f, 0.66f, 0.14f, 1.0f);
 
 	/** Vertical projection depth for the terrain-hugging firing arc decal (cm). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Tactical|Firing Arc", meta = (ClampMin = "100.0", DisplayName = "Firing Arc Projection Depth (cm)"))
@@ -333,9 +321,6 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UDecalComponent>> FormationPreviewDecals;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> FormationPreviewMaterial;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UIFTacticalHUDWidget> TacticalHUDWidget;

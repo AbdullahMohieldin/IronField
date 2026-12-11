@@ -1,5 +1,6 @@
 #include "Economy/IFEconomyBonusZone.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "Castle/IFStructure.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -50,7 +51,26 @@ void AIFEconomyBonusZone::OnConstruction(const FTransform& Transform)
 void AIFEconomyBonusZone::BeginPlay()
 {
 	Super::BeginPlay();
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->RegisterBonusZone(this);
+		}
+	}
 	ApplyPadVisuals();
+}
+
+void AIFEconomyBonusZone::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->UnregisterBonusZone(this);
+		}
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void AIFEconomyBonusZone::SetResourceType(EIFResourceType InType)
@@ -81,16 +101,21 @@ bool AIFEconomyBonusZone::IsOccupiedByEconomyStructure(const UWorld* World, cons
 		return false;
 	}
 
-	for (TActorIterator<AIFEconomyStructure> It(World); It; ++It)
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 	{
-		const AIFEconomyStructure* const EconStruct = *It;
-		if (!IsValid(EconStruct) || EconStruct == IgnoredStructure || !EconStruct->IsStructureAlive())
+		TArray<AIFStructure*> Structures;
+		Registry->GetAllStructures(Structures);
+		for (const AIFStructure* const Struct : Structures)
 		{
-			continue;
-		}
-		if (ContainsPoint2D(EconStruct->GetActorLocation()))
-		{
-			return true;
+			const AIFEconomyStructure* const EconStruct = Cast<AIFEconomyStructure>(Struct);
+			if (!IsValid(EconStruct) || EconStruct == IgnoredStructure)
+			{
+				continue;
+			}
+			if (ContainsPoint2D(EconStruct->GetActorLocation()))
+			{
+				return true;
+			}
 		}
 	}
 
@@ -113,19 +138,16 @@ void AIFEconomyBonusZone::ApplyPadVisuals()
 		return;
 	}
 
-	const TSoftObjectPtr<UStaticMesh>& DesiredMeshRef = (ResourceType == EIFResourceType::Power)
-		? PowerPadMesh
-		: SuppliesPadMesh;
+	UStaticMesh* const DesiredMesh = (ResourceType == EIFResourceType::Power)
+		? PowerPadMeshHard
+		: SuppliesPadMeshHard;
 
-	if (!DesiredMeshRef.IsNull())
+	if (IsValid(DesiredMesh))
 	{
-		if (UStaticMesh* const LoadedMesh = DesiredMeshRef.LoadSynchronous(); IsValid(LoadedMesh))
+		if (PadVisualMesh->GetStaticMesh() != DesiredMesh)
 		{
-			if (PadVisualMesh->GetStaticMesh() != LoadedMesh)
-			{
-				PadVisualMesh->SetStaticMesh(LoadedMesh);
-				PadGlowMID = nullptr;
-			}
+			PadVisualMesh->SetStaticMesh(DesiredMesh);
+			PadGlowMID = nullptr;
 		}
 	}
 
@@ -136,26 +158,23 @@ void AIFEconomyBonusZone::ApplyPadVisuals()
 		GlowSlotIndex = (MatCount > 0) ? (MatCount - 1) : 0;
 	}
 
-	const TSoftObjectPtr<UMaterialInterface>& SavedMatRef = (ResourceType == EIFResourceType::Power)
-		? PowerPadGlowMaterial
-		: SuppliesPadGlowMaterial;
-	if (!SavedMatRef.IsNull())
+	UMaterialInterface* const SavedMat = (ResourceType == EIFResourceType::Power)
+		? PowerPadGlowMaterialHard
+		: SuppliesPadGlowMaterialHard;
+	if (IsValid(SavedMat))
 	{
-		if (UMaterialInterface* const SavedMat = SavedMatRef.LoadSynchronous(); IsValid(SavedMat))
-		{
-			PadGlowMID = nullptr;
-			PadVisualMesh->SetMaterial(GlowSlotIndex, SavedMat);
-			RefreshHighlightVisual();
-		}
+		PadGlowMID = nullptr;
+		PadVisualMesh->SetMaterial(GlowSlotIndex, SavedMat);
+		RefreshHighlightVisual();
 	}
 }
 
 void AIFEconomyBonusZone::RefreshHighlightVisual()
 {
-	const TSoftObjectPtr<UMaterialInterface>& SavedMatRef = (ResourceType == EIFResourceType::Power)
-		? PowerPadGlowMaterial
-		: SuppliesPadGlowMaterial;
-	if (SavedMatRef.IsNull() || !IsValid(PadVisualMesh))
+	UMaterialInterface* const SavedMat = (ResourceType == EIFResourceType::Power)
+		? PowerPadGlowMaterialHard
+		: SuppliesPadGlowMaterialHard;
+	if (!IsValid(SavedMat) || !IsValid(PadVisualMesh))
 	{
 		return;
 	}
@@ -165,12 +184,6 @@ void AIFEconomyBonusZone::RefreshHighlightVisual()
 	{
 		const int32 MatCount = PadVisualMesh->GetNumMaterials();
 		GlowSlotIndex = (MatCount > 0) ? (MatCount - 1) : 0;
-	}
-
-	UMaterialInterface* const SavedMat = SavedMatRef.Get();
-	if (!IsValid(SavedMat))
-	{
-		return;
 	}
 
 	if (HighlightState == EIFBonusPadHighlightState::Normal)

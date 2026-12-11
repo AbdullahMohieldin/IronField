@@ -67,9 +67,16 @@ namespace
 			return true;
 		}
 		const FVector ZoneLoc = Zone->GetActorLocation();
-		for (TActorIterator<AIFEconomyStructure> It(World); It; ++It)
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (!IsValid(Registry))
 		{
-			const AIFEconomyStructure* const EcoStruct = *It;
+			return true;
+		}
+		TArray<AIFStructure*> Structures;
+		Registry->GetAllStructures(Structures);
+		for (const AIFStructure* const Struct : Structures)
+		{
+			const AIFEconomyStructure* const EcoStruct = Cast<AIFEconomyStructure>(Struct);
 			if (!IsValid(EcoStruct) || !EcoStruct->IsStructureAlive())
 			{
 				continue;
@@ -115,9 +122,15 @@ namespace
 			return nullptr;
 		}
 		const AIFStructure* FallbackKeep = nullptr;
-		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (!IsValid(Registry))
 		{
-			const AIFStructure* const Struct = *It;
+			return nullptr;
+		}
+		TArray<AIFStructure*> TeamStructures;
+		Registry->GetStructuresForTeam(FGenericTeamId(TeamId), TeamStructures);
+		for (const AIFStructure* const Struct : TeamStructures)
+		{
 			if (IsValid(Struct)
 				&& Struct->IsStructureAlive()
 				&& Struct->GetGenericTeamId().GetId() == TeamId
@@ -146,9 +159,16 @@ namespace
 		const float RadiusSq = FMath::Square(FMath::Max(RadiusCm, 100.f));
 		float Power = 0.f;
 
-		for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (!IsValid(Registry))
 		{
-			const AIFBaseCharacter* const Char = *It;
+			return 0.f;
+		}
+
+		TArray<AIFBaseCharacter*> TeamACharacters;
+		Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamACharacters);
+		for (const AIFBaseCharacter* const Char : TeamACharacters)
+		{
 			if (!IsValid(Char) || Char->IsDead() || Char->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
 			{
 				continue;
@@ -159,9 +179,10 @@ namespace
 			}
 		}
 
-		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		TArray<AIFStructure*> TeamAStructures;
+		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamAStructures);
+		for (const AIFStructure* const Struct : TeamAStructures)
 		{
-			const AIFStructure* const Struct = *It;
 			if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
 			{
 				continue;
@@ -209,9 +230,15 @@ namespace
 		const float RadiusSq = FMath::Square(RadiusCm);
 		AIFStructure* BestTower = nullptr;
 		float BestDistSq = TNumericLimits<float>::Max();
-		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (!IsValid(Registry))
 		{
-			AIFStructure* const Struct = *It;
+			return nullptr;
+		}
+		TArray<AIFStructure*> TeamAStructures;
+		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamAStructures);
+		for (AIFStructure* const Struct : TeamAStructures)
+		{
 			if (!IsValid(Struct)
 				|| !Struct->IsStructureAlive()
 				|| Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamA
@@ -265,6 +292,14 @@ void AIFCommanderAIController::OnPossess(APawn* InPawn)
 	else
 	{
 		SetGenericTeamId(FGenericTeamId(IFTeamIds::TeamB));
+	}
+
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->RegisterCommanderController(this, GetGenericTeamId());
+		}
 	}
 
 	if (UPathFollowingComponent* const PathComp = GetPathFollowingComponent())
@@ -353,6 +388,13 @@ void AIFCommanderAIController::OnPossess(APawn* InPawn)
 
 void AIFCommanderAIController::OnUnPossess()
 {
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->UnregisterCommanderController(this);
+		}
+	}
 	StopStrategicTimer();
 	StopHeroCombatTimer();
 	UnbindStrategicEvents();
@@ -372,6 +414,13 @@ void AIFCommanderAIController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		BuilderPreloadHandle->CancelHandle();
 		BuilderPreloadHandle.Reset();
+	}
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->UnregisterCommanderController(this);
+		}
 	}
 	StopStrategicTimer();
 	StopHeroCombatTimer();
@@ -424,9 +473,15 @@ void AIFCommanderAIController::NotifyFriendlyUnitUnderRangedFire(AActor* Damaged
 	TArray<AIFUnitCharacter*> FreeInRangeSupport;
 	int32 NearbyCommittedCount = 0;
 
-	for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+	TArray<AIFBaseCharacter*> TeamBCharacters;
+	if (IsValid(Registry))
 	{
-		AIFUnitCharacter* const Unit = *It;
+		Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBCharacters);
+	}
+	for (AIFBaseCharacter* const Char : TeamBCharacters)
+	{
+		AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
 		if (!IsValid(Unit) || Unit->IsDead() || Unit->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
 		{
 			continue;
@@ -585,8 +640,14 @@ void AIFCommanderAIController::BindStrategicEvents()
 {
 	UnbindStrategicEvents();
 
-	StructureDamagedDelegateHandle = AIFStructure::OnAnyStructureDamaged.AddUObject(
-		this, &AIFCommanderAIController::HandleStructureDamaged);
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			StructureDamagedDelegateHandle = Registry->OnAnyStructureDamaged.AddUObject(
+				this, &AIFCommanderAIController::HandleStructureDamaged);
+		}
+	}
 
 	if (AIFCommanderCharacter* const Commander = Cast<AIFCommanderCharacter>(GetPawn()))
 	{
@@ -600,7 +661,13 @@ void AIFCommanderAIController::UnbindStrategicEvents()
 {
 	if (StructureDamagedDelegateHandle.IsValid())
 	{
-		AIFStructure::OnAnyStructureDamaged.Remove(StructureDamagedDelegateHandle);
+		if (UWorld* const World = GetWorld())
+		{
+			if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+			{
+				Registry->OnAnyStructureDamaged.Remove(StructureDamagedDelegateHandle);
+			}
+		}
 		StructureDamagedDelegateHandle.Reset();
 	}
 
@@ -894,9 +961,14 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 	TArray<FVector> FriendlyStructureAnchors;
 	int32 EnemyDefenseCount = 0;
 	bool bFoundKeep = false;
-	for (TActorIterator<AIFStructure> It(World); It; ++It)
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+	TArray<AIFStructure*> AllStructures;
+	if (IsValid(Registry))
 	{
-		const AIFStructure* const Struct = *It;
+		Registry->GetAllStructures(AllStructures);
+	}
+	for (const AIFStructure* const Struct : AllStructures)
+	{
 		if (!IsValid(Struct) || !Struct->IsStructureAlive())
 		{
 			continue;
@@ -968,9 +1040,13 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		}
 	}
 
-	for (TActorIterator<AIFEconomyBonusZone> ZoneIt(World); ZoneIt; ++ZoneIt)
+	TArray<AIFEconomyBonusZone*> BonusZones;
+	if (IsValid(Registry))
 	{
-		const AIFEconomyBonusZone* const Zone = *ZoneIt;
+		Registry->GetBonusZones(BonusZones);
+	}
+	for (const AIFEconomyBonusZone* const Zone : BonusZones)
+	{
 		if (!IsValid(Zone) || IsBonusZoneOccupied(World, Zone))
 		{
 			continue;
@@ -1015,9 +1091,13 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		return false;
 	};
 
-	for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+	TArray<AIFBaseCharacter*> AllCharacters;
+	if (IsValid(Registry))
 	{
-		const AIFBaseCharacter* const Char = *It;
+		Registry->GetAllCharacters(AllCharacters);
+	}
+	for (const AIFBaseCharacter* const Char : AllCharacters)
+	{
 		if (!IsValid(Char) || Char->IsDead())
 		{
 			continue;
@@ -1112,9 +1192,15 @@ int32 AIFCommanderAIController::CountAliveEnemyFortifications() const
 		return 0;
 	}
 	int32 Count = 0;
-	for (TActorIterator<AIFStructure> It(World); It; ++It)
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+	if (!IsValid(Registry))
 	{
-		const AIFStructure* const Struct = *It;
+		return 0;
+	}
+	TArray<AIFStructure*> TeamAStructures;
+	Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamAStructures);
+	for (const AIFStructure* const Struct : TeamAStructures)
+	{
 		if (IsValid(Struct)
 			&& Struct->IsStructureAlive()
 			&& Struct->GetGenericTeamId().GetId() == IFTeamIds::TeamA
@@ -1397,6 +1483,7 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 	{
 		return Plan;
 	}
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
 
 	const AIFStructure* const TeamBKeep = FindTeamKeep(World, IFTeamIds::TeamB);
 	const FVector KeepLoc = IsValid(TeamBKeep) ? TeamBKeep->GetActorLocation() : FVector(2940.f, 0.f, 140.f);
@@ -1423,9 +1510,13 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		float BestDistSq = TNumericLimits<float>::Max();
 		const float ThreatRadiusSq = FMath::Square(Config.LocalThreatRadiusCm + 400.f);
 
-		for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+		TArray<AIFBaseCharacter*> TeamACharacters;
+		if (IsValid(Registry))
 		{
-			AIFBaseCharacter* const Char = *It;
+			Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamACharacters);
+		}
+		for (AIFBaseCharacter* const Char : TeamACharacters)
+		{
 			if (!IsValid(Char) || Char->IsDead() || Char->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
 			{
 				continue;
@@ -1457,9 +1548,13 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 			int32 StandingDefenseTowers = 0;
 			const AIFGateDoor* NearestGate = nullptr;
 			float NearestGateToThreatSq = TNumericLimits<float>::Max();
-			for (TActorIterator<AIFStructure> StructIt(World); StructIt; ++StructIt)
+			TArray<AIFStructure*> TeamBStructures;
+			if (IsValid(Registry))
 			{
-				const AIFStructure* const Struct = *StructIt;
+				Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBStructures);
+			}
+			for (const AIFStructure* const Struct : TeamBStructures)
+			{
 				if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
 				{
 					continue;
@@ -1485,9 +1580,14 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 
 			float SumDefenderHp = 0.f;
 			int32 AliveDefenders = 0;
-			for (TActorIterator<AIFUnitCharacter> UnitIt(World); UnitIt; ++UnitIt)
+			TArray<AIFBaseCharacter*> TeamBCharacters;
+			if (IsValid(Registry))
 			{
-				const AIFUnitCharacter* const Unit = *UnitIt;
+				Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBCharacters);
+			}
+			for (const AIFBaseCharacter* const Char : TeamBCharacters)
+			{
+				const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
 				if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == IFTeamIds::TeamB)
 				{
 					if (const UIFHealthComponent* const UHP = Unit->GetHealthComponent())
@@ -1584,9 +1684,13 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 	float BestUnguardedDistSq = TNumericLimits<float>::Max();
 	int32 UnguardedReqUnits = 3;
 
-	for (TActorIterator<AIFStructure> It(World); It; ++It)
+	TArray<AIFStructure*> TeamAStructures;
+	if (IsValid(Registry))
 	{
-		AIFStructure* const Struct = *It;
+		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), TeamAStructures);
+	}
+	for (AIFStructure* const Struct : TeamAStructures)
+	{
 		if (!IsValid(Struct)
 			|| !Struct->IsStructureAlive()
 			|| Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamA
@@ -1757,9 +1861,13 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		float BestStructDistSq = TNumericLimits<float>::Max();
 		AIFStructure* EnemyKeep = nullptr;
 
-		for (TActorIterator<AIFStructure> It(World); It; ++It)
+		TArray<AIFStructure*> AssaultTeamAStructures;
+		if (IsValid(Registry))
 		{
-			AIFStructure* const Struct = *It;
+			Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamA), AssaultTeamAStructures);
+		}
+		for (AIFStructure* const Struct : AssaultTeamAStructures)
+		{
 			if (!IsValid(Struct) || !Struct->IsStructureAlive() || Struct->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
 			{
 				continue;
@@ -1784,9 +1892,13 @@ AIFCommanderAIController::FIFCommanderTacticalPlan AIFCommanderAIController::Res
 		// Only consider enemy units/Hero if they are forward or contesting near TeamB's push (never chase Hero across map when structures/flags exist).
 		AIFBaseCharacter* BestForwardEnemy = nullptr;
 		float BestEnemyDistSq = TNumericLimits<float>::Max();
-		for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+		TArray<AIFBaseCharacter*> AssaultTeamACharacters;
+		if (IsValid(Registry))
 		{
-			AIFBaseCharacter* const Char = *It;
+			Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamA), AssaultTeamACharacters);
+		}
+		for (AIFBaseCharacter* const Char : AssaultTeamACharacters)
+		{
 			if (!IsValid(Char) || Char->IsDead() || Char->GetGenericTeamId().GetId() != IFTeamIds::TeamA)
 			{
 				continue;
@@ -1935,12 +2047,17 @@ void AIFCommanderAIController::DispatchSquadTactics(
 	bHasObjectiveLocation = true;
 
 	TArray<AIFUnitCharacter*> AliveUnits;
-	for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 	{
-		AIFUnitCharacter* const Unit = *It;
-		if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == IFTeamIds::TeamB)
+		TArray<AIFBaseCharacter*> TeamBCharacters;
+		Registry->GetCharactersForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBCharacters);
+		AliveUnits.Reserve(TeamBCharacters.Num());
+		for (AIFBaseCharacter* const Char : TeamBCharacters)
 		{
-			AliveUnits.Add(Unit);
+			if (AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char); IsValid(Unit) && Unit->IsAlive())
+			{
+				AliveUnits.Add(Unit);
+			}
 		}
 	}
 
@@ -2584,9 +2701,17 @@ void AIFCommanderAIController::UpdateDynamicGateControls()
 		|| CurrentDecision.Intent == EIFCommanderIntent::Escort
 		|| (LastDispatchedPurpose == EObjectivePurpose::InterceptBaseThreat));
 
-	for (TActorIterator<AIFGateDoor> GateIt(World); GateIt; ++GateIt)
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+	TArray<AIFStructure*> TeamBGates;
+	TArray<AIFBaseCharacter*> AllCharacters;
+	if (IsValid(Registry))
 	{
-		AIFGateDoor* const Gate = *GateIt;
+		Registry->GetStructuresForTeam(FGenericTeamId(IFTeamIds::TeamB), TeamBGates);
+		Registry->GetAllCharacters(AllCharacters);
+	}
+	for (AIFStructure* const Struct : TeamBGates)
+	{
+		AIFGateDoor* const Gate = Cast<AIFGateDoor>(Struct);
 		if (!IsValid(Gate) || !Gate->IsStructureAlive() || Gate->GetGenericTeamId().GetId() != IFTeamIds::TeamB)
 		{
 			continue;
@@ -2607,9 +2732,8 @@ void AIFCommanderAIController::UpdateDynamicGateControls()
 		bool bBlockingDoorway = false;
 		bool bHostileNearby = false;
 
-		for (TActorIterator<AIFBaseCharacter> CharIt(World); CharIt; ++CharIt)
+		for (const AIFBaseCharacter* const Char : AllCharacters)
 		{
-			const AIFBaseCharacter* const Char = *CharIt;
 			if (!IsValid(Char) || Char->IsDead())
 			{
 				continue;

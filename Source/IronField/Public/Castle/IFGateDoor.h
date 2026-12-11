@@ -70,9 +70,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
 	TObjectPtr<UStaticMeshComponent> RightDoorMesh;
 
-	/** Optional shared static mesh applied to both LeftDoorMesh and RightDoorMesh; assign in BP_Structure_Gate. */
+	/** Shared static mesh applied to both LeftDoorMesh and RightDoorMesh; assign in BP_Structure_Gate. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Visuals")
-	TSoftObjectPtr<UStaticMesh> DoorLeafMesh;
+	TObjectPtr<UStaticMesh> DoorLeafMeshHard;
 
 	/** Half-width horizontal offset from gate center to each door leaf pivot when closed (cm). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.0", DisplayName = "Closed Leaf Offset X (cm)"))

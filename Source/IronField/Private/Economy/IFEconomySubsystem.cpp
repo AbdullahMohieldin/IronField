@@ -1,6 +1,8 @@
 #include "Economy/IFEconomySubsystem.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "Castle/IFStructurePlacementService.h"
+#include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
@@ -295,11 +297,16 @@ void UIFEconomySubsystem::SetTeamStarving(uint8 TeamId, bool bStarving)
 
 	if (UWorld* const World = GetWorld())
 	{
-		for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			if (AIFBaseCharacter* const Char = *It; IsValid(Char) && Char->GetGenericTeamId().GetId() == TeamId)
+			TArray<AIFBaseCharacter*> TeamCharacters;
+			Registry->GetCharactersForTeam(FGenericTeamId(TeamId), TeamCharacters);
+			for (AIFBaseCharacter* const Char : TeamCharacters)
 			{
-				Char->HandleTeamStarvationStateChanged(bStarving);
+				if (IsValid(Char) && Char->GetGenericTeamId().GetId() == TeamId)
+				{
+					Char->HandleTeamStarvationStateChanged(bStarving);
+				}
 			}
 		}
 	}
@@ -420,9 +427,14 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 			const float AttritionPct = FMath::Clamp(EcoCfg->StarvationAttritionPercentPerCycle, 0.f, 0.5f);
 			if (StarveCycles > GraceCycles && AttritionPct > 0.f && IsValid(World))
 			{
-				for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+				TArray<AIFBaseCharacter*> TeamCharacters;
+				if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 				{
-					AIFUnitCharacter* const Unit = *It;
+					Registry->GetCharactersForTeam(FGenericTeamId(TeamId), TeamCharacters);
+				}
+				for (AIFBaseCharacter* const Char : TeamCharacters)
+				{
+					AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
 					if (!IsValid(Unit) || Unit->IsDead() || Unit->GetGenericTeamId().GetId() != TeamId)
 					{
 						continue;
@@ -481,15 +493,20 @@ FIFResourceBundle UIFEconomySubsystem::ComputeTeamNetPerCycle(uint8 TeamId) cons
 
 	if (const UWorld* const World = GetWorld(); IsValid(World))
 	{
-		for (TActorIterator<AIFEconomyStructure> It(World); It; ++It)
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			const AIFEconomyStructure* const EcoStruct = *It;
-			if (IsValid(EcoStruct)
-				&& EcoStruct->IsStructureAlive()
-				&& EcoStruct->IsStructureActive()
-				&& EcoStruct->GetGenericTeamId().GetId() == TeamId)
+			TArray<AIFStructure*> TeamStructures;
+			Registry->GetStructuresForTeam(FGenericTeamId(TeamId), TeamStructures);
+			for (const AIFStructure* const Struct : TeamStructures)
 			{
-				Net.AddAmount(EcoStruct->GetGeneratedResource(), EcoStruct->GetEffectiveYieldPerCycle());
+				const AIFEconomyStructure* const EcoStruct = Cast<AIFEconomyStructure>(Struct);
+				if (IsValid(EcoStruct)
+					&& EcoStruct->IsStructureAlive()
+					&& EcoStruct->IsStructureActive()
+					&& EcoStruct->GetGenericTeamId().GetId() == TeamId)
+				{
+					Net.AddAmount(EcoStruct->GetGeneratedResource(), EcoStruct->GetEffectiveYieldPerCycle());
+				}
 			}
 		}
 	}
@@ -497,12 +514,17 @@ FIFResourceBundle UIFEconomySubsystem::ComputeTeamNetPerCycle(uint8 TeamId) cons
 	int32 TotalUnitUpkeep = 0;
 	if (const UWorld* const World = GetWorld(); IsValid(World))
 	{
-		for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
-			const AIFUnitCharacter* const Unit = *It;
-			if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == TeamId)
+			TArray<AIFBaseCharacter*> TeamCharacters;
+			Registry->GetCharactersForTeam(FGenericTeamId(TeamId), TeamCharacters);
+			for (const AIFBaseCharacter* const Char : TeamCharacters)
 			{
-				TotalUnitUpkeep += FMath::Max(0, Unit->GetSuppliesUpkeepPerCycle());
+				const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
+				if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == TeamId)
+				{
+					TotalUnitUpkeep += FMath::Max(0, Unit->GetSuppliesUpkeepPerCycle());
+				}
 			}
 		}
 	}
@@ -550,9 +572,16 @@ int32 UIFEconomySubsystem::CountAliveCombatUnitsForTeam(uint8 TeamId) const
 	}
 
 	int32 Count = 0;
-	for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+	if (!IsValid(Registry))
 	{
-		const AIFUnitCharacter* const Unit = *It;
+		return 0;
+	}
+	TArray<AIFBaseCharacter*> TeamCharacters;
+	Registry->GetCharactersForTeam(FGenericTeamId(TeamId), TeamCharacters);
+	for (const AIFBaseCharacter* const Char : TeamCharacters)
+	{
+		const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
 		if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == TeamId)
 		{
 			++Count;
