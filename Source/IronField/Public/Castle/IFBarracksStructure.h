@@ -17,6 +17,17 @@ class IRONFIELD_API AIFBarracksStructure : public AIFStructure
 public:
 	AIFBarracksStructure();
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Barracks|Recruitment")
+	bool HasRecruitSpawnPoint() const { return IsValid(RecruitSpawnPoint); }
+
+	/** World transform of the courtyard recruit spawn point (falls back to actor transform). */
+	UFUNCTION(BlueprintPure, Category = "IronField|Barracks|Recruitment")
+	FTransform GetRecruitSpawnWorldTransform() const;
+
 protected:
 	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::Barracks; }
+
+	/** Recruit spawn point in the open front courtyard, just outside the archway, facing outward. Authored in BP_Structure_Barracks. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Barracks|Components")
+	TObjectPtr<USceneComponent> RecruitSpawnPoint;
 };

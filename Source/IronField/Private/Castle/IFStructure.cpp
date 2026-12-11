@@ -586,11 +586,7 @@ FIFResourceBundle AIFStructure::ComputeRepairCost() const
 			BaseCost = Economy->ResolveStructureCost(GetStructureType(), StructureData);
 		}
 	}
-	if (BaseCost.IsZero() && IsKeep())
-	{
-		BaseCost.Supplies = 200;
-		BaseCost.Power = 80;
-	}
+	// BaseCost comes solely from DA_Structure_*.BuildCost via ResolveStructureCost (single source of truth).
 
 	const float Scale = 0.50f * MissingRatio;
 	if (BaseCost.Supplies > 0)

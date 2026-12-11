@@ -2,6 +2,7 @@
 
 #include "AI/IFUnitAIController.h"
 #include "AIController.h"
+#include "Castle/IFBarracksStructure.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
@@ -713,7 +714,14 @@ void UIFRecruitmentSubsystem::TickProduction()
 		bool bHasClearSpawn = false;
 		if (ResolveUnitDefinition(Completed.UnitId, Def))
 		{
-			UnitClass = (TeamId == IFTeamIds::TeamB ? Def.TeamBUnitClass : Def.TeamAUnitClass).Get();
+			const TSoftClassPtr<AIFBaseCharacter>& SoftUnitClass = (TeamId == IFTeamIds::TeamB) ? Def.TeamBUnitClass : Def.TeamAUnitClass;
+			UnitClass = SoftUnitClass.Get();
+			if (!IsValid(UnitClass) && !SoftUnitClass.IsNull())
+			{
+				// OnWorldBeginPlay async preload normally resolves this; sync fallback guarantees
+				// resolution at completion instead of failing (and refunding) a paid recruit.
+				UnitClass = SoftUnitClass.LoadSynchronous();
+			}
 			const AIFBaseCharacter* const UnitDefaults = IsValid(UnitClass) && !UnitClass->HasAnyClassFlags(CLASS_Abstract)
 				? UnitClass->GetDefaultObject<AIFBaseCharacter>() : nullptr;
 			if (const UCapsuleComponent* const Capsule = IsValid(UnitDefaults) ? UnitDefaults->GetCapsuleComponent() : nullptr;
@@ -725,6 +733,13 @@ void UIFRecruitmentSubsystem::TickProduction()
 					OnRecruitmentProgressUpdated.Broadcast(Producer, TeamId, Progress);
 					continue;
 				}
+			}
+			else if (Completed.ElapsedSeconds < Completed.DurationSeconds + BlockedSpawnRetrySeconds)
+			{
+				// Class/capsule not resolved yet (asset still streaming): retry within the blocked window
+				// instead of immediately failing and refunding the completed entry.
+				OnRecruitmentProgressUpdated.Broadcast(Producer, TeamId, Progress);
+				continue;
 			}
 		}
 
@@ -782,6 +797,47 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 	CollectRecruitSlotReservations(*World, Reservations);
 
 	const FVector ProducerLoc = Producer.GetActorLocation();
+
+	// Barracks archway path: try the open front courtyard spawn point first, fanning outward
+	// along its forward direction; fall back to the radial search only if fully crowded.
+	if (const AIFBarracksStructure* const Barracks = Cast<AIFBarracksStructure>(&Producer);
+		IsValid(Barracks) && Barracks->HasRecruitSpawnPoint())
+	{
+		const FTransform SpawnXForm = Barracks->GetRecruitSpawnWorldTransform();
+		const FVector ArchForward = SpawnXForm.GetUnitAxis(EAxis::X);
+		const FVector ArchRight = SpawnXForm.GetUnitAxis(EAxis::Y);
+		const FVector ArchOrigin = SpawnXForm.GetLocation();
+		const float ArchLandingHeight = Capsule.GetScaledCapsuleHalfHeight() + 4.f;
+		const float ArchSpawnHeight = FMath::Max(Def.SpawnZOffsetCm, ArchLandingHeight);
+		const FCollisionShape ArchShape = Capsule.GetCollisionShape();
+		constexpr float ArchFans[][2] = {
+			{0.f, 0.f}, {110.f, 0.f}, {-110.f, 0.f}, {0.f, 110.f}, {0.f, -110.f},
+			{220.f, 0.f}, {110.f, 110.f}, {110.f, -110.f}, {-110.f, 110.f}, {-110.f, -110.f},
+			{330.f, 0.f}, {0.f, 220.f}, {0.f, -220.f}
+		};
+		for (int32 FanIndex = 0; FanIndex < UE_ARRAY_COUNT(ArchFans); ++FanIndex)
+		{
+			const FVector Candidate = ArchOrigin + ArchForward * ArchFans[FanIndex][0] + ArchRight * ArchFans[FanIndex][1];
+			FNavLocation Projected;
+			const FVector QueryOrigin(Candidate.X, Candidate.Y, ProducerLoc.Z);
+			if (!NavSys->ProjectPointToNavigation(QueryOrigin, Projected, FVector(150.f, 150.f, 200.f)))
+			{
+				continue;
+			}
+			// No footprint surface-distance gate here: the courtyard sits inside the overall
+			// footprint OBB by design; UCX/wings/hall hulls leave it open and the overlap test governs.
+			const FVector SpawnPos = Projected.Location + FVector(0, 0, ArchSpawnHeight);
+			const FVector LandingPos = Projected.Location + FVector(0, 0, ArchLandingHeight);
+			if (!IsRecruitSlotClear(*World, Capsule, Projected.Location, LandingPos, Reservations)
+				|| (ArchSpawnHeight > ArchLandingHeight && World->SweepTestByChannel(SpawnPos, LandingPos, FQuat::Identity, ECC_Pawn, ArchShape)))
+			{
+				continue;
+			}
+			OutTransform = FTransform(SpawnXForm.GetRotation(), SpawnPos);
+			return true;
+		}
+	}
+
 	FVector ForwardDir = (FVector::ZeroVector - ProducerLoc).GetSafeNormal2D();
 	if (ForwardDir.IsNearlyZero())
 	{
@@ -795,7 +851,7 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 	const FVector Extent = Producer.GetFootprintExtent();
 	const float BaseClearance = FMath::Max(Extent.X, Extent.Y) + FMath::Max(40.f, Def.SpawnClearanceBonusCm);
 	const float CandidateAngles[] = { 0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f, 120.f, -120.f, 150.f, -150.f, 180.f };
-	const float Radii[] = { BaseClearance, BaseClearance + 110.f, BaseClearance + 220.f, BaseClearance + 330.f };
+	const float Radii[] = { BaseClearance, BaseClearance + 110.f, BaseClearance + 220.f, BaseClearance + 330.f, BaseClearance + 440.f, BaseClearance + 550.f };
 	const float LandingHeight = Capsule.GetScaledCapsuleHalfHeight() + 4.f;
 	const float SpawnHeight = FMath::Max(Def.SpawnZOffsetCm, LandingHeight);
 	const FCollisionShape SpawnShape = Capsule.GetCollisionShape();
@@ -807,7 +863,7 @@ bool UIFRecruitmentSubsystem::ComputeSafeSpawnTransform(
 			const FVector Dir = ForwardDir.RotateAngleAxis(AngleDeg, FVector::UpVector);
 			const FVector Candidate = ProducerLoc + Dir * Radius;
 			FNavLocation Projected;
-			if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(72.f, 72.f, 120.f))
+			if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(150.f, 150.f, 200.f))
 				|| Producer.GetHorizontalSurfaceDistance(Projected.Location) < Capsule.GetScaledCapsuleRadius() + 12.f)
 			{
 				continue;
@@ -854,6 +910,12 @@ bool UIFRecruitmentSubsystem::ComputeNonOverlappingRallyPoint(
 	}
 
 	FVector ForwardDir = (SpawnLocation - Producer.GetActorLocation()).GetSafeNormal2D();
+	if (const AIFBarracksStructure* const Barracks = Cast<AIFBarracksStructure>(&Producer);
+		IsValid(Barracks) && Barracks->HasRecruitSpawnPoint())
+	{
+		// Rally outward through the archway instead of away from the producer center.
+		ForwardDir = Barracks->GetRecruitSpawnWorldTransform().GetUnitAxis(EAxis::X);
+	}
 	if (ForwardDir.IsNearlyZero())
 	{
 		ForwardDir = (FVector::ZeroVector - Producer.GetActorLocation()).GetSafeNormal2D();

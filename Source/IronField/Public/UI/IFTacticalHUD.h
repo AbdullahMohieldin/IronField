@@ -6,8 +6,8 @@
 #include "IFTacticalHUD.generated.h"
 
 /**
- * Lightweight HUD drawing the 2D marquee selection box and formation facing chevrons
- * during active Tactical Command Mode drags.
+ * Lightweight HUD drawing the 2D marquee selection box during active Tactical Command Mode drags.
+ * Formation facing indicators are 3D ground decals (MI_IF_SlotPreview), not 2D HUD arrows.
  */
 UCLASS()
 class IRONFIELD_API AIFTacticalHUD : public AHUD
@@ -44,7 +44,6 @@ protected:
 
 private:
 	void DrawMarqueeBox();
-	void DrawFormationFacingArrows();
 
 	bool bIsMarqueeActive = false;
 	FVector2D MarqueeStartScreenPos = FVector2D::ZeroVector;
