@@ -5,6 +5,8 @@
 #include "Character/IFBaseCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/IFFactionRegistryDataAsset.h"
+#include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
 #include "DrawDebugHelpers.h"
@@ -18,6 +20,7 @@
 #include "GameFramework/Pawn.h"
 #include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Particles/ParticleSystem.h"
@@ -112,12 +115,16 @@ void UIFCombatComponent::GatherRequiredAssetPaths(TArray<FSoftObjectPath>& OutAs
 			OutAssetPaths.Add(Step.HitSound.ToSoftObjectPath());
 		}
 	}
-	for (const TSoftObjectPtr<UParticleSystem>& Trail : { LoadedCombatData->AttackTrail, LoadedCombatData->AttackTrailTeamB })
+	for (const TSoftObjectPtr<UParticleSystem>& Trail : { LoadedCombatData->AttackTrail, LoadedCombatData->AttackTrailTeamB, LoadedCombatData->AttackTrailTeamC })
 	{
 		if (!Trail.IsNull())
 		{
 			OutAssetPaths.AddUnique(Trail.ToSoftObjectPath());
 		}
+	}
+	if (!LoadedCombatData->AttackTrailMaterialTeamC.IsNull())
+	{
+		OutAssetPaths.AddUnique(LoadedCombatData->AttackTrailMaterialTeamC.ToSoftObjectPath());
 	}
 
 	if (!LoadedCombatData->DirectionalHitReacts.HitReactFront.IsNull())
@@ -759,19 +766,52 @@ void UIFCombatComponent::OpenHitWindow()
 	BuildSamplePoints(PreviousSamplePoints);
 	bHitWindowOpen = true;
 	if (USkeletalMeshComponent* const Mesh = OwnerCharacter.IsValid() ? OwnerCharacter->GetMesh() : nullptr;
-		IsValid(Mesh) && IsValid(LoadedCombatData) && !ActiveAttackTrail.IsValid())
+		IsValid(Mesh) && IsValid(LoadedCombatData))
 	{
-		const bool bTeamB = OwnerCharacter->GetGenericTeamId().GetId() == IFTeamIds::TeamB;
-		UParticleSystem* const Trail = bTeamB && !LoadedCombatData->AttackTrailTeamB.IsNull()
-			? LoadedCombatData->AttackTrailTeamB.Get() : LoadedCombatData->AttackTrail.Get();
+		if (UParticleSystemComponent* const PrevTrail = ActiveAttackTrail.Get())
+		{
+			PrevTrail->EndTrails();
+		}
+		ActiveAttackTrail.Reset();
+
+		const uint8 RawTeam = OwnerCharacter->GetGenericTeamId().GetId();
+		UParticleSystem* Trail = LoadedCombatData->AttackTrail.Get();
+		UMaterialInterface* TrailMatOverride = nullptr;
+		if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(World))
+		{
+			if (const FIFFactionConfig* const Config = Registry->FindFactionConfig(RawTeam))
+			{
+				TrailMatOverride = Config->MeleeTrailMaterial;
+			}
+		}
+		if (!IsValid(TrailMatOverride))
+		{
+			if (RawTeam == IFTeamIds::TeamB && !LoadedCombatData->AttackTrailTeamB.IsNull())
+			{
+				Trail = LoadedCombatData->AttackTrailTeamB.Get();
+			}
+			else if (RawTeam == IFTeamIds::TeamC)
+			{
+				if (!LoadedCombatData->AttackTrailTeamC.IsNull())
+				{
+					Trail = LoadedCombatData->AttackTrailTeamC.Get();
+				}
+				TrailMatOverride = LoadedCombatData->AttackTrailMaterialTeamC.Get();
+			}
+		}
 		const FName StartSocket = LoadedCombatData->TrailStartSocket.IsNone() ? Step->HitStartSocket : LoadedCombatData->TrailStartSocket;
 		const FName EndSocket = LoadedCombatData->TrailEndSocket.IsNone() ? Step->HitEndSocket : LoadedCombatData->TrailEndSocket;
 		if (IsValid(Trail) && StartSocket != EndSocket && Mesh->DoesSocketExist(StartSocket) && Mesh->DoesSocketExist(EndSocket))
 		{
+			// Avoid AutoRelease pooling + bAutoActivate=false: recycled AnimTrail emitters fail to re-activate on subsequent swings.
 			UParticleSystemComponent* const Effect = UCascadeFunctionLibrary::SpawnEmitterAttached(Trail, Mesh, NAME_None,
-				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true, EPSCPoolMethod::AutoRelease, false);
+				FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true, EPSCPoolMethod::None, true);
 			if (IsValid(Effect))
 			{
+				if (IsValid(TrailMatOverride))
+				{
+					Effect->SetMaterial(0, TrailMatOverride);
+				}
 				Effect->BeginTrails(StartSocket, EndSocket, ETrailWidthMode::ETrailWidthMode_FromCentre, 1.f);
 				ActiveAttackTrail = Effect;
 			}

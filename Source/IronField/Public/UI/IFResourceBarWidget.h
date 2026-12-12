@@ -6,7 +6,10 @@
 #include "IFResourceBarWidget.generated.h"
 
 class UIFEconomySubsystem;
+class UImage;
 class UTextBlock;
+class UWidget;
+class UIFUIStyleDataAsset;
 
 /**
  * Event-driven top-bar HUD widget displaying Supplies and Power balances and net-per-cycle.
@@ -27,6 +30,23 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+
+	/** Frameless HUD style tokens (net colors, starvation warning, resource icons); wired on WBP_ResourceBar. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI")
+	TObjectPtr<UIFUIStyleDataAsset> StyleAsset;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> SuppliesIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> PowerIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> StarvationIcon;
+
+	/** Hover surface receiving the localized resource tooltip (visible when the cursor is free in Tactical Mode). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> ResourceBarRoot;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SuppliesValueText;
@@ -54,12 +74,15 @@ private:
 	void HandleTeamStarvationChanged(uint8 TeamId, bool bIsStarving);
 
 	void ApplyStarvationVisuals(bool bIsStarving);
-
+	void RefreshTooltips();
 	uint8 ResolveLocalTeamId() const;
 	void ApplyBalanceText(EIFResourceType ResourceType, int32 Value);
-	void ApplyNetText(EIFResourceType ResourceType, int32 NetValue);
+	void ApplyNetText(EIFResourceType ResourceType, int32 NetValue, bool bSuppliesStarving = false);
 
 	TWeakObjectPtr<UIFEconomySubsystem> BoundEconomySubsystem;
 	FIFResourceBundle CachedDisplayedBalances;
+	int32 CachedSuppliesNet = 0;
+	int32 CachedPowerNet = 0;
+	bool bCachedStarving = false;
 	uint8 ObservedTeamId = 0;
 };

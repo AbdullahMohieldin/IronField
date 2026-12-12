@@ -133,6 +133,44 @@ void AIFGameMode::NotifyKeepDestroyed(FGenericTeamId LostKeepTeamId)
 	// territory's structures and transferred its ownership. Only the 0-territory rule can eliminate.
 	(void)LostKeepTeamId;
 	EvaluateTerritoryMatchOutcome();
+	RefreshPlayerRespawnDestination();
+}
+
+AIFTerritory* AIFGameMode::ResolveRespawnDestination(uint8 TeamRaw, const FVector& ReferenceLocation, bool& bOutAtKeep)
+{
+	bOutAtKeep = false;
+	AIFGameState* const GS = GetGameState<AIFGameState>();
+	if (!IsValid(GS))
+	{
+		return nullptr;
+	}
+
+	AIFTerritory* Territory = GS->FindNearestOwnedTerritoryWithKeep(FGenericTeamId(TeamRaw), ReferenceLocation);
+	if (IsValid(Territory))
+	{
+		bOutAtKeep = true;
+		return Territory;
+	}
+
+	return GS->FindNearestOwnedTerritory(FGenericTeamId(TeamRaw), ReferenceLocation);
+}
+
+void AIFGameMode::RefreshPlayerRespawnDestination()
+{
+	if (PlayerRespawnSecondsRemaining <= 0)
+	{
+		return;
+	}
+	AIFBaseCharacter* const Hero = PendingPlayerHero.Get();
+	AIFGameState* const GS = GetGameState<AIFGameState>();
+	if (!IsValid(Hero) || !IsValid(GS))
+	{
+		return;
+	}
+
+	bool bRespawnAtKeep = GS->GetPlayerRespawnState().bRespawnAtKeep;
+	ResolveRespawnDestination(IFTeamIds::TeamA, Hero->GetActorLocation(), bRespawnAtKeep);
+	GS->SetPlayerRespawnState(PlayerRespawnSecondsRemaining, PlayerRespawnTotalSeconds, bRespawnAtKeep);
 }
 
 void AIFGameMode::EvaluateTerritoryMatchOutcome()
@@ -159,6 +197,9 @@ void AIFGameMode::EvaluateTerritoryMatchOutcome()
 			RemainingTeams.Add(TeamId);
 		}
 	}
+
+	GS->BroadcastTerritoryStandings();
+	RefreshPlayerRespawnDestination();
 
 	if (GS->IsFactionEliminated(IFTeamIds::TeamA))
 	{
@@ -286,7 +327,11 @@ void AIFGameMode::RequestHeroRespawn(AIFBaseCharacter* DeadHero)
 	if (TeamRaw == IFTeamIds::TeamA)
 	{
 		PlayerRespawnSecondsRemaining = FMath::Max(1, FMath::CeilToInt(RespawnDelay));
-		GS->SetPlayerRespawnCountdownSeconds(PlayerRespawnSecondsRemaining);
+		PlayerRespawnTotalSeconds = PlayerRespawnSecondsRemaining;
+		PendingPlayerHero = DeadHero;
+		bool bRespawnAtKeep = true;
+		ResolveRespawnDestination(TeamRaw, DeadHero->GetActorLocation(), bRespawnAtKeep);
+		GS->SetPlayerRespawnState(PlayerRespawnSecondsRemaining, PlayerRespawnTotalSeconds, bRespawnAtKeep);
 		World->GetTimerManager().SetTimer(
 			PlayerRespawnCountdownTimerHandle,
 			this,
@@ -310,7 +355,10 @@ void AIFGameMode::TickPlayerRespawnCountdown()
 		--PlayerRespawnSecondsRemaining;
 		if (AIFGameState* const GS = GetGameState<AIFGameState>())
 		{
-			GS->SetPlayerRespawnCountdownSeconds(PlayerRespawnSecondsRemaining);
+			GS->SetPlayerRespawnState(
+				PlayerRespawnSecondsRemaining,
+				PlayerRespawnTotalSeconds,
+				GS->GetPlayerRespawnState().bRespawnAtKeep);
 		}
 	}
 }
@@ -318,13 +366,15 @@ void AIFGameMode::TickPlayerRespawnCountdown()
 void AIFGameMode::ClearPlayerRespawnCountdown()
 {
 	PlayerRespawnSecondsRemaining = 0;
+	PlayerRespawnTotalSeconds = 0;
+	PendingPlayerHero.Reset();
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(PlayerRespawnCountdownTimerHandle);
 	}
 	if (AIFGameState* const GS = GetGameState<AIFGameState>())
 	{
-		GS->SetPlayerRespawnCountdownSeconds(0);
+		GS->SetPlayerRespawnState(0, 0, GS->GetPlayerRespawnState().bRespawnAtKeep);
 	}
 }
 
@@ -348,11 +398,8 @@ void AIFGameMode::ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero)
 		ClearPlayerRespawnCountdown();
 	}
 
-	const AIFTerritory* RespawnTerritory = GS->FindNearestOwnedTerritoryWithKeep(FGenericTeamId(TeamRaw), Hero->GetActorLocation());
-	if (!IsValid(RespawnTerritory))
-	{
-		RespawnTerritory = GS->FindNearestOwnedTerritory(FGenericTeamId(TeamRaw), Hero->GetActorLocation());
-	}
+	bool bRespawnAtKeep = false;
+	const AIFTerritory* const RespawnTerritory = ResolveRespawnDestination(TeamRaw, Hero->GetActorLocation(), bRespawnAtKeep);
 	if (!IsValid(RespawnTerritory))
 	{
 		return;

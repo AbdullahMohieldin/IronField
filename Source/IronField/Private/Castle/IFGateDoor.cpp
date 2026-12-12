@@ -330,8 +330,8 @@ void AIFGateDoor::Interact(AActor* Interactor)
 FText AIFGateDoor::GetInteractPromptText(AActor*) const
 {
 	return bIsGateOpen
-		? NSLOCTEXT("IronFieldTactical", "PromptCloseGate", "[E] Close Gate")
-		: NSLOCTEXT("IronFieldTactical", "PromptOpenGate", "[E] Open Gate");
+		? NSLOCTEXT("IronFieldTactical", "PromptCloseGate", "Close Gate")
+		: NSLOCTEXT("IronFieldTactical", "PromptOpenGate", "Open Gate");
 }
 
 void AIFGateDoor::Tick(float DeltaSeconds)

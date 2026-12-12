@@ -7,6 +7,7 @@
 #include "IFGameMode.generated.h"
 
 class AIFBaseCharacter;
+class AIFTerritory;
 class UIFCommanderBuildCatalog;
 class UIFEconomyConfig;
 
@@ -83,6 +84,13 @@ private:
 	};
 
 	float ComputeScaledHeroRespawnDelay(uint8 TeamId);
+
+	/** Single destination resolver shared by respawn telemetry and execution: nearest owned Keep, else nearest owned territory (Flag), no extra penalty. */
+	AIFTerritory* ResolveRespawnDestination(uint8 TeamRaw, const FVector& ReferenceLocation, bool& bOutAtKeep);
+
+	/** Re-resolves the pending local-player respawn destination (e.g. last Keep fell mid-countdown) and republishes respawn state. */
+	void RefreshPlayerRespawnDestination();
+
 	void ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero);
 	void TickPlayerRespawnCountdown();
 	void ClearPlayerRespawnCountdown();
@@ -95,4 +103,6 @@ private:
 	FTimerHandle PlayerRespawnCountdownTimerHandle;
 	FTimerHandle TerritoryHealTimerHandle;
 	int32 PlayerRespawnSecondsRemaining = 0;
+	int32 PlayerRespawnTotalSeconds = 0;
+	TWeakObjectPtr<AIFBaseCharacter> PendingPlayerHero;
 };

@@ -24,14 +24,69 @@ void AIFGameState::ApplyMatchResult(EIFGameResult NewResult, EIFMatchEndReason N
 
 void AIFGameState::SetPlayerRespawnCountdownSeconds(int32 RemainingSeconds)
 {
-	const int32 ClampedSeconds = FMath::Max(0, RemainingSeconds);
-	if (PlayerRespawnCountdownSeconds == ClampedSeconds)
+	SetPlayerRespawnState(RemainingSeconds, PlayerRespawnState.TotalSeconds, PlayerRespawnState.bRespawnAtKeep);
+}
+
+void AIFGameState::SetPlayerRespawnState(int32 RemainingSeconds, int32 TotalSeconds, bool bRespawnAtKeep)
+{
+	const int32 ClampedRemaining = FMath::Max(0, RemainingSeconds);
+	const int32 ClampedTotal = FMath::Max(TotalSeconds, ClampedRemaining);
+	if (PlayerRespawnState.RemainingSeconds == ClampedRemaining
+		&& PlayerRespawnState.TotalSeconds == ClampedTotal
+		&& PlayerRespawnState.bRespawnAtKeep == bRespawnAtKeep)
 	{
 		return;
 	}
 
-	PlayerRespawnCountdownSeconds = ClampedSeconds;
-	OnPlayerRespawnCountdownChanged.Broadcast(PlayerRespawnCountdownSeconds);
+	const bool bRemainingChanged = PlayerRespawnState.RemainingSeconds != ClampedRemaining;
+	PlayerRespawnState.RemainingSeconds = ClampedRemaining;
+	PlayerRespawnState.TotalSeconds = ClampedTotal;
+	PlayerRespawnState.bRespawnAtKeep = bRespawnAtKeep;
+	PlayerRespawnCountdownSeconds = ClampedRemaining;
+
+	if (bRemainingChanged)
+	{
+		OnPlayerRespawnCountdownChanged.Broadcast(PlayerRespawnCountdownSeconds);
+	}
+	OnPlayerRespawnStateChanged.Broadcast(PlayerRespawnState);
+}
+
+FIFTerritoryStandingsSnapshot AIFGameState::GetTerritoryStandingsSnapshot() const
+{
+	FIFTerritoryStandingsSnapshot Snapshot;
+	Snapshot.bMatchInitialized = bMatchInitialized;
+
+	TArray<uint8> TeamIds;
+	if (IsValid(FactionRegistry))
+	{
+		FactionRegistry->GetActiveTeamIds(TeamIds);
+	}
+	if (TeamIds.IsEmpty())
+	{
+		TeamIds = { IFTeamIds::TeamA, IFTeamIds::TeamB, IFTeamIds::TeamC };
+	}
+
+	TMap<uint8, int32> CountsByTeam;
+	GetTerritoryCountsByTeam(CountsByTeam);
+
+	for (const uint8 TeamId : TeamIds)
+	{
+		FIFTerritoryFactionStanding Standing;
+		Standing.TeamId = TeamId;
+		Standing.OwnedCount = CountsByTeam.FindRef(TeamId);
+		Standing.bEliminated = EliminatedTeams.Contains(TeamId) || (bMatchInitialized && Standing.OwnedCount == 0);
+		Snapshot.Factions.Add(Standing);
+		Snapshot.TotalCount += FMath::Max(0, Standing.OwnedCount);
+	}
+
+	Snapshot.NeutralCount = CountsByTeam.FindRef(IFTeamIds::Neutral);
+	Snapshot.TotalCount += FMath::Max(0, Snapshot.NeutralCount);
+	return Snapshot;
+}
+
+void AIFGameState::BroadcastTerritoryStandings()
+{
+	OnTerritoryStandingsChanged.Broadcast(GetTerritoryStandingsSnapshot());
 }
 
 void AIFGameState::RegisterTerritory(AIFTerritory* Territory)
@@ -98,16 +153,27 @@ void AIFGameState::BroadcastTerritoryCounts()
 		CountsByTeam.FindRef(IFTeamIds::TeamB),
 		CountsByTeam.FindRef(IFTeamIds::TeamC),
 		CountsByTeam.FindRef(IFTeamIds::Neutral));
+	BroadcastTerritoryStandings();
 }
 
 void AIFGameState::MarkMatchInitialized()
 {
+	if (bMatchInitialized)
+	{
+		return;
+	}
 	bMatchInitialized = true;
+	BroadcastTerritoryStandings();
 }
 
 void AIFGameState::MarkFactionEliminated(uint8 TeamId)
 {
+	if (EliminatedTeams.Contains(TeamId))
+	{
+		return;
+	}
 	EliminatedTeams.Add(TeamId);
+	BroadcastTerritoryStandings();
 }
 
 void AIFGameState::HandleTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
@@ -121,6 +187,10 @@ void AIFGameState::HandleTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
 			GM->EvaluateTerritoryMatchOutcome();
 		}
 	}
+
+	// Broadcast again after outcome evaluation so eliminations raised inside
+	// EvaluateTerritoryMatchOutcome reflect immediately in standings listeners.
+	BroadcastTerritoryStandings();
 }
 
 AIFTerritory* AIFGameState::FindTerritoryAtLocation(const FVector& WorldLocation) const

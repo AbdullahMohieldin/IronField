@@ -2,15 +2,16 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Core/IFGameState.h"
 #include "IFVitalBarsWidget.generated.h"
 
-class AIFGameState;
 class UBorder;
 class UImage;
 class UMaterialInstanceDynamic;
 class UProgressBar;
 class UTextBlock;
 class UIFHealthComponent;
+class UIFInteractionPromptWidget;
 class UIFStaminaComponent;
 class UIFUIStyleDataAsset;
 
@@ -61,6 +62,9 @@ protected:
 	TObjectPtr<UProgressBar> StaminaBar;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> StaminaBarFillImage;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> HealthText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -99,6 +103,12 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RespawnCountdownText;
 
+	// Frameless interaction prompt child (WBP_InteractionPrompt; bound on WBP_PlayerHUD only).
+	// Prompt text/tactical state are forwarded here when present; the legacy border pair above
+	// remains supported for untouched Blueprints.
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UIFInteractionPromptWidget> InteractionPromptWidget;
+
 private:
 	UFUNCTION()
 	void HandleHealthChanged(float Percent);
@@ -112,12 +122,17 @@ private:
 	UFUNCTION()
 	void HandlePlayerRespawnCountdownChanged(int32 RemainingSeconds);
 
+	UFUNCTION()
+	void HandlePlayerRespawnStateChanged(FIFPlayerRespawnState State);
+
+	void ApplyRespawnBannerFromState();
 	void UnsubscribeVitalDelegates();
 	void BindTerritoryState();
 	void UnbindTerritoryState();
 	void EnsureHealthTrailMID();
+	void EnsureStaminaMID();
 	void UpdateHealthDisplay(float Percent, bool bSnapTrail);
-	void UpdateStaminaDisplay(float Percent);
+	void UpdateStaminaDisplay(float Percent, bool bSnap);
 	void RefreshInteractionPromptVisibility();
 
 	TWeakObjectPtr<UIFHealthComponent> BoundHealthComponent;
@@ -127,13 +142,21 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> HealthBarMID;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> StaminaBarMID;
+
 	float LastHealthPercent = 1.f;
 	float LastStaminaPercent = -1.f;
+	float HealthPrevPercent = 1.f;
+	float HealthChangeTime = -10.f;
+	float StaminaPrevPercent = 1.f;
+	float StaminaChangeTime = -10.f;
 	int32 LastDisplayedHealth = INDEX_NONE;
 	int32 LastDisplayedMaxHealth = INDEX_NONE;
 	int32 LastDisplayedStamina = INDEX_NONE;
 	int32 LastDisplayedMaxStamina = INDEX_NONE;
 
 	FText ActiveInteractionPromptText;
+	FIFPlayerRespawnState LastRespawnState;
 	bool bIsTacticalOverlayActive = false;
 };

@@ -11,6 +11,7 @@ class AIFBaseCharacter;
 class UMaterialInterface;
 class UNiagaraSystem;
 class UParticleSystem;
+class UTexture2D;
 
 /**
  * Per-faction visual palette, material slot bindings, VFX, and unit/commander classes.
@@ -22,6 +23,14 @@ struct IRONFIELD_API FIFFactionConfig
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
 	FText FactionName;
+
+	/** Faction's actual WarBanner emblem texture (UI-group copy preferred for crisp Slate tinting). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
+	TObjectPtr<UTexture2D> FactionEmblem;
+
+	/** Stable pattern identifier for this faction's heraldry (e.g. "DawnSun", "DuskClaw", "VerdantLeaf", "NeutralBlock"). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
+	FName FactionPatternTag;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors")
 	FLinearColor PrimaryColor = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
@@ -58,6 +67,10 @@ struct IRONFIELD_API FIFFactionConfig
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectiles")
 	TObjectPtr<UParticleSystem> ProjectileImpactCascade;
+
+	/** Ribbon material override applied to melee weapon slash trails for this faction. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	TObjectPtr<UMaterialInterface> MeleeTrailMaterial;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
 	TMap<EIFRecruitUnitType, TSubclassOf<AIFBaseCharacter>> UnitClassesByRole;

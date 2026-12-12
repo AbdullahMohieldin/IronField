@@ -977,14 +977,35 @@ void AIFUnitCharacter::RefreshOverheadWidgetCullState()
 	}
 
 	bool bShowNow = WasRecentlyRendered(0.35f);
-	if (bShowNow && OverheadWidgetMaxDrawDistance > 0.f)
+	if (bShowNow)
 	{
 		if (const UWorld* const World = GetWorld())
 		{
 			if (const APlayerController* const PC = World->GetFirstPlayerController(); IsValid(PC) && IsValid(PC->PlayerCameraManager))
 			{
 				const FVector CameraLoc = PC->PlayerCameraManager->GetCameraLocation();
-				bShowNow = FVector::DistSquared(GetActorLocation(), CameraLoc) <= FMath::Square(OverheadWidgetMaxDrawDistance);
+				if (OverheadWidgetMaxDrawDistance > 0.f)
+				{
+					bShowNow = FVector::DistSquared(GetActorLocation(), CameraLoc) <= FMath::Square(OverheadWidgetMaxDrawDistance);
+				}
+				if (bShowNow)
+				{
+					// Screen-space UWidgetComponents ignore depth; hide overhead bars when solid walls/gates block sight.
+					FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(OverheadBarLOS), false, this);
+					if (const APawn* const ViewerPawn = PC->GetPawn())
+					{
+						TraceParams.AddIgnoredActor(ViewerPawn);
+					}
+					FCollisionObjectQueryParams ObjParams;
+					ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+					ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+					FHitResult Hit;
+					const FVector TargetHead = GetActorLocation() + FVector(0.f, 0.f, 100.f);
+					if (World->LineTraceSingleByObjectType(Hit, CameraLoc, TargetHead, ObjParams, TraceParams))
+					{
+						bShowNow = false;
+					}
+				}
 			}
 		}
 	}

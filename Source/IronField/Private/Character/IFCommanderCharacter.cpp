@@ -278,6 +278,7 @@ void AIFCommanderCharacter::RespawnAtCastle(const FVector& SpawnLocation, const 
 
 	UpdateOverheadWidgetVisibility();
 	UpdateMovementSpeed();
+	PlayRespawnPresentation();
 
 	OnCommanderRespawned.Broadcast(this);
 

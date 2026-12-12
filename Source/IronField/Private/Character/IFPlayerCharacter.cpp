@@ -577,6 +577,35 @@ void AIFPlayerCharacter::RespawnAtCastle(const FVector& SpawnLocation, const FRo
 	if (AController* const PC = GetController())
 	{
 		PC->SetControlRotation(SpawnRotation);
+		if (APlayerController* const PlayerPC = Cast<APlayerController>(PC); IsValid(PlayerPC) && IsValid(PlayerPC->PlayerCameraManager))
+		{
+			// Cut camera immediately so the spring arm does not fly across the map with motion blur during respawn.
+			PlayerPC->PlayerCameraManager->SetGameCameraCutThisFrame();
+		}
+	}
+
+	if (IsValid(CameraBoom))
+	{
+		const bool bPrevLag = CameraBoom->bEnableCameraLag;
+		const bool bPrevRotLag = CameraBoom->bEnableCameraRotationLag;
+		if (bPrevLag || bPrevRotLag)
+		{
+			CameraBoom->bEnableCameraLag = false;
+			CameraBoom->bEnableCameraRotationLag = false;
+			CameraBoom->UpdateComponentToWorld();
+			if (UWorld* const World = GetWorld())
+			{
+				TWeakObjectPtr<USpringArmComponent> WeakBoom(CameraBoom);
+				World->GetTimerManager().SetTimerForNextTick([WeakBoom, bPrevLag, bPrevRotLag]()
+				{
+					if (USpringArmComponent* const Boom = WeakBoom.Get())
+					{
+						Boom->bEnableCameraLag = bPrevLag;
+						Boom->bEnableCameraRotationLag = bPrevRotLag;
+					}
+				});
+			}
+		}
 	}
 
 	// Revive health before RestoreAliveState because ApplyTeamCollisionResponses guards on !IsDead().
@@ -606,6 +635,7 @@ void AIFPlayerCharacter::RespawnAtCastle(const FVector& SpawnLocation, const FRo
 	UpdateSprintState();
 	UpdateMovementSpeed();
 	RefreshInteractionPrompt();
+	PlayRespawnPresentation();
 }
 
 void AIFPlayerCharacter::HandleInteractionBeginOverlap(

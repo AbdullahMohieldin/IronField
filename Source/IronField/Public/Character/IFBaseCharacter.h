@@ -6,8 +6,11 @@
 #include "Navigation/CrowdAgentInterface.h"
 #include "IFBaseCharacter.generated.h"
 
+class UAnimMontage;
 class UIFCombatComponent;
 class UIFHealthComponent;
+class UNiagaraSystem;
+class UParticleSystem;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCharacterDied, AIFBaseCharacter*, Character);
 
@@ -73,6 +76,32 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Character|Animation", meta = (ClampMin = "0.0"))
 	float DeathMontageBlendOutTime = 0.15f;
 
+	/** Full-body rise/materialize montage played after RespawnAtCastle restores the hero. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Respawn")
+	TObjectPtr<UAnimMontage> RespawnMontage;
+
+	/** Revive burst spawned at the hero's feet; its TeamColor user parameter receives the faction energy accent. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Respawn")
+	TObjectPtr<UNiagaraSystem> RespawnNiagaraVFX;
+
+	/** Cascade fallback used only when RespawnNiagaraVFX is unset. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Respawn")
+	TObjectPtr<UParticleSystem> RespawnCascadeVFX;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Respawn")
+	FName RespawnVFXColorParameter = TEXT("TeamColor");
+
+	/** Holds movement until RespawnMontage starts blending out so the hero visibly rises before moving. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Respawn")
+	bool bLockMovementDuringRespawnMontage = true;
+
+	/** Brief delay before triggering respawn VFX/montage so camera cut settles and the player sees the full animation. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Respawn", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float RespawnPresentationDelaySeconds = 0.15f;
+
+	/** Spawns the revive VFX and plays RespawnMontage; call at the end of RespawnAtCastle overrides. */
+	void PlayRespawnPresentation();
+
 	virtual void OnDeathStarted() {}
 	virtual void OnDamagedByActor(AActor* InstigatorActor) {}
 
@@ -90,8 +119,12 @@ private:
 
 	void StopMovementForDeath();
 	void DisableCollisionForDeath();
+	void ExecuteRespawnPresentation();
+	void HandleRespawnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 
 	bool bHasDied = false;
+	bool bRespawnMovementLocked = false;
+	FTimerHandle RespawnPresentationTimerHandle;
 
 	FVector LastDamageDirection = FVector::ZeroVector;
 	FTimerHandle HitstopTimerHandle;

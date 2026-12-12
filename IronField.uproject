@@ -31,6 +31,11 @@
 			"Name": "GraphPrinter",
 			"Enabled": false,
 			"MarketplaceURL": "com.epicgames.launcher://ue/marketplace/content/466303b6cd724968b3ee0a1a1b623f4b"
+		},
+		{
+			"Name": "UE_MCP_Bridge",
+			"Enabled": true,
+			"Optional": true
 		}
 	]
 }

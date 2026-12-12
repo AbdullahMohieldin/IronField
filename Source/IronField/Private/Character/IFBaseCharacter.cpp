@@ -4,10 +4,14 @@
 #include "AI/IFUnitCrowdSubsystem.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "CascadeFunctionLibrary.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFCombatTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/IFFactionRegistryDataAsset.h"
+#include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
 #include "Economy/IFEconomySubsystem.h"
@@ -15,6 +19,10 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Particles/ParticleSystem.h"
 #include "Stats/IFHealthComponent.h"
 #include "TimerManager.h"
 
@@ -137,6 +145,10 @@ void AIFBaseCharacter::BeginPlay()
 void AIFBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearLocalHitstop();
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
+	}
 
 	if (UWorld* const World = GetWorld())
 	{
@@ -447,6 +459,110 @@ void AIFBaseCharacter::RestoreAliveState()
 		{
 			Crowd->RegisterCharacter(this);
 		}
+	}
+}
+
+void AIFBaseCharacter::PlayRespawnPresentation()
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return;
+	}
+
+	World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
+
+	if (bLockMovementDuringRespawnMontage && IsValid(RespawnMontage))
+	{
+		if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
+		{
+			Movement->StopMovementImmediately();
+			Movement->DisableMovement();
+			bRespawnMovementLocked = true;
+		}
+	}
+
+	if (RespawnPresentationDelaySeconds > KINDA_SMALL_NUMBER)
+	{
+		World->GetTimerManager().SetTimer(
+			RespawnPresentationTimerHandle,
+			this,
+			&AIFBaseCharacter::ExecuteRespawnPresentation,
+			RespawnPresentationDelaySeconds,
+			false);
+	}
+	else
+	{
+		ExecuteRespawnPresentation();
+	}
+}
+
+void AIFBaseCharacter::ExecuteRespawnPresentation()
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World) || IsDead())
+	{
+		return;
+	}
+
+	UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	const FVector FeetLocation = IsValid(Movement) ? Movement->GetActorFeetLocation() : GetActorLocation();
+	const FRotator SpawnRotation(0.f, GetActorRotation().Yaw, 0.f);
+
+	if (IsValid(RespawnNiagaraVFX))
+	{
+		if (UNiagaraComponent* const Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+			World, RespawnNiagaraVFX, FeetLocation, SpawnRotation, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease))
+		{
+			const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(World);
+			const FIFFactionConfig* const Config = IsValid(Registry) ? Registry->FindFactionConfig(TeamID.GetId()) : nullptr;
+			if (Config && !RespawnVFXColorParameter.IsNone())
+			{
+				Effect->SetColorParameter(RespawnVFXColorParameter, Config->EnergyAccentColor);
+			}
+		}
+	}
+	else if (IsValid(RespawnCascadeVFX))
+	{
+		UCascadeFunctionLibrary::SpawnEmitterAtLocation(World, RespawnCascadeVFX, FeetLocation, SpawnRotation, true);
+	}
+
+	if (!IsValid(RespawnMontage))
+	{
+		HandleRespawnMontageBlendingOut(nullptr, true);
+		return;
+	}
+	USkeletalMeshComponent* const MeshComp = GetMesh();
+	UAnimInstance* const AnimInstance = IsValid(MeshComp) ? MeshComp->GetAnimInstance() : nullptr;
+	if (!IsValid(AnimInstance) || AnimInstance->Montage_Play(RespawnMontage, 1.f) <= 0.f)
+	{
+		HandleRespawnMontageBlendingOut(nullptr, true);
+		return;
+	}
+
+	if (bRespawnMovementLocked)
+	{
+		FOnMontageBlendingOutStarted BlendingOutDelegate;
+		BlendingOutDelegate.BindUObject(this, &AIFBaseCharacter::HandleRespawnMontageBlendingOut);
+		AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, RespawnMontage);
+	}
+}
+
+void AIFBaseCharacter::HandleRespawnMontageBlendingOut(UAnimMontage*, bool)
+{
+	if (!bRespawnMovementLocked)
+	{
+		return;
+	}
+	bRespawnMovementLocked = false;
+
+	if (IsDead())
+	{
+		return;
+	}
+	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
+	{
+		Movement->SetMovementMode(MOVE_Walking);
 	}
 }
 

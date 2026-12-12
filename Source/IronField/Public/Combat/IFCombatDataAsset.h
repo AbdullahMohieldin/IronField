@@ -6,6 +6,7 @@
 #include "IFCombatDataAsset.generated.h"
 
 class UAnimMontage;
+class UMaterialInterface;
 class UNiagaraSystem;
 class UParticleSystem;
 class USoundBase;
@@ -201,6 +202,13 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
 	TSoftObjectPtr<UParticleSystem> AttackTrailTeamB;
+
+	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
+	TSoftObjectPtr<UParticleSystem> AttackTrailTeamC;
+
+	/** Optional ribbon material override applied to Team C (Verdant) sword trails so Verdant slashes glow emerald green. */
+	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
+	TSoftObjectPtr<UMaterialInterface> AttackTrailMaterialTeamC;
 
 	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
 	FName TrailStartSocket = NAME_None;

@@ -91,9 +91,29 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "Colors|Vitals")
 	FLinearColor VitalHealthTrail = FLinearColor(0.584f, 0.144f, 0.068f, 0.90f);
 
-	/** Fill color for the Player's stamina bar. */
+	/** Fill color for the Player's stamina bar (ice-cyan segments). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Vitals")
-	FLinearColor VitalStaminaFill = FLinearColor(0.195f, 0.087f, 0.007f, 1.00f);
+	FLinearColor VitalStaminaFill = FLinearColor(0.30f, 0.80f, 0.95f, 1.00f);
+
+	/** Net-per-cycle value color when the resource trend is positive (muted emerald). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|State")
+	FLinearColor NetPositiveColor = FLinearColor(0.25f, 0.75f, 0.45f, 1.00f);
+
+	/** Net-per-cycle value color when the resource trend is negative (muted red). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|State")
+	FLinearColor NetNegativeColor = FLinearColor(0.80f, 0.35f, 0.28f, 1.00f);
+
+	/** Warning color for starvation icon/text and the starving Supplies net. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|State")
+	FLinearColor StarvationWarningColor = FLinearColor(0.95f, 0.60f, 0.20f, 1.00f);
+
+	/** Cyan underline beneath the active Action/Tactical mode icon. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|State")
+	FLinearColor ModeActiveUnderlineColor = FLinearColor(0.35f, 0.85f, 1.00f, 1.00f);
+
+	/** Crimson danger color for the Commander Fallen respawn progress bar and accents. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|State")
+	FLinearColor RespawnDangerColor = FLinearColor(0.85f, 0.16f, 0.18f, 1.00f);
 
 	/** Team A (Player / Dawn) faction color used on territory pips and friendly indicators. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Team")
@@ -190,6 +210,26 @@ public:
 	/** Action HUD icon displayed beside the Player's stamina bar. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconHudStamina;
+
+	/** Frameless resource strip icon for Supplies (crate mask). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconResSupplies;
+
+	/** Frameless resource strip icon for Power (diamond-core mask). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconResPower;
+
+	/** Frameless mode toggle icon for Action/Hero mode (crossed swords mask). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconModeAction;
+
+	/** Frameless mode toggle icon for Tactical/Command Army mode (banner mask). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconModeTactical;
+
+	/** Starvation warning icon shown beneath a starving Supplies balance. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconStarvationWarning;
 
 	FSlateBrush MakeFrameBrush(const FLinearColor& Tint) const;
 	FSlateBrush MakeBorderBrush(const FLinearColor& Tint) const;

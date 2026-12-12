@@ -1,14 +1,18 @@
 #include "UI/IFVitalBarsWidget.h"
 
+#define LOCTEXT_NAMESPACE "IronFieldUI"
+
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Core/IFGameState.h"
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Stats/IFHealthComponent.h"
 #include "Stats/IFStaminaComponent.h"
+#include "UI/IFInteractionPromptWidget.h"
 #include "UI/IFUIStyleDataAsset.h"
 
 void UIFVitalBarsWidget::BindToVitalComponents(UIFHealthComponent* InHealthComp, UIFStaminaComponent* InStaminaComp)
@@ -34,7 +38,7 @@ void UIFVitalBarsWidget::BindToVitalComponents(UIFHealthComponent* InHealthComp,
 		{
 			StaminaText->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
-		UpdateStaminaDisplay(InStaminaComp->GetStaminaPercent());
+		UpdateStaminaDisplay(InStaminaComp->GetStaminaPercent(), true);
 	}
 	else
 	{
@@ -83,13 +87,17 @@ void UIFVitalBarsWidget::SyncFromBoundComponents()
 
 	if (const UIFStaminaComponent* const Stamina = BoundStaminaComponent.Get())
 	{
-		UpdateStaminaDisplay(Stamina->GetStaminaPercent());
+		UpdateStaminaDisplay(Stamina->GetStaminaPercent(), true);
 	}
 }
 
 void UIFVitalBarsWidget::SetInteractionPrompt(const FText& PromptText)
 {
 	ActiveInteractionPromptText = PromptText;
+	if (IsValid(InteractionPromptWidget))
+	{
+		InteractionPromptWidget->SetInteractionPrompt(PromptText);
+	}
 	if (IsValid(InteractionPromptText))
 	{
 		InteractionPromptText->SetText(PromptText);
@@ -100,6 +108,10 @@ void UIFVitalBarsWidget::SetInteractionPrompt(const FText& PromptText)
 void UIFVitalBarsWidget::SetTacticalOverlayActive(bool bTacticalActive)
 {
 	bIsTacticalOverlayActive = bTacticalActive;
+	if (IsValid(InteractionPromptWidget))
+	{
+		InteractionPromptWidget->SetTacticalOverlayActive(bTacticalActive);
+	}
 	if (IsValid(TacticalModeBanner))
 	{
 		TacticalModeBanner->SetVisibility(bTacticalActive ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -125,6 +137,7 @@ void UIFVitalBarsWidget::NativeConstruct()
 	Super::NativeConstruct();
 
 	EnsureHealthTrailMID();
+	EnsureStaminaMID();
 
 	// Re-subscribe cleanly if a Screen-space UWidgetComponent ever removes and re-adds the widget.
 	if (UIFHealthComponent* const Health = BoundHealthComponent.Get())
@@ -144,7 +157,7 @@ void UIFVitalBarsWidget::NativeConstruct()
 		{
 			StaminaText->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
-		UpdateStaminaDisplay(Stamina->GetStaminaPercent());
+		UpdateStaminaDisplay(Stamina->GetStaminaPercent(), true);
 	}
 	else if (BoundHealthComponent.IsValid())
 	{
@@ -185,8 +198,8 @@ void UIFVitalBarsWidget::EnsureHealthTrailMID()
 			HealthBarMID->SetVectorParameterValue(TEXT("FillColor"), StyleAsset->VitalHealthFill);
 			HealthBarMID->SetVectorParameterValue(TEXT("TrailColor"), StyleAsset->VitalHealthTrail);
 			HealthBarMID->SetVectorParameterValue(TEXT("TrackColor"), StyleAsset->SurfaceIronElevated);
-			HealthBarMID->SetScalarParameterValue(TEXT("HoldDuration"), 0.18f);
-			HealthBarMID->SetScalarParameterValue(TEXT("DrainDuration"), 0.45f);
+			HealthBarMID->SetScalarParameterValue(TEXT("HoldDuration"), 0.25f);
+			HealthBarMID->SetScalarParameterValue(TEXT("DrainDuration"), 0.55f);
 			HealthBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), LastHealthPercent);
 			HealthBarMID->SetScalarParameterValue(TEXT("PrevPercent"), LastHealthPercent);
 			HealthBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), -10.f);
@@ -195,9 +208,35 @@ void UIFVitalBarsWidget::EnsureHealthTrailMID()
 	}
 }
 
+void UIFVitalBarsWidget::EnsureStaminaMID()
+{
+	if (!IsValid(StaminaBarFillImage) || IsValid(StaminaBarMID))
+	{
+		return;
+	}
+
+	if (IsValid(StyleAsset) && IsValid(StyleAsset->VitalBarMaterial))
+	{
+		StaminaBarMID = UMaterialInstanceDynamic::Create(StyleAsset->VitalBarMaterial, this);
+		if (IsValid(StaminaBarMID))
+		{
+			const float InitPct = LastStaminaPercent >= 0.f ? LastStaminaPercent : 1.f;
+			StaminaBarMID->SetVectorParameterValue(TEXT("FillColor"), StyleAsset->VitalStaminaFill);
+			StaminaBarMID->SetVectorParameterValue(TEXT("TrailColor"), StyleAsset->VitalStaminaFill);
+			StaminaBarMID->SetVectorParameterValue(TEXT("TrackColor"), StyleAsset->SurfaceIronElevated);
+			StaminaBarMID->SetScalarParameterValue(TEXT("HoldDuration"), 0.0f);
+			StaminaBarMID->SetScalarParameterValue(TEXT("DrainDuration"), 0.14f);
+			StaminaBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), InitPct);
+			StaminaBarMID->SetScalarParameterValue(TEXT("PrevPercent"), InitPct);
+			StaminaBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), -10.f);
+			StaminaBarFillImage->SetBrushFromMaterial(StaminaBarMID);
+		}
+	}
+}
+
 void UIFVitalBarsWidget::BindTerritoryState()
 {
-	if (!IsValid(TerritoryStripBorder) && !IsValid(RespawnBannerBorder))
+	if (!IsValid(TerritoryStripBorder) && !IsValid(RespawnBannerBorder) && !IsValid(InteractionPromptWidget) && !IsValid(InteractionPromptBorder))
 	{
 		return;
 	}
@@ -223,6 +262,8 @@ void UIFVitalBarsWidget::BindTerritoryState()
 				GS->OnPlayerRespawnCountdownChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged);
 				HandlePlayerRespawnCountdownChanged(GS->GetPlayerRespawnCountdownSeconds());
 			}
+			GS->OnPlayerRespawnStateChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnStateChanged);
+			HandlePlayerRespawnStateChanged(GS->GetPlayerRespawnState());
 		}
 	}
 }
@@ -233,25 +274,39 @@ void UIFVitalBarsWidget::UnbindTerritoryState()
 	{
 		GS->OnTerritoryCountsChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
 		GS->OnPlayerRespawnCountdownChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged);
+		GS->OnPlayerRespawnStateChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnStateChanged);
 	}
 	BoundGameState.Reset();
 }
 
 void UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged(int32 RemainingSeconds)
 {
-	if (!IsValid(RespawnBannerBorder))
-	{
-		return;
-	}
+	LastRespawnState.RemainingSeconds = RemainingSeconds;
+	ApplyRespawnBannerFromState();
+}
 
-	const bool bShow = (RemainingSeconds > 0);
-	if (bShow && IsValid(RespawnCountdownText))
+void UIFVitalBarsWidget::HandlePlayerRespawnStateChanged(FIFPlayerRespawnState State)
+{
+	LastRespawnState = State;
+	ApplyRespawnBannerFromState();
+}
+
+void UIFVitalBarsWidget::ApplyRespawnBannerFromState()
+{
+	if (IsValid(RespawnBannerBorder))
 	{
-		RespawnCountdownText->SetText(FText::Format(
-			NSLOCTEXT("IronField", "RespawnCountdownFmt", "Respawning at Keep in {0}s..."),
-			FText::AsNumber(RemainingSeconds)));
+		const bool bShow = (LastRespawnState.RemainingSeconds > 0);
+		if (bShow && IsValid(RespawnCountdownText))
+		{
+			RespawnCountdownText->SetText(FText::Format(
+				LastRespawnState.bRespawnAtKeep
+					? LOCTEXT("RespawnAtKeepFmt", "Respawning at Keep in {0}s...")
+					: LOCTEXT("RespawnAtFlagFmt", "Respawning at Flag in {0}s..."),
+				FText::AsNumber(LastRespawnState.RemainingSeconds)));
+		}
+		RespawnBannerBorder->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
-	RespawnBannerBorder->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	RefreshInteractionPromptVisibility();
 }
 
 void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 TeamACount, int32 TeamBCount, int32 TeamCCount, int32 NeutralCount)
@@ -286,7 +341,7 @@ void UIFVitalBarsWidget::RefreshInteractionPromptVisibility()
 		return;
 	}
 
-	const bool bShow = !bIsTacticalOverlayActive && !ActiveInteractionPromptText.IsEmpty();
+	const bool bShow = !bIsTacticalOverlayActive && !ActiveInteractionPromptText.IsEmpty() && LastRespawnState.RemainingSeconds <= 0;
 	InteractionPromptBorder->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
@@ -307,7 +362,7 @@ void UIFVitalBarsWidget::HandleStaminaChanged(float Percent)
 	{
 		return;
 	}
-	UpdateStaminaDisplay(Percent);
+	UpdateStaminaDisplay(Percent, false);
 }
 
 void UIFVitalBarsWidget::UpdateHealthDisplay(float Percent, bool bSnapTrail)
@@ -326,17 +381,39 @@ void UIFVitalBarsWidget::UpdateHealthDisplay(float Percent, bool bSnapTrail)
 	EnsureHealthTrailMID();
 	if (IsValid(HealthBarMID))
 	{
-		if (bSnapTrail || Clamped >= LastHealthPercent)
+		// Slate UI MaterialExpressionTime samples (FPlatformTime::Seconds() - GStartTime), not World->GetRealTimeSeconds().
+		const float Now = static_cast<float>(FPlatformTime::Seconds() - GStartTime);
+		if (bSnapTrail)
 		{
+			HealthPrevPercent = Clamped;
+			HealthChangeTime = -10.f;
 			HealthBarMID->SetScalarParameterValue(TEXT("PrevPercent"), Clamped);
 			HealthBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), Clamped);
 			HealthBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), -10.f);
 		}
+		else if (Clamped < LastHealthPercent)
+		{
+			// Preserve an in-flight trail peak when taking rapid consecutive hits so the trail stays smooth.
+			const float Elapsed = FMath::Max(0.f, Now - HealthChangeTime - 0.25f);
+			const float Alpha = FMath::Clamp(Elapsed / 0.55f, 0.f, 1.f);
+			const float Eased = 1.f - FMath::Pow(1.f - Alpha, 3.f);
+			const float CurrentTrail = FMath::Max(LastHealthPercent, FMath::Lerp(HealthPrevPercent, LastHealthPercent, Eased));
+			HealthPrevPercent = CurrentTrail;
+			HealthChangeTime = Now;
+			HealthBarMID->SetScalarParameterValue(TEXT("HoldDuration"), 0.25f);
+			HealthBarMID->SetScalarParameterValue(TEXT("DrainDuration"), 0.55f);
+			HealthBarMID->SetScalarParameterValue(TEXT("PrevPercent"), HealthPrevPercent);
+			HealthBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), Clamped);
+			HealthBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), Now);
+		}
 		else
 		{
-			// GPU-driven trailing drain via Material Time node keeps this widget strictly zero-tick.
-			const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
-			HealthBarMID->SetScalarParameterValue(TEXT("PrevPercent"), LastHealthPercent);
+			// Smooth GPU fill glide on healing/regen ticks (zero stepping, zero NativeTick).
+			HealthPrevPercent = LastHealthPercent;
+			HealthChangeTime = Now;
+			HealthBarMID->SetScalarParameterValue(TEXT("HoldDuration"), 0.0f);
+			HealthBarMID->SetScalarParameterValue(TEXT("DrainDuration"), 0.85f);
+			HealthBarMID->SetScalarParameterValue(TEXT("PrevPercent"), HealthPrevPercent);
 			HealthBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), Clamped);
 			HealthBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), Now);
 		}
@@ -353,24 +430,52 @@ void UIFVitalBarsWidget::UpdateHealthDisplay(float Percent, bool bSnapTrail)
 			{
 				LastDisplayedHealth = Cur;
 				LastDisplayedMaxHealth = Max;
-				HealthText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), Cur, Max)));
+				HealthText->SetText(FText::Format(
+					LOCTEXT("VitalValueFmt", "{0} / {1}"),
+					FText::AsNumber(Cur),
+					FText::AsNumber(Max)));
 			}
 		}
 	}
 }
 
-void UIFVitalBarsWidget::UpdateStaminaDisplay(float Percent)
+void UIFVitalBarsWidget::UpdateStaminaDisplay(float Percent, bool bSnap)
 {
 	const float Clamped = FMath::Clamp(Percent, 0.f, 1.f);
-	if (FMath::IsNearlyEqual(Clamped, LastStaminaPercent, KINDA_SMALL_NUMBER))
+	if (!bSnap && FMath::IsNearlyEqual(Clamped, LastStaminaPercent, KINDA_SMALL_NUMBER))
 	{
 		return;
 	}
+	const float Previous = LastStaminaPercent >= 0.f ? LastStaminaPercent : Clamped;
 	LastStaminaPercent = Clamped;
 
 	if (IsValid(StaminaBar))
 	{
 		StaminaBar->SetPercent(Clamped);
+	}
+
+	EnsureStaminaMID();
+	if (IsValid(StaminaBarMID))
+	{
+		const float Now = static_cast<float>(FPlatformTime::Seconds() - GStartTime);
+		if (bSnap)
+		{
+			StaminaPrevPercent = Clamped;
+			StaminaChangeTime = -10.f;
+			StaminaBarMID->SetScalarParameterValue(TEXT("PrevPercent"), Clamped);
+			StaminaBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), Clamped);
+			StaminaBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), -10.f);
+		}
+		else
+		{
+			StaminaPrevPercent = Previous;
+			StaminaChangeTime = Now;
+			StaminaBarMID->SetScalarParameterValue(TEXT("HoldDuration"), 0.0f);
+			StaminaBarMID->SetScalarParameterValue(TEXT("DrainDuration"), 0.14f);
+			StaminaBarMID->SetScalarParameterValue(TEXT("PrevPercent"), StaminaPrevPercent);
+			StaminaBarMID->SetScalarParameterValue(TEXT("CurrentPercent"), Clamped);
+			StaminaBarMID->SetScalarParameterValue(TEXT("DamageTimestamp"), Now);
+		}
 	}
 
 	if (IsValid(StaminaText))
@@ -383,8 +488,13 @@ void UIFVitalBarsWidget::UpdateStaminaDisplay(float Percent)
 			{
 				LastDisplayedStamina = Cur;
 				LastDisplayedMaxStamina = Max;
-				StaminaText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), Cur, Max)));
+				StaminaText->SetText(FText::Format(
+					LOCTEXT("VitalValueFmt", "{0} / {1}"),
+					FText::AsNumber(Cur),
+					FText::AsNumber(Max)));
 			}
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
