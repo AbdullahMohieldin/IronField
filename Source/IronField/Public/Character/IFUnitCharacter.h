@@ -9,11 +9,10 @@ class AActor;
 class AIFProjectile;
 class AIFUnitAIController;
 class UAnimMontage;
+class UDecalComponent;
 class UIFStaminaComponent;
 class UMaterialInterface;
 class UParticleSystem;
-class UStaticMesh;
-class UStaticMeshComponent;
 class UWidgetComponent;
 struct FStreamableHandle;
 
@@ -309,16 +308,14 @@ protected:
 	float OverheadWidgetCullIntervalSeconds = 0.20f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Tactical")
-	TObjectPtr<UStaticMesh> SelectionRingMesh;
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Tactical")
 	TObjectPtr<UMaterialInterface> SelectionRingMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Tactical")
 	TObjectPtr<UMaterialInterface> HostileTargetRingMaterial;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Tactical", meta = (ClampMin = "0.0"))
-	float SelectionRingGroundClearance = 2.f;
+	/** Half-extent (cm) of the ground-projected selection ring decal; matched to capsule scale in Blueprints. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Tactical", meta = (ClampMin = "10.0"))
+	float SelectionRingRadiusCm = 65.f;
 
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Unit|Components", meta = (AllowPrivateAccess = "true"))
@@ -328,9 +325,8 @@ private:
 	TObjectPtr<UWidgetComponent> OverheadWidgetComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Unit|Tactical", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UStaticMeshComponent> SelectionRingComponent;
+	TObjectPtr<UDecalComponent> SelectionRingComponent;
 
-	void UpdateSelectionRingTransform();
 	void RefreshTacticalRingVisual();
 	void UpdateOverheadWidgetVisibility();
 	void RefreshOverheadWidgetCullState();

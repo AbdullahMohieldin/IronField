@@ -39,7 +39,7 @@ AIFEconomyBonusZone::AIFEconomyBonusZone()
 	PadVisualMesh->SetGenerateOverlapEvents(false);
 	PadVisualMesh->SetCanEverAffectNavigation(false);
 	PadVisualMesh->SetCastShadow(false);
-	PadVisualMesh->bReceivesDecals = false;
+	PadVisualMesh->bReceivesDecals = true;
 }
 
 void AIFEconomyBonusZone::OnConstruction(const FTransform& Transform)
@@ -199,8 +199,11 @@ void AIFEconomyBonusZone::RefreshHighlightVisual()
 	}
 	if (IsValid(PadGlowMID))
 	{
-		const float IntensityScale = (HighlightState == EIFBonusPadHighlightState::Highlighted) ? 2.4f : 0.22f;
+		const bool bHighlighted = (HighlightState == EIFBonusPadHighlightState::Highlighted);
+		const float IntensityScale = bHighlighted ? 5.0f : 0.12f;
+		const float PulseAmount = bHighlighted ? 0.45f : 0.0f;
 		PadGlowMID->SetScalarParameterValue(TEXT("EmissiveIntensity"), PadEmissiveIntensity * IntensityScale);
+		PadGlowMID->SetScalarParameterValue(TEXT("PulseAmount"), PulseAmount);
 		PadVisualMesh->SetMaterial(GlowSlotIndex, PadGlowMID);
 	}
 }

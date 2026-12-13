@@ -6,12 +6,15 @@
 
 class AIFGateDoor;
 class AIFStructure;
+class UBackgroundBlur;
+class UBorder;
 class UButton;
 class UImage;
 class UProgressBar;
 class UScrollBox;
 class UTextBlock;
 class UIFHealthComponent;
+class UIFRecruitQueueChip;
 class UIFRecruitmentSubsystem;
 class UIFUIStyleDataAsset;
 
@@ -20,8 +23,9 @@ DECLARE_DELEGATE_OneParam(FOnIFStructureRecruitUnit, FName /*UnitId*/);
 
 /**
  * Dock Index 2: Selected Structure Inspector Bar.
- * Shows structure silhouette, serif name, inline HP readout, and click-only action buttons
- * (Move, Toggle Gate when applicable, Demolish disabled on Keep) and the Barracks production queue.
+ * Dark-Iron/Cyan shelf showing the structure icon, name, HP readout, click-only action buttons
+ * (Move, Repair, Toggle Gate when applicable, Demolish disabled on Keep), Barracks recruit cards
+ * with live affordability, and the pooled production queue chips.
  */
 UCLASS(Abstract)
 class IRONFIELD_API UIFStructureActionBarWidget : public UUserWidget
@@ -113,6 +117,138 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UScrollBox> RecruitQueuedSlots;
 
+	// Stacked Barracks modules above the shared Base Dock (Designer-authored; visibility driven below).
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitModuleFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> QueueTrayFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitActiveFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitQueueHeader;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> RecruitActiveIcon;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI")
+	TSubclassOf<UIFRecruitQueueChip> RecruitQueueChipClass;
+
+	// Dark-Iron shelf framing (Designer-authored; styled from DA_UIStyle tokens at runtime).
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> StructBarFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBackgroundBlur> ShelfBlur;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> MoveFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> MoveOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> MoveIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> MoveLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> GateFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> GateOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> GateIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> DemolishFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> DemolishOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> DemolishIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> DemolishLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RepairFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RepairOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> RepairIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CancelRecruitLabel;
+
+	// Barracks recruit cards (Designer-authored inside each recruit button; slot order matches BoundRecruitUnitIds).
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> RecruitIcon0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> RecruitIcon1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> RecruitIcon2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> RecruitIcon3;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitFrame0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitFrame1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitFrame2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitFrame3;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitOutline0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitOutline1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitOutline2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RecruitOutline3;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitSuppliesCost0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitSuppliesCost1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitSuppliesCost2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitSuppliesCost3;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitPowerCost0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitPowerCost1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitPowerCost2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RecruitPowerCost3;
+
 private:
 	UFUNCTION()
 	void HandleMoveClicked();
@@ -142,6 +278,12 @@ private:
 	void HandleCancelRecruitClicked();
 	void HandleCancelQueuedRecruitClicked(int32 EntryId);
 	void RefreshQueuedSlots(const UIFRecruitmentSubsystem* Recruit, const AIFStructure* Structure);
+	void ApplyStructureBarVisuals();
+	UIFRecruitQueueChip* AcquireQueueChip(int32 PoolIndex);
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UIFRecruitQueueChip>> QueueChipPool;
+
 	TArray<int32> DisplayedQueuedEntryIds;
 
 	void DispatchRecruitSlot(int32 SlotIndex);

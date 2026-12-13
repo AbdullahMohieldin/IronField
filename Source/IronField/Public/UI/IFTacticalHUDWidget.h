@@ -82,11 +82,50 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UIFStructureActionBarWidget> StructureActionBarWidget;
 
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UWidget> HintBannerBorder;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> HintBannerBorder;
 
-	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UTextBlock> ControlsHintText;
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> HintSeg0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> HintSeg1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> HintSeg2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> HintDiv0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> HintDiv1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> HintBadge0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> HintBadge1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> HintBadge2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> HintKey0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> HintKey1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> HintKey2;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> HintLabel0;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> HintLabel1;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> HintLabel2;
 
 	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> Anim_DockEnter;

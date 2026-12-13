@@ -35,10 +35,10 @@ AIFPlacementGhost::AIFPlacementGhost()
 
 	RangeRingPreviewDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("RangeRingPreviewDecal"));
 	RangeRingPreviewDecal->SetupAttachment(GhostRoot);
-	// Decals project along local +X; pitch -90 lays the projection vertical (300 cm depth, centered at +150 cm).
+	// Decals project along local +X; pitch -90 lays the projection vertical (220 cm depth centered on the origin reaches the ground).
 	RangeRingPreviewDecal->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-	RangeRingPreviewDecal->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
-	RangeRingPreviewDecal->DecalSize = FVector(300.f, 2000.f, 2000.f);
+	RangeRingPreviewDecal->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
+	RangeRingPreviewDecal->DecalSize = FVector(220.f, 2000.f, 2000.f);
 	RangeRingPreviewDecal->SetSortOrder(5);
 	RangeRingPreviewDecal->SetCanEverAffectNavigation(false);
 	RangeRingPreviewDecal->SetVisibility(false);
@@ -115,10 +115,10 @@ void AIFPlacementGhost::BeginPreview(
 	{
 		if (RangeRingRadiusCm > 0.f && IsValid(InRangeRingMaterial))
 		{
-			const float HalfWidthCm = FMath::Clamp(RangeRingRadiusCm * 0.015f, 8.f, 22.f);
-			// DecalSize is a half-extent (radius), not full diameter.
-			const float HalfExtentCm = RangeRingRadiusCm + HalfWidthCm * 2.f;
-			RangeRingPreviewDecal->DecalSize = FVector(300.f, HalfExtentCm, HalfExtentCm);
+			// DecalSize is a half-extent (radius), not full diameter; rim sits at 0.985 of the decal (M_IF_FiringArc).
+			const float HalfExtentCm = RangeRingRadiusCm / 0.985f;
+			RangeRingPreviewDecal->DecalSize = FVector(220.f, HalfExtentCm, HalfExtentCm);
+			RangeRingPreviewDecal->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
 			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != InRangeRingMaterial)
 			{
 				RangeRingMID = UMaterialInstanceDynamic::Create(InRangeRingMaterial, this);
@@ -126,8 +126,8 @@ void AIFPlacementGhost::BeginPreview(
 			}
 			if (IsValid(RangeRingMID))
 			{
-				RangeRingMID->SetScalarParameterValue(TEXT("RangeCm"), RangeRingRadiusCm);
-				RangeRingMID->SetScalarParameterValue(TEXT("RingHalfWidthCm"), HalfWidthCm);
+				RangeRingMID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), 3.14159f);
+				RangeRingMID->SetScalarParameterValue(TEXT("InnerRangeRatio"), 0.f);
 				RangeRingPreviewDecal->SetDecalMaterial(RangeRingMID);
 			}
 			else

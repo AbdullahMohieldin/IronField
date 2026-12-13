@@ -8,7 +8,11 @@
 class UBorder;
 class UButton;
 class UHorizontalBox;
+class UImage;
+class UInputAction;
 class UTextBlock;
+class UIFKeyBadgeWidget;
+class UIFRoleChipWidget;
 class UIFTacticalCommandComponent;
 class UIFUIStyleDataAsset;
 enum class EIFUnitRole : uint8;
@@ -17,8 +21,9 @@ DECLARE_DELEGATE_OneParam(FOnIFFormationRequested, EIFTacticalFormationType);
 DECLARE_DELEGATE(FOnIFOpenBuildPaletteRequested);
 
 /**
- * Dock Index 1: Squad count emblem + 3 formation selectors (with verified [1]/[2]/[3] keycaps)
- * + a click-only "Build" toggle button (no fake [B] badge) to jump to the Build Palette.
+ * Dock Index 1: squad header ("SQUAD · N SELECTED"), pooled role chips, and three formation
+ * selectors with live Enhanced Input keycaps plus a click-only Build button.
+ * Role chips are pooled Designer widgets so the bar never constructs widgets ad hoc.
  */
 UCLASS(Abstract)
 class IRONFIELD_API UIFSquadCommandBarWidget : public UUserWidget
@@ -37,8 +42,26 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI")
+	TSubclassOf<UIFRoleChipWidget> RoleChipClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI|Input")
+	TObjectPtr<UInputAction> FormationLineAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI|Input")
+	TObjectPtr<UInputAction> FormationSquareAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI|Input")
+	TObjectPtr<UInputAction> FormationCircleAction;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> SquadBarFrame;
+
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> SquadCountText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UHorizontalBox> SelectedUnitTypesRow;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> LineFormationButton;
@@ -58,20 +81,56 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UBorder> CircleFormationOutline;
 
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> LineFormationFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> SquareFormationFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> CircleFormationFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> LineFormationIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> SquareFormationIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> CircleFormationIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> LineFormationLabel;
 
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SquareFormationLabel;
 
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CircleFormationLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UIFKeyBadgeWidget> LineKeyBadge;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UIFKeyBadgeWidget> SquareKeyBadge;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UIFKeyBadgeWidget> CircleKeyBadge;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> OpenBuildButton;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UHorizontalBox> SelectedUnitTypesRow;
+	TObjectPtr<UBorder> BuildBtnFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> BuildBtnOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> BuildIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> OpenBuildLabel;
 
 private:
 	UFUNCTION()
@@ -86,9 +145,20 @@ private:
 	UFUNCTION()
 	void HandleOpenBuildClicked();
 
+	void HandleRoleChipSelected(EIFUnitRole Role);
+
+	void ApplySquadBarVisuals();
+	void ApplyFormationButtonVisual(UBorder* Frame, UBorder* Outline, UImage* Icon, UTextBlock* Label, bool bActive) const;
+	UIFRoleChipWidget* AcquireRoleChip(int32 PoolIndex);
+
 	void ReturnFocusToViewport() const;
 
 	TWeakObjectPtr<const UIFUIStyleDataAsset> CachedStyle;
+	TWeakObjectPtr<UIFTacticalCommandComponent> BoundTactical;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UIFRoleChipWidget>> RoleChipPool;
+
 	TMap<EIFUnitRole, int32> DisplayedUnitTypeCounts;
 	EIFTacticalFormationType CurrentFormation = EIFTacticalFormationType::Line;
 };

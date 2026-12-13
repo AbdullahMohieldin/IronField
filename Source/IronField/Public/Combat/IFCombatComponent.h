@@ -14,6 +14,7 @@ class AIFBaseCharacter;
 class UAnimInstance;
 class UAnimMontage;
 class UIFStaminaComponent;
+class UWorld;
 struct FStreamableHandle;
 
 UCLASS(ClassGroup = (IronField), meta = (BlueprintSpawnableComponent))
@@ -135,6 +136,7 @@ private:
 	void HandleCombatDataLoaded();
 	void HandleStepAssetsLoaded();
 	bool AreRequiredAssetsLoaded() const;
+	bool ShouldSpawnAttackTrail(const UWorld* World) const;
 	void StartComboResetTimer();
 	void HandleComboReset();
 	void BuildSamplePoints(TArray<FVector, TInlineAllocator<16>>& OutPoints) const;

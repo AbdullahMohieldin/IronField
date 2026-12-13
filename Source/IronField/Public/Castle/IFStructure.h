@@ -265,7 +265,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TObjectPtr<UMaterialInterface> HostileSelectionDecalMaterialHard;
 
-	/** Decal material instance for the ground range ring (RangeCm / RingHalfWidthCm scalar parameters driven from C++). */
+	/** Firing-arc material instance for the ground range ring (ArcHalfAngleRad / InnerRangeRatio scalar parameters driven from C++). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TObjectPtr<UMaterialInterface> RangeRingDecalMaterialHard;
 

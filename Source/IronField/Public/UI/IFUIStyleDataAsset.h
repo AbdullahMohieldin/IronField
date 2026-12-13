@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Castle/IFCastleTypes.h"
+#include "Character/IFUnitCharacter.h"
 #include "Engine/DataAsset.h"
 #include "Styling/SlateBrush.h"
 #include "Fonts/SlateFontInfo.h"
@@ -31,6 +32,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Surface")
 	FLinearColor SurfaceIronElevated = FLinearColor(0.012f, 0.014f, 0.019f, 0.95f);
 
+	/** Elevated modal button fill (alias value of SurfaceIronElevated for modal secondary actions). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Surface")
+	FLinearColor SurfaceElevatedFill = FLinearColor(0.012f, 0.014f, 0.019f, 0.95f);
+
 	/** Card and button background tint while hovered by the cursor. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Surface")
 	FLinearColor SurfaceIronHover = FLinearColor(0.021f, 0.025f, 0.032f, 0.96f);
@@ -41,11 +46,19 @@ public:
 
 	/** Subtle warm wash fill indicating an active/selected build card or formation button. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Surface")
-	FLinearColor SurfaceSelectedWash = FLinearColor(0.024f, 0.018f, 0.009f, 0.96f);
+	FLinearColor SurfaceSelectedWash = FLinearColor(0.020f, 0.060f, 0.080f, 0.97f);
 
 	/** Dimmed surface fill for disabled or unaffordable UI actions. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Surface")
 	FLinearColor SurfaceDisabled = FLinearColor(0.007f, 0.008f, 0.010f, 0.65f);
+
+	/** Deep dark-crimson fill for the Demolish action pill. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Surface")
+	FLinearColor SurfaceDangerFill = FLinearColor(0.22f, 0.05f, 0.06f, 0.96f);
+
+	/** Compact dark-iron shelf fill behind the Build and Squad docks. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "Colors|Surface")
+	FLinearColor SurfaceShelfFill = FLinearColor(0.010f, 0.012f, 0.016f, 0.86f);
 
 	/** Full-screen modal scrim tint placed behind Pause and Game Over dialogs. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "Colors|Surface")
@@ -62,6 +75,14 @@ public:
 	/** High-contrast gold highlight border for selected cards and active mode crests. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Border")
 	FLinearColor BorderGoldActive = FLinearColor(0.665f, 0.429f, 0.102f, 1.00f);
+
+	/** Bright crimson border for the Demolish action pill. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Border")
+	FLinearColor BorderDanger = FLinearColor(0.85f, 0.24f, 0.24f, 0.95f);
+
+	/** Icy-cyan accent border for modal primary actions and victory highlights. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Border")
+	FLinearColor BorderCyanAccent = FLinearColor(0.35f, 0.85f, 1.00f, 1.00f);
 
 	/** Primary readable text color for labels, headings, and numeric counters. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Text")
@@ -203,6 +224,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconActionGateToggle;
 
+	/** Structure action bar icon for repairing a selected structure (Kenney wrench, CC0). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconActionRepair;
+
+	/** Structure action bar icon for cancelling active/queued recruitment (Kenney cross, CC0). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconActionCancel;
+
 	/** Action HUD icon displayed beside the Player's health bar. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconHudShield;
@@ -231,9 +260,34 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconStarvationWarning;
 
+	/** Squad role chip icon for Melee (Soldier). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconRoleMelee;
+
+	/** Squad role chip icon for Ranged (Marksman). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconRoleRanged;
+
+	/** Squad role chip icon for Heavy Melee (Brute). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconRoleHeavyMelee;
+
+	/** Squad role chip icon for Siege (Artillery). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconRoleSiege;
+
+	/** Click-only Build glyph on the squad command bar. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconBuild;
+
 	FSlateBrush MakeFrameBrush(const FLinearColor& Tint) const;
 	FSlateBrush MakeBorderBrush(const FLinearColor& Tint) const;
+
+	/** Native Slate rounded box (4 px radius, 1 px outline) used by the tactical build/squad shelf. */
+	FSlateBrush MakeRoundedBrush(const FLinearColor& Fill, const FLinearColor& Outline) const;
+
 	FSlateFontInfo MakeSerifFont(FName TypefaceName, float Size, int32 LetterSpacing = 100) const;
 	FSlateFontInfo MakeSansFont(FName TypefaceName, float Size, int32 LetterSpacing = 0, int32 OutlineSize = 0) const;
 	UTexture2D* GetStructureIcon(EIFStructureType StructureType) const;
+	UTexture2D* GetRoleIcon(EIFUnitRole UnitRole) const;
 };

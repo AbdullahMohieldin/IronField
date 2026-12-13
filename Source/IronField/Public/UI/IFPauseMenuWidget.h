@@ -4,7 +4,10 @@
 #include "Blueprint/UserWidget.h"
 #include "IFPauseMenuWidget.generated.h"
 
+class UBorder;
 class UButton;
+class UImage;
+class UTextBlock;
 class UWidgetAnimation;
 class UIFUIStyleDataAsset;
 
@@ -35,6 +38,58 @@ protected:
 
 	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> Anim_ModalOpen;
+
+	// Dark-Iron modal chrome (Designer-authored; styled from DA_UIStyle tokens in NativeConstruct).
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> BackdropBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> DialogPanelBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> AccentBarBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> PauseTitleText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> DividerImage;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> ResumeFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> ResumeOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ResumeLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RestartFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RestartOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RestartLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> QuitFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> QuitOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> QuitLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> EscBadgeBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> EscBadgeText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FooterHintText;
 
 private:
 	UFUNCTION()

@@ -8,6 +8,7 @@
 #include "Castle/IFTerritory.h"
 #include "Components/BoxComponent.h"
 #include "Components/DecalComponent.h"
+#include "Components/MeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -102,8 +103,8 @@ AIFStructure::AIFStructure()
 	SelectionRingComponent->SetupAttachment(StructureRoot);
 	// Decals project along local +X; pitch -90 lays the projection vertical with the Y/Z extents flat on the ground.
 	SelectionRingComponent->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-	SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
-	SelectionRingComponent->DecalSize = FVector(300.f, 200.f, 200.f);
+	SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
+	SelectionRingComponent->DecalSize = FVector(120.f, 200.f, 200.f);
 	SelectionRingComponent->SetSortOrder(10);
 	SelectionRingComponent->SetCanEverAffectNavigation(false);
 	SelectionRingComponent->SetVisibility(false);
@@ -260,6 +261,19 @@ void AIFStructure::BeginPlay()
 	ApplyFootprintConfiguration();
 	EnforceCameraIgnoreOnVisuals();
 	RebuildWorldBoundsCache();
+
+	// Ground selection/range decals must never bleed onto building visuals (BP-added meshes included).
+	{
+		TArray<UMeshComponent*> MeshComponents;
+		GetComponents<UMeshComponent>(MeshComponents);
+		for (UMeshComponent* const MeshComponent : MeshComponents)
+		{
+			if (IsValid(MeshComponent))
+			{
+				MeshComponent->SetReceivesDecals(false);
+			}
+		}
+	}
 
 	if (IsValid(HealthComponent))
 	{
@@ -996,11 +1010,11 @@ void AIFStructure::ApplyFootprintConfiguration()
 
 	if (IsValid(SelectionRingComponent))
 	{
-		// Local +X projects down (pitch -90): DecalSize = (depth, world-Y extent, world-X extent).
-		const float OutlineWidth = (Extent.X + SelectionOutlineMarginCm) * 2.f;
-		const float OutlineHeight = (Extent.Y + SelectionOutlineMarginCm) * 2.f;
-		SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
-		SelectionRingComponent->DecalSize = FVector(300.f, FMath::Max(40.f, OutlineHeight), FMath::Max(40.f, OutlineWidth));
+		// Local +X projects down (pitch -90): DecalSize is a half-extent = (depth, world-Y half, world-X half).
+		const float HalfX = Extent.X + SelectionOutlineMarginCm;
+		const float HalfY = Extent.Y + SelectionOutlineMarginCm;
+		SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
+		SelectionRingComponent->DecalSize = FVector(120.f, FMath::Max(20.f, HalfY), FMath::Max(20.f, HalfX));
 	}
 }
 
@@ -1115,11 +1129,10 @@ void AIFStructure::RefreshSelectionRingVisual()
 		const float RangeRadiusCm = GetRangeRingRadiusCm();
 		if (bFriendlySelected && RangeRadiusCm > 0.f && IsValid(RangeRingDecalMaterialHard))
 		{
-			const float HalfWidthCm = FMath::Clamp(RangeRadiusCm * 0.015f, 8.f, 22.f);
-			// DecalSize is a half-extent (radius), not full diameter.
-			const float HalfExtentCm = RangeRadiusCm + HalfWidthCm * 2.f;
-			RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
-			RangeRingComponent->DecalSize = FVector(300.f, HalfExtentCm, HalfExtentCm);
+			// DecalSize is a half-extent (radius), not full diameter; rim sits at 0.985 of the decal (M_IF_FiringArc).
+			const float HalfExtentCm = RangeRadiusCm / 0.985f;
+			RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
+			RangeRingComponent->DecalSize = FVector(220.f, HalfExtentCm, HalfExtentCm);
 			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != RangeRingDecalMaterialHard.Get())
 			{
 				RangeRingMID = UMaterialInstanceDynamic::Create(RangeRingDecalMaterialHard, this);
@@ -1127,8 +1140,8 @@ void AIFStructure::RefreshSelectionRingVisual()
 			}
 			if (IsValid(RangeRingMID))
 			{
-				RangeRingMID->SetScalarParameterValue(TEXT("RangeCm"), RangeRadiusCm);
-				RangeRingMID->SetScalarParameterValue(TEXT("RingHalfWidthCm"), HalfWidthCm);
+				RangeRingMID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), 3.14159f);
+				RangeRingMID->SetScalarParameterValue(TEXT("InnerRangeRatio"), 0.f);
 				RangeRingComponent->SetDecalMaterial(RangeRingMID);
 			}
 			else

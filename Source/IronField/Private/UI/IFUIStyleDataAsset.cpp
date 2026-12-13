@@ -25,6 +25,18 @@ FSlateBrush UIFUIStyleDataAsset::MakeBorderBrush(const FLinearColor& Tint) const
 	return Brush;
 }
 
+FSlateBrush UIFUIStyleDataAsset::MakeRoundedBrush(const FLinearColor& Fill, const FLinearColor& Outline) const
+{
+	FSlateBrush Brush;
+	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Brush.TintColor = FSlateColor(Fill);
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	Brush.OutlineSettings.CornerRadii = FVector4(4.f, 4.f, 4.f, 4.f);
+	Brush.OutlineSettings.Color = FSlateColor(Outline);
+	Brush.OutlineSettings.Width = 1.f;
+	return Brush;
+}
+
 FSlateFontInfo UIFUIStyleDataAsset::MakeSerifFont(FName TypefaceName, float Size, int32 LetterSpacing) const
 {
 	FSlateFontInfo FontInfo;
@@ -57,4 +69,16 @@ UTexture2D* UIFUIStyleDataAsset::GetStructureIcon(EIFStructureType StructureType
 		return Found->Get();
 	}
 	return nullptr;
+}
+
+UTexture2D* UIFUIStyleDataAsset::GetRoleIcon(EIFUnitRole UnitRole) const
+{
+	switch (UnitRole)
+	{
+	case EIFUnitRole::Melee:      return IconRoleMelee;
+	case EIFUnitRole::Ranged:     return IconRoleRanged;
+	case EIFUnitRole::HeavyMelee: return IconRoleHeavyMelee;
+	case EIFUnitRole::Siege:      return IconRoleSiege;
+	default:                      return nullptr;
+	}
 }

@@ -5,7 +5,9 @@
 #include "Core/IFGameTypes.h"
 #include "IFGameOverWidget.generated.h"
 
+class UBorder;
 class UButton;
+class UImage;
 class SWidget;
 class UTextBlock;
 class UWidgetAnimation;
@@ -46,6 +48,37 @@ protected:
 
 	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> Anim_ModalOpen;
+
+	// Dark-Iron modal chrome (Designer-authored; styled from DA_UIStyle tokens at runtime).
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> BackdropBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> DialogPanelBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> AccentBarBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> DividerImage;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RestartFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> RestartOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RestartLabel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> QuitFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> QuitOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> QuitLabel;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
 	FText VictoryTitle = NSLOCTEXT("IronField", "VictoryTitle", "VICTORY");

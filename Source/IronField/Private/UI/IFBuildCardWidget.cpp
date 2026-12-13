@@ -49,7 +49,7 @@ void UIFBuildCardWidget::SetupCard(UIFStructureDataAsset* InStructureData, const
 		NameText->SetText(GetConciseCardLabel(InStructureData));
 		if (IsValid(InStyle))
 		{
-			NameText->SetFont(InStyle->MakeSansFont(TEXT("SemiBold"), 11.f, 20));
+			NameText->SetFont(InStyle->MakeSansFont(TEXT("SemiBold"), 9.5f, 0));
 		}
 	}
 
@@ -118,6 +118,18 @@ void UIFBuildCardWidget::SetSelectedState(bool bInSelected)
 	RefreshVisualState();
 }
 
+void UIFBuildCardWidget::SetAffordability(bool bInAffordable, int32 InSuppliesShortfall, int32 InPowerShortfall)
+{
+	if (bIsAffordable == bInAffordable && SuppliesShortfall == InSuppliesShortfall && PowerShortfall == InPowerShortfall)
+	{
+		return;
+	}
+	bIsAffordable = bInAffordable;
+	SuppliesShortfall = InSuppliesShortfall;
+	PowerShortfall = InPowerShortfall;
+	RefreshVisualState();
+}
+
 void UIFBuildCardWidget::HandleClicked()
 {
 	if (UIFStructureDataAsset* const Data = StructureData.Get(); IsValid(Data))
@@ -153,33 +165,93 @@ void UIFBuildCardWidget::RefreshVisualState()
 		return;
 	}
 
-	const FLinearColor FillColor = bIsSelected
-		? Style->SurfaceSelectedWash
-		: (bIsHovered ? Style->SurfaceIronHover : Style->SurfaceIronElevated);
+	FLinearColor FillColor = Style->SurfaceIronElevated;
+	if (bIsSelected)
+	{
+		FillColor = Style->SurfaceSelectedWash;
+	}
+	else if (!bIsAffordable)
+	{
+		FillColor = Style->SurfaceDisabled;
+	}
+	else if (bIsHovered)
+	{
+		FillColor = Style->SurfaceIronHover;
+	}
 
-	const FLinearColor BorderColor = bIsSelected
-		? Style->BorderGoldActive
-		: (bIsHovered ? Style->BorderBrassMuted : Style->BorderIronSubtle);
+	FLinearColor BorderColor = Style->BorderIronSubtle;
+	if (bIsSelected || bIsHovered)
+	{
+		BorderColor = Style->ModeActiveUnderlineColor;
+	}
 
-	const FLinearColor ContentTint = bIsSelected
-		? Style->BorderGoldActive
-		: Style->TextParchmentPrimary;
+	FLinearColor ContentTint = FLinearColor::White;
+	if (bIsSelected)
+	{
+		ContentTint = Style->ModeActiveUnderlineColor;
+	}
+
+	// Unaffordable cards keep a legible icon/title via opacity dimming instead of a near-black tint;
+	// shortfall costs stay at full opacity in red (below).
+	const float ContentOpacity = (!bIsAffordable && !bIsSelected) ? 0.55f : 1.f;
 
 	if (IsValid(CardFrameBorder))
 	{
-		CardFrameBorder->SetBrush(Style->MakeFrameBrush(FillColor));
+		CardFrameBorder->SetBrush(Style->MakeRoundedBrush(FillColor, FLinearColor::Transparent));
 	}
 	if (IsValid(CardOutlineBorder))
 	{
-		CardOutlineBorder->SetBrush(Style->MakeBorderBrush(BorderColor));
+		CardOutlineBorder->SetBrush(Style->MakeRoundedBrush(FLinearColor::Transparent, BorderColor));
 	}
 	if (IsValid(IconImage))
 	{
 		IconImage->SetColorAndOpacity(ContentTint);
+		IconImage->SetRenderOpacity(ContentOpacity);
 	}
 	if (IsValid(NameText))
 	{
 		NameText->SetColorAndOpacity(FSlateColor(ContentTint));
+		NameText->SetRenderOpacity(ContentOpacity);
+	}
+	if (IsValid(SuppliesCostText))
+	{
+		const FLinearColor SuppliesTint = (SuppliesShortfall > 0) ? Style->NetNegativeColor : ContentTint;
+		SuppliesCostText->SetColorAndOpacity(FSlateColor(SuppliesTint));
+		SuppliesCostText->SetRenderOpacity(1.f);
+	}
+	if (IsValid(PowerCostText))
+	{
+		const FLinearColor PowerTint = (PowerShortfall > 0) ? Style->NetNegativeColor : ContentTint;
+		PowerCostText->SetColorAndOpacity(FSlateColor(PowerTint));
+		PowerCostText->SetRenderOpacity(1.f);
+	}
+
+	// The exact shortfall lives in the tooltip (root + hit-testable button) instead of an
+	// overflowing fourth text line inside the card; ShortfallText stays collapsed in the BP.
+	FString ShortfallLabel;
+	if (!bIsAffordable && SuppliesShortfall > 0)
+	{
+		ShortfallLabel = FString::Printf(TEXT("Need %d Supplies"), SuppliesShortfall);
+	}
+	if (!bIsAffordable && PowerShortfall > 0)
+	{
+		if (!ShortfallLabel.IsEmpty())
+		{
+			ShortfallLabel.Append(TEXT(", "));
+		}
+		ShortfallLabel.Append(FString::Printf(TEXT("Need %d Power"), PowerShortfall));
+	}
+
+	const FText TooltipText = ShortfallLabel.IsEmpty() ? FText::GetEmpty() : FText::FromString(ShortfallLabel);
+	SetToolTipText(TooltipText);
+	if (IsValid(CardButton))
+	{
+		CardButton->SetToolTipText(TooltipText);
+	}
+
+	if (IsValid(ShortfallText))
+	{
+		ShortfallText->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
 

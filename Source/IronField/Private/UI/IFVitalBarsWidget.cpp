@@ -6,6 +6,7 @@
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Components/Widget.h"
 #include "Core/IFGameState.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
@@ -108,6 +109,10 @@ void UIFVitalBarsWidget::SetInteractionPrompt(const FText& PromptText)
 void UIFVitalBarsWidget::SetTacticalOverlayActive(bool bTacticalActive)
 {
 	bIsTacticalOverlayActive = bTacticalActive;
+	if (IsValid(VitalBarsContainer))
+	{
+		VitalBarsContainer->SetVisibility(bTacticalActive ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
 	if (IsValid(InteractionPromptWidget))
 	{
 		InteractionPromptWidget->SetTacticalOverlayActive(bTacticalActive);
@@ -135,6 +140,18 @@ void UIFVitalBarsWidget::UnsubscribeVitalDelegates()
 void UIFVitalBarsWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+
+	if (IsValid(HealthText) && IsValid(StyleAsset))
+	{
+		// Compact Designer-authored overhead labels (<= 9.5pt) keep their size/alignment; HUD-scale labels normalize to 10.5pt.
+		if (HealthText->GetFont().Size > 9.5f)
+		{
+			HealthText->SetFont(StyleAsset->MakeSansFont(TEXT("SemiBold"), 10.5f, 0));
+		}
+		HealthText->SetColorAndOpacity(FLinearColor::White);
+		HealthText->SetShadowOffset(FVector2D(1.f, 1.f));
+		HealthText->SetShadowColorAndOpacity(StyleAsset->TextOutlineColor);
+	}
 
 	EnsureHealthTrailMID();
 	EnsureStaminaMID();

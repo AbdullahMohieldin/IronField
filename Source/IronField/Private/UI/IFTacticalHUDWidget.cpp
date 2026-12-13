@@ -65,6 +65,51 @@ void UIFTacticalHUDWidget::NativeConstruct()
 		StatusStripBorder->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
+	if (IsValid(StyleAsset))
+	{
+		if (IsValid(HintBannerBorder))
+		{
+			HintBannerBorder->SetBrush(StyleAsset->MakeRoundedBrush(StyleAsset->SurfaceShelfFill, StyleAsset->BorderIronSubtle));
+			HintBannerBorder->SetBrushColor(FLinearColor::White);
+		}
+		UBorder* const HintBadges[3] = { HintBadge0.Get(), HintBadge1.Get(), HintBadge2.Get() };
+		for (UBorder* const Badge : HintBadges)
+		{
+			if (IsValid(Badge))
+			{
+				Badge->SetBrush(StyleAsset->MakeRoundedBrush(StyleAsset->SurfaceIronElevated, StyleAsset->BorderIronSubtle));
+				Badge->SetBrushColor(FLinearColor::White);
+			}
+		}
+		UTextBlock* const HintKeys[3] = { HintKey0.Get(), HintKey1.Get(), HintKey2.Get() };
+		for (UTextBlock* const KeyText : HintKeys)
+		{
+			if (IsValid(KeyText))
+			{
+				KeyText->SetFont(StyleAsset->MakeSansFont(TEXT("SemiBold"), 9.f, 0));
+				KeyText->SetColorAndOpacity(FLinearColor::White);
+			}
+		}
+		UTextBlock* const HintLabels[3] = { HintLabel0.Get(), HintLabel1.Get(), HintLabel2.Get() };
+		for (UTextBlock* const LabelText : HintLabels)
+		{
+			if (IsValid(LabelText))
+			{
+				LabelText->SetFont(StyleAsset->MakeSansFont(TEXT("SemiBold"), 10.f, 0));
+				LabelText->SetColorAndOpacity(FLinearColor::White);
+			}
+		}
+		UTextBlock* const HintDividers[2] = { HintDiv0.Get(), HintDiv1.Get() };
+		for (UTextBlock* const Divider : HintDividers)
+		{
+			if (IsValid(Divider))
+			{
+				Divider->SetFont(StyleAsset->MakeSansFont(TEXT("SemiBold"), 10.f, 0));
+				Divider->SetColorAndOpacity(FSlateColor(StyleAsset->TextStoneSecondary));
+			}
+		}
+	}
+
 	RefreshBuildBar();
 	RefreshActiveDockTab();
 	UpdateControlsHintText();
@@ -262,6 +307,11 @@ void UIFTacticalHUDWidget::HandleBuildPlacementModeChanged(bool bIsPlacementActi
 		StatusStripBorder->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
+	if (!bIsPlacementActive && IsValid(BuildPaletteWidget))
+	{
+		BuildPaletteWidget->HidePlacementVerdict();
+	}
+
 	RefreshActiveDockTab();
 	UpdateControlsHintText();
 }
@@ -329,19 +379,15 @@ void UIFTacticalHUDWidget::HandleBuildPlacementValidityChanged(bool bIsValidPlac
 		}
 	}
 
-	bOrderToastVisible = false;
-	if (IsValid(StyleAsset))
+	// Placement feedback lives in the palette verdict pill; the dock strip is reserved for order toasts.
+	if (IsValid(BuildPaletteWidget))
 	{
-		ApplyStatusStripVisual(
-			StatusText,
-			bIsValidPlacement ? StyleAsset->StateValidSageFill : StyleAsset->StateInvalidTerracottaFill,
-			bIsValidPlacement ? StyleAsset->StateValidSageBorder : StyleAsset->StateInvalidTerracottaBorder,
-			bIsValidPlacement ? StyleAsset->StateValidSageText : StyleAsset->StateInvalidTerracottaText);
+		BuildPaletteWidget->ShowPlacementVerdict(StatusText, bIsValidPlacement);
 	}
-	else if (IsValid(StatusStripText) && IsValid(StatusStripBorder))
+
+	if (!bOrderToastVisible && IsValid(StatusStripBorder))
 	{
-		StatusStripText->SetText(StatusText);
-		StatusStripBorder->SetVisibility(ESlateVisibility::HitTestInvisible);
+		StatusStripBorder->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
 
@@ -482,6 +528,11 @@ void UIFTacticalHUDWidget::HandleResourceBalanceChanged(uint8 TeamId, EIFResourc
 		StructureActionBarWidget->RefreshRecruitmentStatus();
 		StructureActionBarWidget->RefreshRepairStatus();
 	}
+
+	if (TeamId == IFTeamIds::TeamA && IsValid(BuildPaletteWidget))
+	{
+		BuildPaletteWidget->RefreshAffordability();
+	}
 }
 
 void UIFTacticalHUDWidget::RefreshActiveDockTab()
@@ -525,36 +576,85 @@ void UIFTacticalHUDWidget::RefreshActiveDockTab()
 
 void UIFTacticalHUDWidget::UpdateControlsHintText()
 {
-	if (!IsValid(ControlsHintText))
-	{
-		return;
-	}
-
 	const UIFBuildingComponent* const Building = BoundBuildingComponent.Get();
 	const UIFTacticalCommandComponent* const Tactical = BoundTacticalComponent.Get();
 	const bool bPlacing = IsValid(Building) && Building->IsInBuildPlacementMode();
 	const bool bRelocating = bPlacing && Building->IsRelocatingStructure();
 	const int32 SelectedCount = IsValid(Tactical) ? Tactical->GetSelectedUnitCount() : 0;
 
+	UWidget* const Segments[3] = { HintSeg0.Get(), HintSeg1.Get(), HintSeg2.Get() };
+	UTextBlock* const Keys[3] = { HintKey0.Get(), HintKey1.Get(), HintKey2.Get() };
+	UTextBlock* const Labels[3] = { HintLabel0.Get(), HintLabel1.Get(), HintLabel2.Get() };
+
+	auto ApplySegment = [&](const int32 Index, const FText& KeyText, const FText& LabelText)
+	{
+		if (IsValid(Segments[Index]))
+		{
+			Segments[Index]->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		if (IsValid(Keys[Index]))
+		{
+			Keys[Index]->SetText(KeyText);
+		}
+		if (IsValid(Labels[Index]))
+		{
+			Labels[Index]->SetText(LabelText);
+		}
+	};
+	auto HideSegment = [&](const int32 Index)
+	{
+		if (IsValid(Segments[Index]))
+		{
+			Segments[Index]->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	};
+	auto SetDividerVisible = [&](UTextBlock* Divider, const bool bVisible)
+	{
+		if (IsValid(Divider))
+		{
+			Divider->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	};
+
 	if (bRelocating)
 	{
-		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintRelocate", "[LMB] Confirm Relocate  ·  [R] Rotate  ·  [RMB / Esc] Cancel"));
+		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeyConfirm", "LMB"), NSLOCTEXT("IronFieldTactical", "HintLabConfirmRelocate", "Confirm Relocate"));
+		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeyRotate", "R"), NSLOCTEXT("IronFieldTactical", "HintLabRotate", "Rotate"));
+		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyCancel", "RMB / Esc"), NSLOCTEXT("IronFieldTactical", "HintLabCancel", "Cancel"));
+		SetDividerVisible(HintDiv0.Get(), true);
+		SetDividerVisible(HintDiv1.Get(), true);
 	}
 	else if (bPlacing)
 	{
-		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintPlaceRotate", "[LMB] Place  ·  [R] Rotate  ·  [RMB / Esc] Cancel"));
+		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeyConfirm", "LMB"), NSLOCTEXT("IronFieldTactical", "HintLabPlace", "Place"));
+		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeyRotate", "R"), NSLOCTEXT("IronFieldTactical", "HintLabRotate", "Rotate"));
+		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyCancel", "RMB / Esc"), NSLOCTEXT("IronFieldTactical", "HintLabCancel", "Cancel"));
+		SetDividerVisible(HintDiv0.Get(), true);
+		SetDividerVisible(HintDiv1.Get(), true);
 	}
 	else if (ActiveDockIndex == DockIndex_StructureAction)
 	{
-		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintStructure", "[LMB] Deselect  ·  [WASD / Wheel / Q·E] Camera"));
+		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeyConfirm", "LMB"), NSLOCTEXT("IronFieldTactical", "HintLabDeselect", "Deselect"));
+		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeyCamera", "WASD / Wheel / Q·E"), NSLOCTEXT("IronFieldTactical", "HintLabCamera", "Camera"));
+		HideSegment(2);
+		SetDividerVisible(HintDiv0.Get(), true);
+		SetDividerVisible(HintDiv1.Get(), false);
 	}
 	else if (SelectedCount > 0)
 	{
-		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintSquad", "[RMB / Drag] Move  ·  [RMB Enemy] Attack  ·  [1/2/3] Formation"));
+		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeyMove", "RMB / Drag"), NSLOCTEXT("IronFieldTactical", "HintLabMove", "Move"));
+		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeyAttack", "RMB Enemy"), NSLOCTEXT("IronFieldTactical", "HintLabAttack", "Attack"));
+		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyFormation", "1/2/3"), NSLOCTEXT("IronFieldTactical", "HintLabFormation", "Formation"));
+		SetDividerVisible(HintDiv0.Get(), true);
+		SetDividerVisible(HintDiv1.Get(), true);
 	}
 	else
 	{
-		ControlsHintText->SetText(NSLOCTEXT("IronFieldTactical", "HintIdle", "[LMB / Drag] Select  ·  [Double-click] Select Type  ·  [WASD / Wheel / Q·E] Camera"));
+		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeySelect", "LMB / Drag"), NSLOCTEXT("IronFieldTactical", "HintLabSelect", "Select"));
+		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeySelectType", "Double-click"), NSLOCTEXT("IronFieldTactical", "HintLabSelectType", "Select Type"));
+		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyCamera", "WASD / Wheel / Q·E"), NSLOCTEXT("IronFieldTactical", "HintLabCamera", "Camera"));
+		SetDividerVisible(HintDiv0.Get(), true);
+		SetDividerVisible(HintDiv1.Get(), true);
 	}
 }
 
@@ -582,7 +682,7 @@ void UIFTacticalHUDWidget::ShowOrderToast(EIFTacticalOrderType OrderType)
 	bOrderToastVisible = true;
 	if (IsValid(StyleAsset))
 	{
-		ApplyStatusStripVisual(Label, StyleAsset->SurfaceSelectedWash, StyleAsset->BorderBrassMuted, StyleAsset->BorderGoldActive);
+		ApplyStatusStripVisual(Label, StyleAsset->SurfaceSelectedWash, StyleAsset->BorderIronSubtle, StyleAsset->ModeActiveUnderlineColor);
 	}
 	else if (IsValid(StatusStripText) && IsValid(StatusStripBorder))
 	{

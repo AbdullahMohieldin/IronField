@@ -7,6 +7,7 @@
 
 class UBorder;
 class UImage;
+class UWidget;
 class UMaterialInstanceDynamic;
 class UProgressBar;
 class UTextBlock;
@@ -51,6 +52,11 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI")
 	TObjectPtr<UIFUIStyleDataAsset> StyleAsset;
+
+	// Hero Health/Stamina cluster root (WBP_PlayerHUD only); collapsed while the Tactical overlay
+	// shelf would otherwise overlap the bars. Optional so overhead bars ignore it.
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> VitalBarsContainer;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UProgressBar> HealthBar;

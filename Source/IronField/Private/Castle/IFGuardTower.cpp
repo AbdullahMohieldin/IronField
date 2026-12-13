@@ -17,10 +17,10 @@ AIFGuardTower::AIFGuardTower()
 {
 	RangeRingComponent = CreateDefaultSubobject<UDecalComponent>(TEXT("RangeRing"));
 	RangeRingComponent->SetupAttachment(StructureRoot);
-	// Decals project along local +X; pitch -90 lays the projection vertical (300 cm depth, centered at +150 cm).
+	// Decals project along local +X; pitch -90 lays the projection vertical (220 cm depth centered on the origin reaches the ground).
 	RangeRingComponent->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-	RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
-	RangeRingComponent->DecalSize = FVector(300.f, 2000.f, 2000.f);
+	RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
+	RangeRingComponent->DecalSize = FVector(220.f, 2000.f, 2000.f);
 	RangeRingComponent->SetSortOrder(5);
 	RangeRingComponent->SetCanEverAffectNavigation(false);
 	RangeRingComponent->SetVisibility(false);

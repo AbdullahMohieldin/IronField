@@ -18,6 +18,8 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
@@ -749,6 +751,38 @@ void UIFCombatComponent::HandleCombatStateTransition(EIFCombatState PreviousStat
 	}
 }
 
+bool UIFCombatComponent::ShouldSpawnAttackTrail(const UWorld* World) const
+{
+	const AIFBaseCharacter* const Owner = OwnerCharacter.Get();
+	if (!IsValid(Owner))
+	{
+		return false;
+	}
+
+	// The player's own swings always read the trail; it is the primary feedback for the attack.
+	if (Owner->IsPlayerControlled())
+	{
+		return true;
+	}
+
+	// Rank-and-file units otherwise pay for dozens of anim-trail emitters during a large battle.
+	// Keep the flourish only where the camera can actually see it.
+	if (!Owner->WasRecentlyRendered(0.25f))
+	{
+		return false;
+	}
+
+	const APlayerController* const PC = IsValid(World) ? World->GetFirstPlayerController() : nullptr;
+	const APlayerCameraManager* const Camera = IsValid(PC) ? PC->PlayerCameraManager : nullptr;
+	if (!IsValid(Camera))
+	{
+		return false;
+	}
+
+	const float MaxTrailDistanceSq = FMath::Square(1800.f);
+	return FVector::DistSquared(Owner->GetActorLocation(), Camera->GetCameraLocation()) <= MaxTrailDistanceSq;
+}
+
 void UIFCombatComponent::OpenHitWindow()
 {
 	if (!IsAttacking())
@@ -766,7 +800,7 @@ void UIFCombatComponent::OpenHitWindow()
 	BuildSamplePoints(PreviousSamplePoints);
 	bHitWindowOpen = true;
 	if (USkeletalMeshComponent* const Mesh = OwnerCharacter.IsValid() ? OwnerCharacter->GetMesh() : nullptr;
-		IsValid(Mesh) && IsValid(LoadedCombatData))
+		IsValid(Mesh) && IsValid(LoadedCombatData) && ShouldSpawnAttackTrail(World))
 	{
 		if (UParticleSystemComponent* const PrevTrail = ActiveAttackTrail.Get())
 		{

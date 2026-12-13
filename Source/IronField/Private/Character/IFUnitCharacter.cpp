@@ -15,8 +15,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Particles/ParticleSystem.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
+#include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameState.h"
@@ -25,7 +26,6 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -106,15 +106,22 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 	OverheadWidgetComponent->SetCastShadow(false);
 	OverheadWidgetComponent->SetCanEverAffectNavigation(false);
 
-	SelectionRingComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SelectionRing"));
+	SelectionRingComponent = CreateDefaultSubobject<UDecalComponent>(TEXT("SelectionRing"));
 	SelectionRingComponent->SetupAttachment(GetRootComponent());
-	SelectionRingComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	SelectionRingComponent->SetGenerateOverlapEvents(false);
+	SelectionRingComponent->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+	SelectionRingComponent->DecalSize = FVector(120.f, SelectionRingRadiusCm, SelectionRingRadiusCm);
+	SelectionRingComponent->FadeScreenSize = 0.f;
+	SelectionRingComponent->SetSortOrder(4);
 	SelectionRingComponent->SetCanEverAffectNavigation(false);
-	SelectionRingComponent->SetCastShadow(false);
-	SelectionRingComponent->bReceivesDecals = false;
 	SelectionRingComponent->SetVisibility(false);
-	UpdateSelectionRingTransform();
+	{
+		float CapsuleHalfHeight = 88.f;
+		if (const UCapsuleComponent* const Capsule = GetCapsuleComponent())
+		{
+			CapsuleHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+		}
+		SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, -CapsuleHalfHeight));
+	}
 
 	SetGenericTeamId(FGenericTeamId(IFTeamIds::TeamB));
 }
@@ -202,10 +209,24 @@ void AIFUnitCharacter::BeginPlay()
 	}
 	UpdateOverheadWidgetVisibility();
 
-	UpdateSelectionRingTransform();
-	if (IsValid(SelectionRingComponent) && IsValid(SelectionRingMesh))
+	// Ground decals (selection rings, firing cones) must never bleed onto unit meshes.
+	TArray<UMeshComponent*> MeshComponents;
+	GetComponents<UMeshComponent>(MeshComponents);
+	for (UMeshComponent* const MeshComponent : MeshComponents)
 	{
-		SelectionRingComponent->SetStaticMesh(SelectionRingMesh);
+		MeshComponent->SetReceivesDecals(false);
+	}
+	if (IsValid(SelectionRingComponent))
+	{
+		float CapsuleHalfHeight = 88.f;
+		if (const UCapsuleComponent* const Capsule = GetCapsuleComponent())
+		{
+			CapsuleHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
+		}
+		SelectionRingComponent->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+		SelectionRingComponent->SetRelativeScale3D(FVector::OneVector);
+		SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, -CapsuleHalfHeight));
+		SelectionRingComponent->DecalSize = FVector(120.f, SelectionRingRadiusCm, SelectionRingRadiusCm);
 	}
 	RefreshTacticalRingVisual();
 
@@ -1060,7 +1081,7 @@ void AIFUnitCharacter::RefreshTacticalRingVisual()
 		const bool bAllowed = (GetGenericTeamId().GetId() == IFTeamIds::TeamA) && bIsTacticalSelected && bSelectionRingDisplayEnabled;
 		if (bAllowed && IsValid(SelectionRingMaterial))
 		{
-			SelectionRingComponent->SetMaterial(0, SelectionRingMaterial);
+			SelectionRingComponent->SetDecalMaterial(SelectionRingMaterial);
 		}
 		SelectionRingComponent->SetVisibility(bAllowed);
 		return;
@@ -1071,24 +1092,8 @@ void AIFUnitCharacter::RefreshTacticalRingVisual()
 		const bool bAllowed = (GetGenericTeamId().GetId() != IFTeamIds::TeamA) && IsValid(HostileTargetRingMaterial);
 		if (bAllowed)
 		{
-			SelectionRingComponent->SetMaterial(0, HostileTargetRingMaterial);
+			SelectionRingComponent->SetDecalMaterial(HostileTargetRingMaterial);
 		}
 		SelectionRingComponent->SetVisibility(bAllowed);
 	}
-}
-
-void AIFUnitCharacter::UpdateSelectionRingTransform()
-{
-	if (!IsValid(SelectionRingComponent))
-	{
-		return;
-	}
-
-	float CapsuleHalfHeight = 88.f;
-	if (const UCapsuleComponent* const Capsule = GetCapsuleComponent())
-	{
-		CapsuleHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
-	}
-
-	SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, -(CapsuleHalfHeight - SelectionRingGroundClearance)));
 }
