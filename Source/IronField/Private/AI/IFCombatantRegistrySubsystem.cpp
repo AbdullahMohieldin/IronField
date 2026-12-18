@@ -198,7 +198,7 @@ bool UIFCombatantRegistrySubsystem::IsValidHostileTarget(FGenericTeamId SourceTe
 
 	if (const AIFBaseCharacter* const CharTarget = Cast<AIFBaseCharacter>(Candidate))
 	{
-		return CharTarget->IsAlive();
+		return CharTarget->IsAlive() && !CharTarget->IsHiddenFromTeam(SourceTeamId);
 	}
 
 	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Candidate))
@@ -297,7 +297,7 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileForRole(
 		for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : Pair.Value)
 		{
 			AIFBaseCharacter* const Char = Ptr.Get();
-			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive())
+			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive() || Char->IsHiddenFromTeam(SourceTeamId))
 			{
 				continue;
 			}
@@ -507,7 +507,7 @@ void UIFCombatantRegistrySubsystem::FindHostileCharactersInRadius(
 		for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : Pair.Value)
 		{
 			AIFBaseCharacter* const Char = Ptr.Get();
-			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive())
+			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive() || Char->IsHiddenFromTeam(SourceTeamId))
 			{
 				continue;
 			}

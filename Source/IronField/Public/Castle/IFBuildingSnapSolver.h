@@ -11,6 +11,7 @@ class AIFPlacementGhost;
 class AIFStructure;
 class AIFTerritory;
 class UIFStructureDataAsset;
+class UPrimitiveComponent;
 class UWorld;
 
 struct IRONFIELD_API FIFSnapSolverScratch
@@ -46,6 +47,7 @@ struct IRONFIELD_API FIFPlacementValidationContext
 	const FIFSnapResult* Candidate = nullptr;
 	const AActor* PlayerPawn = nullptr;
 	const AActor* GroundActor = nullptr;
+	const UPrimitiveComponent* GroundComponent = nullptr;
 	FVector GroundNormal = FVector::UpVector;
 	float MaxPlacementSlopeDegrees = 25.f;
 	FGenericTeamId BuilderTeamId = FGenericTeamId::NoTeam;

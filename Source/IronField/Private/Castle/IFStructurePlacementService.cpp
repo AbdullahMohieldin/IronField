@@ -12,6 +12,7 @@
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Core/IFGameTypes.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
@@ -264,6 +265,7 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 	}
 
 	const AActor* ResolvedGroundActor = GroundActor;
+	const UPrimitiveComponent* ResolvedGroundComponent = nullptr;
 	FVector ResolvedGroundNormal = GroundNormal;
 	if (!IsValid(ResolvedGroundActor) && !CandidateSnap->bSnapped)
 	{
@@ -275,13 +277,22 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 			QueryParams.AddIgnoredActor(PlacementGhost);
 		}
 
-		FHitResult GroundHit;
+		TArray<FHitResult> GroundHits;
 		const FVector TraceStart(CandidateSnap->Location.X, CandidateSnap->Location.Y, CandidateSnap->Location.Z + 250.f);
 		const FVector TraceEnd(CandidateSnap->Location.X, CandidateSnap->Location.Y, CandidateSnap->Location.Z - 400.f);
-		if (World->LineTraceSingleByObjectType(GroundHit, TraceStart, TraceEnd, GroundParams, QueryParams))
+		if (World->LineTraceMultiByObjectType(GroundHits, TraceStart, TraceEnd, GroundParams, QueryParams))
 		{
-			ResolvedGroundActor = GroundHit.GetActor();
-			ResolvedGroundNormal = GroundHit.ImpactNormal;
+			for (const FHitResult& GroundHit : GroundHits)
+			{
+				const UPrimitiveComponent* const HitComp = GroundHit.GetComponent();
+				if (GroundHit.bBlockingHit && (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+				{
+					ResolvedGroundActor = GroundHit.GetActor();
+					ResolvedGroundComponent = HitComp;
+					ResolvedGroundNormal = GroundHit.ImpactNormal;
+					break;
+				}
+			}
 		}
 	}
 
@@ -299,6 +310,7 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 	ValidationCtx.Candidate = CandidateSnap;
 	ValidationCtx.PlayerPawn = PlayerPawn;
 	ValidationCtx.GroundActor = ResolvedGroundActor;
+	ValidationCtx.GroundComponent = ResolvedGroundComponent;
 	ValidationCtx.GroundNormal = ResolvedGroundNormal;
 	ValidationCtx.MaxPlacementSlopeDegrees = MaxPlacementSlopeDegrees;
 	ValidationCtx.BuilderTeamId = TeamId;

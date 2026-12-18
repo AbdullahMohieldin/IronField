@@ -188,7 +188,7 @@ void AIFCommanderCharacter::UpdateMovementSpeed()
 	const bool bIsBlocking = IsValid(Combat) && Combat->IsBlocking();
 	const bool bIsAttacking = IsValid(Combat) && Combat->IsAttacking();
 
-	const float SpeedMult = GetTeamMoveSpeedMultiplier();
+	const float SpeedMult = GetTeamMoveSpeedMultiplier() * GetSlowTerrainSpeedMultiplier();
 	if (bIsBlocking)
 	{
 		Movement->MaxWalkSpeed = BlockingWalkSpeed * SpeedMult;

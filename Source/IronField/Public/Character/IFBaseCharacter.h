@@ -51,6 +51,21 @@ public:
 	float GetTeamMoveSpeedMultiplier() const;
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) {}
 
+	void EnterSlowTerrainVolume(const AActor* VolumeActor, float SpeedMultiplier);
+	void LeaveSlowTerrainVolume(const AActor* VolumeActor);
+	void ClearSlowTerrainVolumes();
+	float GetSlowTerrainSpeedMultiplier() const;
+	virtual void HandleSlowTerrainMultiplierChanged() {}
+
+	void EnterStealthForestZone(const AActor* ZoneActor);
+	void LeaveStealthForestZone(const AActor* ZoneActor);
+	void ClearStealthForestZones();
+	void SetStealthZoneProximityRevealMask(const AActor* ZoneActor, uint32 EnemyTeamMask);
+	void NotifyCombatReveal(float DurationSeconds = 3.5f);
+	bool IsInStealthForest() const { return !ActiveStealthForestZones.IsEmpty(); }
+	bool IsHiddenFromTeam(FGenericTeamId ObservingTeam) const;
+	void RefreshStealthVisuals();
+
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, class AController* EventInstigator, AActor* DamageCauser) override;
 
 	virtual void SetGenericTeamId(const FGenericTeamId& InTeamID) override;
@@ -129,4 +144,9 @@ private:
 	FVector LastDamageDirection = FVector::ZeroVector;
 	FTimerHandle HitstopTimerHandle;
 	bool bInLocalHitstop = false;
+
+	mutable TMap<TWeakObjectPtr<const AActor>, float> ActiveSlowTerrainVolumes;
+	mutable TMap<TWeakObjectPtr<const AActor>, uint32> ActiveStealthForestZones;
+	double CombatRevealEndTimeSeconds = -1.0;
+	bool bIsVisuallyHiddenFromLocalPlayer = false;
 };

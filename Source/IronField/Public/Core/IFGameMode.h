@@ -40,6 +40,10 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	/** When true on levels with bIsHomeSpawnCandidate territories, randomly shuffles TeamA/B/C across the 3 home bases on match start. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Match|Spawns")
+	bool bRandomizeHomeTerritoriesOnMatchStart = true;
+
 	/** Economy balance DataAsset passed to UIFEconomySubsystem on BeginPlay. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy")
 	TObjectPtr<UIFEconomyConfig> EconomyConfig;
@@ -95,6 +99,7 @@ private:
 	void TickPlayerRespawnCountdown();
 	void ClearPlayerRespawnCountdown();
 	void TickTerritoryHealing();
+	void InitializeRandomizedHomeTerritories();
 	void CancelHeroRespawnForTeam(uint8 TeamId);
 	void EliminateFaction(uint8 TeamId);
 	TArray<uint8> ResolveActiveTeamIds() const;

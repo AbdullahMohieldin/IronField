@@ -51,6 +51,7 @@ public:
 
 	virtual void Jump() override;
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override { UpdateMovementSpeed(); }
+	virtual void HandleSlowTerrainMultiplierChanged() override { UpdateMovementSpeed(); }
 
 protected:
 	virtual void BeginPlay() override;

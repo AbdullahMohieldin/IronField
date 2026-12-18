@@ -6,6 +6,7 @@
 
 class APawn;
 class UCameraComponent;
+class UMaterialParameterCollection;
 class USceneComponent;
 class USpringArmComponent;
 
@@ -120,8 +121,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Terrain", meta = (ClampMin = "0.1"))
 	float GroundZInterpSpeed = 6.f;
 
+	/** MPC asset exposing scalar parameter TacticalFadeAlpha (0 = opaque Action Mode, 1 = faded roofs in Tactical Mode). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Occlusion")
+	TObjectPtr<UMaterialParameterCollection> TacticalOcclusionMPC;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Occlusion", meta = (ClampMin = "0.5"))
+	float TacticalFadeInterpSpeed = 8.f;
+
 private:
 	void UpdateTimeDilationRamp(float RealDeltaSeconds);
+	void UpdateTacticalOcclusionMPC(float RealDeltaSeconds);
+	void WriteTacticalFadeAlphaToMPC(float Alpha);
 	void ApplyCameraZoomAndPitch();
 	void UpdateTerrainFollowZ(float XYLocationX, float XYLocationY, float RealDeltaSeconds);
 	FVector ClampLocationToBounds(const FVector& DesiredLocation) const;
@@ -143,6 +153,9 @@ private:
 	float CurrentTimeDilation = 1.f;
 	float TargetTimeDilation = 1.f;
 	float TimeDilationRampRate = 0.f;
+
+	float CurrentTacticalFadeAlpha = 0.f;
+	float TargetTacticalFadeAlpha = 0.f;
 
 	bool bIsTacticalActive = false;
 	bool bNeedsInitialGroundTrace = false;

@@ -73,6 +73,164 @@ float AIFBaseCharacter::GetTeamMoveSpeedMultiplier() const
 	return 1.f;
 }
 
+void AIFBaseCharacter::EnterSlowTerrainVolume(const AActor* VolumeActor, float SpeedMultiplier)
+{
+	if (!IsValid(VolumeActor) || IsDead())
+	{
+		return;
+	}
+	const float ClampedMult = FMath::Clamp(SpeedMultiplier, 0.1f, 1.f);
+	ActiveSlowTerrainVolumes.Add(VolumeActor, ClampedMult);
+	HandleSlowTerrainMultiplierChanged();
+}
+
+void AIFBaseCharacter::LeaveSlowTerrainVolume(const AActor* VolumeActor)
+{
+	if (!VolumeActor)
+	{
+		return;
+	}
+	if (ActiveSlowTerrainVolumes.Remove(VolumeActor) > 0)
+	{
+		HandleSlowTerrainMultiplierChanged();
+	}
+}
+
+void AIFBaseCharacter::ClearSlowTerrainVolumes()
+{
+	if (!ActiveSlowTerrainVolumes.IsEmpty())
+	{
+		ActiveSlowTerrainVolumes.Reset();
+		HandleSlowTerrainMultiplierChanged();
+	}
+}
+
+float AIFBaseCharacter::GetSlowTerrainSpeedMultiplier() const
+{
+	if (ActiveSlowTerrainVolumes.IsEmpty())
+	{
+		return 1.f;
+	}
+
+	float LowestMult = 1.f;
+	for (auto It = ActiveSlowTerrainVolumes.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		LowestMult = FMath::Min(LowestMult, It.Value());
+	}
+	return LowestMult;
+}
+
+void AIFBaseCharacter::EnterStealthForestZone(const AActor* ZoneActor)
+{
+	if (!IsValid(ZoneActor) || IsDead())
+	{
+		return;
+	}
+	ActiveStealthForestZones.FindOrAdd(ZoneActor) = 0u;
+	RefreshStealthVisuals();
+}
+
+void AIFBaseCharacter::LeaveStealthForestZone(const AActor* ZoneActor)
+{
+	if (!ZoneActor)
+	{
+		return;
+	}
+	if (ActiveStealthForestZones.Remove(ZoneActor) > 0)
+	{
+		RefreshStealthVisuals();
+	}
+}
+
+void AIFBaseCharacter::ClearStealthForestZones()
+{
+	ActiveStealthForestZones.Reset();
+	CombatRevealEndTimeSeconds = -1.0;
+	RefreshStealthVisuals();
+}
+
+void AIFBaseCharacter::SetStealthZoneProximityRevealMask(const AActor* ZoneActor, uint32 EnemyTeamMask)
+{
+	if (!IsValid(ZoneActor))
+	{
+		return;
+	}
+	if (uint32* const Existing = ActiveStealthForestZones.Find(ZoneActor))
+	{
+		*Existing = EnemyTeamMask;
+	}
+	RefreshStealthVisuals();
+}
+
+void AIFBaseCharacter::NotifyCombatReveal(float DurationSeconds)
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		const double NewEnd = World->GetTimeSeconds() + static_cast<double>(FMath::Max(DurationSeconds, 0.5f));
+		if (NewEnd > CombatRevealEndTimeSeconds)
+		{
+			CombatRevealEndTimeSeconds = NewEnd;
+		}
+	}
+	RefreshStealthVisuals();
+}
+
+bool AIFBaseCharacter::IsHiddenFromTeam(FGenericTeamId ObservingTeam) const
+{
+	if (!IsAlive() || ActiveStealthForestZones.IsEmpty())
+	{
+		return false;
+	}
+
+	const uint8 ObserverRaw = ObservingTeam.GetId();
+	if (ObserverRaw == TeamID.GetId() || ObserverRaw == IFTeamIds::Neutral || ObserverRaw >= 32)
+	{
+		return false;
+	}
+
+	if (const UWorld* const World = GetWorld())
+	{
+		if (CombatRevealEndTimeSeconds > 0.0 && World->GetTimeSeconds() < CombatRevealEndTimeSeconds)
+		{
+			return false;
+		}
+	}
+
+	const uint32 ObserverBit = (1u << ObserverRaw);
+	bool bHasValidZone = false;
+	for (auto It = ActiveStealthForestZones.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		bHasValidZone = true;
+		if ((It.Value() & ObserverBit) != 0u)
+		{
+			return false;
+		}
+	}
+	return bHasValidZone;
+}
+
+void AIFBaseCharacter::RefreshStealthVisuals()
+{
+	// Never hide the player's own TeamA units from the local player; hide ambushing enemy teams when stealthed from TeamA.
+	const bool bShouldHide = (TeamID.GetId() != IFTeamIds::TeamA)
+		&& IsHiddenFromTeam(FGenericTeamId(IFTeamIds::TeamA));
+	if (bShouldHide != bIsVisuallyHiddenFromLocalPlayer)
+	{
+		bIsVisuallyHiddenFromLocalPlayer = bShouldHide;
+		SetActorHiddenInGame(bShouldHide);
+	}
+}
+
 void AIFBaseCharacter::SetGenericTeamId(const FGenericTeamId& InTeamID)
 {
 	TeamID = InTeamID;
@@ -145,6 +303,8 @@ void AIFBaseCharacter::BeginPlay()
 void AIFBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearLocalHitstop();
+	ActiveSlowTerrainVolumes.Reset();
+	ClearStealthForestZones();
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
@@ -351,6 +511,8 @@ void AIFBaseCharacter::HandleDeath(AActor*)
 		}
 	}
 
+	ClearSlowTerrainVolumes();
+	ClearStealthForestZones();
 	StopMovementForDeath();
 	DisableCollisionForDeath();
 	OnDeathStarted();
@@ -407,6 +569,8 @@ void AIFBaseCharacter::RestoreAliveState()
 {
 	bHasDied = false;
 	ClearLocalHitstop();
+	ClearSlowTerrainVolumes();
+	ClearStealthForestZones();
 	LastDamageDirection = FVector::ZeroVector;
 
 	const AIFBaseCharacter* const DefaultChar = GetClass()->GetDefaultObject<AIFBaseCharacter>();

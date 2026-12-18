@@ -2,11 +2,21 @@
 
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
+#include "Character/IFBaseCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Core/IFGameTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+
+namespace
+{
+	bool IsTacticalSeeThroughHit(const FHitResult& Hit)
+	{
+		const UPrimitiveComponent* const HitComp = Hit.GetComponent();
+		return IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"));
+	}
+}
 
 AActor* FIFTacticalCursorQuery::FindBestPawnUnderCursor(
 	const UWorld* World,
@@ -30,11 +40,18 @@ AActor* FIFTacticalCursorQuery::FindBestPawnUnderCursor(
 		EnvQueryParams.AddIgnoredActor(IgnoredActor);
 	}
 
-	FHitResult EnvHit;
+	TArray<FHitResult> EnvHits;
 	float EnvDistance = MaxDistance;
-	if (World->LineTraceSingleByObjectType(EnvHit, RayOrigin, RayOrigin + RayDir * MaxDistance, EnvObjectParams, EnvQueryParams))
+	if (World->LineTraceMultiByObjectType(EnvHits, RayOrigin, RayOrigin + RayDir * MaxDistance, EnvObjectParams, EnvQueryParams))
 	{
-		EnvDistance = EnvHit.Distance;
+		for (const FHitResult& EnvHit : EnvHits)
+		{
+			if (EnvHit.bBlockingHit && !IsTacticalSeeThroughHit(EnvHit))
+			{
+				EnvDistance = EnvHit.Distance;
+				break;
+			}
+		}
 	}
 
 	const float SweepDistance = FMath::Min(MaxDistance, EnvDistance + ToleranceRadius);
@@ -50,6 +67,11 @@ AActor* FIFTacticalCursorQuery::FindBestPawnUnderCursor(
 		for (const FHitResult& Hit : DirectHits)
 		{
 			AActor* const Candidate = Hit.GetActor();
+			if (const AIFBaseCharacter* const BaseChar = Cast<AIFBaseCharacter>(Candidate);
+				IsValid(BaseChar) && BaseChar->IsHiddenFromTeam(FGenericTeamId(IFTeamIds::TeamA)))
+			{
+				continue;
+			}
 			if (Hit.Distance <= EnvDistance + 25.f && IsEligible(Candidate))
 			{
 				return Candidate;
@@ -77,6 +99,11 @@ AActor* FIFTacticalCursorQuery::FindBestPawnUnderCursor(
 	for (const FHitResult& Hit : SweepHits)
 	{
 		AActor* const Candidate = Hit.GetActor();
+		if (const AIFBaseCharacter* const BaseChar = Cast<AIFBaseCharacter>(Candidate);
+			IsValid(BaseChar) && BaseChar->IsHiddenFromTeam(FGenericTeamId(IFTeamIds::TeamA)))
+		{
+			continue;
+		}
 		if (!IsEligible(Candidate))
 		{
 			continue;
@@ -206,7 +233,7 @@ bool FIFTacticalCursorQuery::TraceGroundUnderCursor(
 
 	for (const FHitResult& Hit : Hits)
 	{
-		if (Hit.bBlockingHit && !Cast<APawn>(Hit.GetActor()))
+		if (Hit.bBlockingHit && !Cast<APawn>(Hit.GetActor()) && !IsTacticalSeeThroughHit(Hit))
 		{
 			OutHit = Hit;
 			return true;
@@ -254,7 +281,7 @@ bool FIFTacticalCursorQuery::TraceWalkableSurfaceUnderCursor(
 
 	for (const FHitResult& Hit : Hits)
 	{
-		if (!Hit.bBlockingHit || Cast<APawn>(Hit.GetActor()))
+		if (!Hit.bBlockingHit || Cast<APawn>(Hit.GetActor()) || IsTacticalSeeThroughHit(Hit))
 		{
 			continue;
 		}

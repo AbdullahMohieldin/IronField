@@ -374,7 +374,15 @@ bool UIFCombatComponent::PlayStep(int32 StepIndex)
 		return false;
 	}
 
-	return ExecuteAttackStep(LoadedCombatData->ComboSteps[StepIndex], StepIndex);
+	if (!ExecuteAttackStep(LoadedCombatData->ComboSteps[StepIndex], StepIndex))
+	{
+		return false;
+	}
+	if (AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner()); IsValid(OwnerChar))
+	{
+		OwnerChar->NotifyCombatReveal();
+	}
+	return true;
 }
 
 void UIFCombatComponent::HandleOwnedMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 InstanceID)

@@ -429,6 +429,12 @@ void AIFTerritory::SetTerritoryOwner(FGenericTeamId NewTeamID, bool bPreserveStr
 	}
 }
 
+void AIFTerritory::AssignMatchStartOwner(FGenericTeamId NewTeamID)
+{
+	InitialTeamID = NewTeamID;
+	SetTerritoryOwner(NewTeamID, false);
+}
+
 void AIFTerritory::SetGenericTeamId(const FGenericTeamId& InTeamID)
 {
 	SetTerritoryOwner(InTeamID, true);
@@ -712,21 +718,29 @@ void AIFTerritory::UpdatePerimeterGeometry()
 	{
 		BorderNorth->SetRelativeLocation(FVector(HX, 0.f, BorderZ));
 		BorderNorth->SetRelativeScale3D(FVector(ThicknessScale, (HY * 2.f) / 100.f, BorderHeightScale));
+		BorderNorth->SetVisibility(bShowSquareBorderBars);
+		BorderNorth->SetHiddenInGame(!bShowSquareBorderBars);
 	}
 	if (IsValid(BorderSouth))
 	{
 		BorderSouth->SetRelativeLocation(FVector(-HX, 0.f, BorderZ));
 		BorderSouth->SetRelativeScale3D(FVector(ThicknessScale, (HY * 2.f) / 100.f, BorderHeightScale));
+		BorderSouth->SetVisibility(bShowSquareBorderBars);
+		BorderSouth->SetHiddenInGame(!bShowSquareBorderBars);
 	}
 	if (IsValid(BorderEast))
 	{
 		BorderEast->SetRelativeLocation(FVector(0.f, HY, BorderZ));
 		BorderEast->SetRelativeScale3D(FVector((HX * 2.f) / 100.f, ThicknessScale, BorderHeightScale));
+		BorderEast->SetVisibility(bShowSquareBorderBars);
+		BorderEast->SetHiddenInGame(!bShowSquareBorderBars);
 	}
 	if (IsValid(BorderWest))
 	{
 		BorderWest->SetRelativeLocation(FVector(0.f, -HY, BorderZ));
 		BorderWest->SetRelativeScale3D(FVector((HX * 2.f) / 100.f, ThicknessScale, BorderHeightScale));
+		BorderWest->SetVisibility(bShowSquareBorderBars);
+		BorderWest->SetHiddenInGame(!bShowSquareBorderBars);
 	}
 
 	if (IsValid(FlagCaptureZone))

@@ -209,6 +209,7 @@ public:
 	void SetCohesiveMarchSpeedOverride(float SpeedCmPerSec);
 	void ClearCohesiveMarchSpeedOverride();
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
+	virtual void HandleSlowTerrainMultiplierChanged() override { SetDesiredMoveSpeed(UnscaledDesiredMoveSpeed); }
 	float GetDefaultMoveSpeed() const { return DefaultMoveSpeed; }
 	float GetFollowCatchupMaxSpeed() const { return FollowCatchupMaxSpeed; }
 

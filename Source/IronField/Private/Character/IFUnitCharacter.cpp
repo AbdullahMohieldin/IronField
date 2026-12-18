@@ -185,7 +185,7 @@ void AIFUnitCharacter::BeginPlay()
 		// Unit AI uses navmesh-aware crowd following, not the separate RVO steering solver.
 		Movement->SetAvoidanceEnabled(false);
 		UnscaledDesiredMoveSpeed = DefaultMoveSpeed;
-		Movement->MaxWalkSpeed = UnscaledDesiredMoveSpeed * GetTeamMoveSpeedMultiplier();
+		Movement->MaxWalkSpeed = UnscaledDesiredMoveSpeed * GetTeamMoveSpeedMultiplier() * GetSlowTerrainSpeedMultiplier();
 	}
 
 	if (UIFHealthComponent* const Health = GetHealthComponent())
@@ -489,7 +489,7 @@ void AIFUnitCharacter::SetDesiredMoveSpeed(float SpeedCmPerSec)
 		: UnscaledDesiredMoveSpeed;
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
-		const float ClampedSpeed = FMath::Max(EffectiveBase * GetTeamMoveSpeedMultiplier(), 50.f);
+		const float ClampedSpeed = FMath::Max(EffectiveBase * GetTeamMoveSpeedMultiplier() * GetSlowTerrainSpeedMultiplier(), 50.f);
 		if (!FMath::IsNearlyEqual(Movement->MaxWalkSpeed, ClampedSpeed, 1.f))
 		{
 			Movement->MaxWalkSpeed = ClampedSpeed;
@@ -696,6 +696,7 @@ bool AIFUnitCharacter::TryStartRangedAttack(AActor* Target)
 	NextRangedFireAllowedTime = World->GetTimeSeconds() + FMath::Max(0.2f, RangedAttackConfig.FireIntervalSeconds);
 	PendingRangedTarget = Target;
 	bIsRangedAttackPending = true;
+	NotifyCombatReveal();
 
 	// Play natural alternating fire montage when authored on the unit Blueprint.
 	if (!RangedAttackConfig.FireMontages.IsEmpty())

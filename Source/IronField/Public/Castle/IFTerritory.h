@@ -74,6 +74,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Territory")
 	bool IsInitiallyNeutralTerritory() const { return InitialTeamID.GetId() == IFTeamIds::Neutral; }
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Territory|Identity")
+	FText GetTerritoryName() const { return TerritoryName; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Territory|Identity")
+	bool IsHomeSpawnCandidate() const { return bIsHomeSpawnCandidate; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Territory|Visuals")
+	bool ShouldShowSquareBorderBars() const { return bShowSquareBorderBars; }
+
+	// Assigns initial match-start team ownership (updates InitialTeamID so home bases are not treated as initially neutral).
+	void AssignMatchStartOwner(FGenericTeamId NewTeamID);
+
 	/** Returns true when CheckTeamId currently has an alive Hero or unit standing inside this territory. */
 	bool HasFriendlyBuildPresence(FGenericTeamId CheckTeamId, const AActor* OptionalExplicitHero = nullptr) const;
 
@@ -122,6 +134,18 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Components")
 	TObjectPtr<UStaticMeshComponent> FlagZoneRingMesh;
+
+	/** Display name for this territory landmark (e.g., Ironcrest Plateau, Sunken Hollow). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Identity")
+	FText TerritoryName;
+
+	/** When true, AIFGameMode can randomly assign a faction Home spawn to this territory on match start. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Identity")
+	bool bIsHomeSpawnCandidate = false;
+
+	/** When false, hides the rigid square perimeter border bars so territories read as natural landmarks. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Visuals")
+	bool bShowSquareBorderBars = true;
 
 	/** Half-width and half-length of this square territory zone from its center (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout", meta = (DisplayName = "Territory Half-Extent (cm)"))

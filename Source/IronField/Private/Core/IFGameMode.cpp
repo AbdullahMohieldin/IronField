@@ -4,10 +4,13 @@
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFCommanderAIController.h"
 #include "Castle/IFStructure.h"
+#include "Castle/IFStructureDataAsset.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
+#include "Character/IFCommanderCharacter.h"
 #include "Character/IFPlayerCharacter.h"
 #include "Combat/IFTeamTypes.h"
+#include "Components/PrimitiveComponent.h"
 #include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameState.h"
 #include "Core/IFLog.h"
@@ -52,6 +55,7 @@ void AIFGameMode::BeginPlay()
 		{
 			if (AIFGameMode* const Self = WeakThis.Get(); IsValid(Self))
 			{
+				Self->InitializeRandomizedHomeTerritories();
 				if (AIFGameState* const GS = Self->GetGameState<AIFGameState>(); IsValid(GS))
 				{
 					GS->MarkMatchInitialized();
@@ -176,7 +180,7 @@ void AIFGameMode::RefreshPlayerRespawnDestination()
 void AIFGameMode::EvaluateTerritoryMatchOutcome()
 {
 	AIFGameState* const GS = GetGameState<AIFGameState>();
-	if (!IsValid(GS) || GS->GetMatchResult() != EIFGameResult::None || !GS->IsMatchInitialized())
+	if (!IsValid(GS) || GS->GetMatchResult() != EIFGameResult::None || !GS->IsMatchInitialized() || GS->GetRegisteredTerritories().IsEmpty())
 	{
 		return;
 	}
@@ -209,6 +213,213 @@ void AIFGameMode::EvaluateTerritoryMatchOutcome()
 	if (RemainingTeams.Num() == 1 && RemainingTeams[0] == IFTeamIds::TeamA)
 	{
 		EndMatch(EIFGameResult::Victory, EIFMatchEndReason::AllTerritoriesConquered);
+	}
+}
+
+void AIFGameMode::InitializeRandomizedHomeTerritories()
+{
+	if (!bRandomizeHomeTerritoriesOnMatchStart)
+	{
+		return;
+	}
+
+	UWorld* const World = GetWorld();
+	AIFGameState* const GS = GetGameState<AIFGameState>();
+	if (!IsValid(World) || !IsValid(GS))
+	{
+		return;
+	}
+
+	TArray<AIFTerritory*> HomeCandidates;
+	TArray<AIFTerritory*> NeutralTerritories;
+	for (const TWeakObjectPtr<AIFTerritory>& TerrPtr : GS->GetRegisteredTerritories())
+	{
+		AIFTerritory* const Territory = TerrPtr.Get();
+		if (!IsValid(Territory))
+		{
+			continue;
+		}
+		if (Territory->IsHomeSpawnCandidate())
+		{
+			HomeCandidates.Add(Territory);
+		}
+		else
+		{
+			NeutralTerritories.Add(Territory);
+		}
+	}
+
+	// No-op on maps without bIsHomeSpawnCandidate territories (keeps MainLevel / StressTestLevel intact).
+	if (HomeCandidates.Num() < 2)
+	{
+		return;
+	}
+
+	const TArray<uint8> ActiveTeams = ResolveActiveTeamIds();
+	if (ActiveTeams.IsEmpty())
+	{
+		return;
+	}
+
+	for (int32 i = HomeCandidates.Num() - 1; i > 0; --i)
+	{
+		const int32 SwapIdx = FMath::RandRange(0, i);
+		if (SwapIdx != i)
+		{
+			HomeCandidates.Swap(i, SwapIdx);
+		}
+	}
+
+	for (AIFTerritory* const NeutralTerr : NeutralTerritories)
+	{
+		NeutralTerr->AssignMatchStartOwner(FGenericTeamId(IFTeamIds::Neutral));
+	}
+
+	UIFStructureDataAsset* KeepData = nullptr;
+	if (IsValid(CommanderBuildCatalog))
+	{
+		if (const TSoftObjectPtr<UIFStructureDataAsset>* const FoundKeep = CommanderBuildCatalog->Structures.Find(EIFStructureType::Keep))
+		{
+			KeepData = FoundKeep->LoadSynchronous();
+		}
+	}
+
+	const UIFFactionRegistryDataAsset* const FactionRegistry = GS->GetFactionRegistry();
+	const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+
+	auto TraceFloorZ = [World](const FVector& Point) -> float
+	{
+		FCollisionObjectQueryParams GroundParams;
+		GroundParams.AddObjectTypesToQuery(ECC_WorldStatic);
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFHomeSpawnGround), false);
+		TArray<FHitResult> Hits;
+		const FVector Start(Point.X, Point.Y, Point.Z + 800.f);
+		const FVector End(Point.X, Point.Y, Point.Z - 1200.f);
+		if (World->LineTraceMultiByObjectType(Hits, Start, End, GroundParams, QueryParams))
+		{
+			for (const FHitResult& Hit : Hits)
+			{
+				const UPrimitiveComponent* const HitComp = Hit.GetComponent();
+				if (Hit.bBlockingHit && (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+				{
+					return Hit.ImpactPoint.Z;
+				}
+			}
+		}
+		return Point.Z;
+	};
+
+	const int32 AssignCount = FMath::Min(ActiveTeams.Num(), HomeCandidates.Num());
+	for (int32 Idx = 0; Idx < AssignCount; ++Idx)
+	{
+		const uint8 TeamId = ActiveTeams[Idx];
+		AIFTerritory* const HomeTerr = HomeCandidates[Idx];
+		HomeTerr->AssignMatchStartOwner(FGenericTeamId(TeamId));
+
+		const FVector TerrLoc = HomeTerr->GetActorLocation();
+		FVector TowardCenter = (FVector::ZeroVector - TerrLoc).GetSafeNormal2D();
+		if (TowardCenter.IsNearlyZero())
+		{
+			TowardCenter = FVector::ForwardVector;
+		}
+		const FRotator FaceCenterRot = TowardCenter.Rotation();
+
+		// Spawn starting Keep cleanly behind the Flag if this Home territory does not already have one.
+		if (!HomeTerr->HasActiveKeep() && IsValid(KeepData))
+		{
+			FVector KeepLoc = TerrLoc - TowardCenter * 600.f;
+			KeepLoc.Z = TraceFloorZ(KeepLoc);
+			UClass* KeepClass = KeepData->StructureClassHard;
+			if (!IsValid(KeepClass))
+			{
+				KeepClass = AIFStructure::StaticClass();
+			}
+			const FTransform KeepXf(FRotator(0.f, FaceCenterRot.Yaw, 0.f), KeepLoc);
+			if (AIFStructure* const NewKeep = World->SpawnActorDeferred<AIFStructure>(
+				KeepClass,
+				KeepXf,
+				HomeTerr,
+				nullptr,
+				ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				NewKeep->InitializeStructure(KeepData, FGenericTeamId(TeamId), HomeTerr, false);
+				NewKeep->FinishSpawning(KeepXf);
+			}
+		}
+
+		// Position or spawn each faction's Hero / Commander facing the center of the battlefield.
+		FVector SpawnLoc = TerrLoc + TowardCenter * 450.f;
+		SpawnLoc.Z = TraceFloorZ(SpawnLoc) + 105.f;
+		const FTransform HeroXf(FRotator(0.f, FaceCenterRot.Yaw, 0.f), SpawnLoc);
+
+		if (TeamId == IFTeamIds::TeamA)
+		{
+			if (APlayerController* const PC = World->GetFirstPlayerController(); IsValid(PC))
+			{
+				if (APawn* const PlayerPawn = PC->GetPawn(); IsValid(PlayerPawn))
+				{
+					PlayerPawn->SetActorLocationAndRotation(
+						HeroXf.GetLocation(),
+						HeroXf.Rotator(),
+						false,
+						nullptr,
+						ETeleportType::TeleportPhysics);
+				}
+				PC->SetControlRotation(FRotator(-12.f, FaceCenterRot.Yaw, 0.f));
+			}
+		}
+		else
+		{
+			AIFCommanderCharacter* ExistingCommander = nullptr;
+			if (IsValid(Registry))
+			{
+				TArray<AIFBaseCharacter*> TeamChars;
+				Registry->GetCharactersForTeam(FGenericTeamId(TeamId), TeamChars);
+				for (AIFBaseCharacter* const Char : TeamChars)
+				{
+					if (AIFCommanderCharacter* const Cmd = Cast<AIFCommanderCharacter>(Char); IsValid(Cmd) && Cmd->IsAlive())
+					{
+						ExistingCommander = Cmd;
+						break;
+					}
+				}
+			}
+
+			if (IsValid(ExistingCommander))
+			{
+				ExistingCommander->SetActorLocationAndRotation(
+					HeroXf.GetLocation(),
+					HeroXf.Rotator(),
+					false,
+					nullptr,
+					ETeleportType::TeleportPhysics);
+			}
+			else if (IsValid(FactionRegistry))
+			{
+				const FIFFactionConfig& Config = FactionRegistry->GetFactionConfig(TeamId);
+				if (UClass* const CmdClass = Config.CommanderClass.Get())
+				{
+					FActorSpawnParameters SpawnParams;
+					SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+					if (AIFBaseCharacter* const NewCommander = World->SpawnActor<AIFBaseCharacter>(CmdClass, HeroXf, SpawnParams))
+					{
+						NewCommander->SetGenericTeamId(FGenericTeamId(TeamId));
+						if (!IsValid(NewCommander->GetController()))
+						{
+							NewCommander->SpawnDefaultController();
+						}
+					}
+				}
+			}
+		}
+
+		UE_LOG(LogIronField, Log, TEXT("[IF-Match] Assigned Team %u home base -> %s (%s)"),
+			TeamId, *HomeTerr->GetTerritoryName().ToString(), *HomeTerr->GetName());
+	}
+
+	if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
+	{
+		Economy->RefreshAllTeamNetRates();
 	}
 }
 

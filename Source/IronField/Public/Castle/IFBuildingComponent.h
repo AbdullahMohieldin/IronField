@@ -181,6 +181,7 @@ private:
 	TWeakObjectPtr<const AIFStructure> LastSnapHostStructure;
 	TWeakObjectPtr<AIFTerritory> LastValidBuildTerritory;
 	TWeakObjectPtr<AActor> LastGroundActor;
+	TWeakObjectPtr<UPrimitiveComponent> LastGroundComponent;
 
 	TArray<FHitResult> GroundTraceScratchHits;
 	FIFSnapSolverScratch SolverScratch;

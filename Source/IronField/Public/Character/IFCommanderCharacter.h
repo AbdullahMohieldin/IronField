@@ -47,6 +47,7 @@ public:
 
 	void UpdateMovementSpeed();
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
+	virtual void HandleSlowTerrainMultiplierChanged() override { UpdateMovementSpeed(); }
 
 protected:
 	/** Owning faction applied by the Commander controller when the pawn has no team ID yet. */

@@ -5,6 +5,7 @@
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Castle/IFTerritory.h"
+#include "Components/PrimitiveComponent.h"
 #include "Core/IFGameState.h"
 #include "Economy/IFEconomyBonusZone.h"
 #include "Engine/World.h"
@@ -279,21 +280,31 @@ namespace
 		}
 
 		FVector SnappedLoc = BestPad->GetActorLocation();
-		FHitResult GroundHit;
+		FCollisionObjectQueryParams GroundObjParams;
+		GroundObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFBonusPadSnapGround), false);
 		TraceParams.AddIgnoredActor(BestPad);
 		if (IsValid(Query.IgnoredStructure))
 		{
 			TraceParams.AddIgnoredActor(Query.IgnoredStructure);
 		}
-		if (Query.World->LineTraceSingleByChannel(
-			GroundHit,
+		TArray<FHitResult> GroundHits;
+		if (Query.World->LineTraceMultiByObjectType(
+			GroundHits,
 			FVector(SnappedLoc.X, SnappedLoc.Y, SnappedLoc.Z + 250.f),
 			FVector(SnappedLoc.X, SnappedLoc.Y, SnappedLoc.Z - 250.f),
-			ECC_WorldStatic,
+			GroundObjParams,
 			TraceParams))
 		{
-			SnappedLoc.Z = GroundHit.ImpactPoint.Z;
+			for (const FHitResult& GroundHit : GroundHits)
+			{
+				const UPrimitiveComponent* const HitComp = GroundHit.GetComponent();
+				if (GroundHit.bBlockingHit && (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+				{
+					SnappedLoc.Z = GroundHit.ImpactPoint.Z;
+					break;
+				}
+			}
 		}
 
 		OutResult = FIFSnapResult();

@@ -487,6 +487,7 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 			bIsCurrentPlacementValid = false;
 			LastValidBuildTerritory.Reset();
 			LastGroundActor.Reset();
+			LastGroundComponent.Reset();
 
 			if (IsValid(PlacementGhost))
 			{
@@ -505,6 +506,7 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		bLastCursorTraceHit = true;
 		LastGroundNormal = GroundHit.ImpactNormal;
 		LastGroundActor = GroundHit.GetActor();
+		LastGroundComponent = GroundHit.GetComponent();
 
 		FIFSnapQuery SnapQuery;
 		SnapQuery.World = World;
@@ -543,6 +545,7 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 	ValidationCtx.Candidate = &CachedSnapResult;
 	ValidationCtx.PlayerPawn = PC->GetPawn();
 	ValidationCtx.GroundActor = LastGroundActor.Get();
+	ValidationCtx.GroundComponent = LastGroundComponent.Get();
 	ValidationCtx.GroundNormal = LastGroundNormal;
 	ValidationCtx.MaxPlacementSlopeDegrees = MaxPlacementSlopeDegrees;
 	ValidationCtx.BuilderTeamId = BuilderTeamId;

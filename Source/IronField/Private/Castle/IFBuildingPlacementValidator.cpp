@@ -30,6 +30,13 @@ namespace IFBuildingSnapInternal
 					OutReason = EIFPlacementInvalidReason::InvalidLocation;
 					return false;
 				}
+				if (IsValid(Context.GroundComponent)
+					&& (Context.GroundComponent->ComponentHasTag(TEXT("IF_NoBuildSurface"))
+						|| Context.GroundComponent->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+				{
+					OutReason = EIFPlacementInvalidReason::InvalidLocation;
+					return false;
+				}
 				if (Context.GroundNormal.Z < MinGroundNormalZ)
 				{
 					OutReason = EIFPlacementInvalidReason::SlopeTooSteep;
@@ -54,19 +61,42 @@ namespace IFBuildingSnapInternal
 
 			const FVector TraceStart(Candidate.Location.X, Candidate.Location.Y, Candidate.Location.Z + 120.f);
 			const FVector TraceEnd(Candidate.Location.X, Candidate.Location.Y, Candidate.Location.Z - 200.f);
-			FHitResult GroundHit;
-			if (!Context.World->LineTraceSingleByObjectType(GroundHit, TraceStart, TraceEnd, GroundParams, QueryParams))
+			TArray<FHitResult> GroundHits;
+			if (!Context.World->LineTraceMultiByObjectType(GroundHits, TraceStart, TraceEnd, GroundParams, QueryParams))
 			{
 				OutReason = EIFPlacementInvalidReason::InvalidLocation;
 				return false;
 			}
 
-			if (FMath::Abs(GroundHit.ImpactPoint.Z - Candidate.Location.Z) > MaxSnappedGroundDeltaCm)
+			const FHitResult* ResolvedHit = nullptr;
+			for (const FHitResult& Hit : GroundHits)
+			{
+				const UPrimitiveComponent* const HitComp = Hit.GetComponent();
+				if (!Hit.bBlockingHit || (IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+				{
+					continue;
+				}
+				ResolvedHit = &Hit;
+				break;
+			}
+			if (!ResolvedHit)
 			{
 				OutReason = EIFPlacementInvalidReason::InvalidLocation;
 				return false;
 			}
-			if (GroundHit.ImpactNormal.Z < MinGroundNormalZ)
+			if (const UPrimitiveComponent* const HitComp = ResolvedHit->GetComponent();
+				IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("IF_NoBuildSurface")))
+			{
+				OutReason = EIFPlacementInvalidReason::InvalidLocation;
+				return false;
+			}
+
+			if (FMath::Abs(ResolvedHit->ImpactPoint.Z - Candidate.Location.Z) > MaxSnappedGroundDeltaCm)
+			{
+				OutReason = EIFPlacementInvalidReason::InvalidLocation;
+				return false;
+			}
+			if (ResolvedHit->ImpactNormal.Z < MinGroundNormalZ)
 			{
 				OutReason = EIFPlacementInvalidReason::SlopeTooSteep;
 				return false;
