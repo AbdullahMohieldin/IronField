@@ -35,14 +35,17 @@ enum class EIFPlacementInvalidReason : uint8
 UENUM(BlueprintType)
 enum class EIFConnectorChannel : uint8
 {
-	PerimeterWall
+	PerimeterWall,
+	StairDock
 };
 
 UENUM(BlueprintType)
 enum class EIFCollisionRole : uint8
 {
 	SolidUnwalkable,
-	GateDoorway
+	GateDoorway,
+	WalkableDeck,
+	WalkableRamp
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(

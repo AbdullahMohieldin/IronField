@@ -17,6 +17,8 @@ namespace IFStructureBounds
 	namespace
 	{
 		const FName TagGateDoorway(TEXT("GateDoorway"));
+		const FName TagWalkableDeck(TEXT("WalkableDeck"));
+		const FName TagWalkableRamp(TEXT("WalkableRamp"));
 		const FName NameInteractionBox(TEXT("InteractionBox"));
 		const FName NameSelectionRing(TEXT("SelectionRing"));
 
@@ -72,9 +74,22 @@ namespace IFStructureBounds
 			Entry.LocalCenter = Box->GetRelativeLocation();
 			Entry.HalfExtent = Box->GetUnscaledBoxExtent();
 			Entry.LocalRotation = Box->GetRelativeRotation();
-			Entry.Role = Box->ComponentHasTag(TagGateDoorway)
-				? EIFCollisionRole::GateDoorway
-				: EIFCollisionRole::SolidUnwalkable;
+			if (Box->ComponentHasTag(TagGateDoorway))
+			{
+				Entry.Role = EIFCollisionRole::GateDoorway;
+			}
+			else if (Box->ComponentHasTag(TagWalkableDeck))
+			{
+				Entry.Role = EIFCollisionRole::WalkableDeck;
+			}
+			else if (Box->ComponentHasTag(TagWalkableRamp))
+			{
+				Entry.Role = EIFCollisionRole::WalkableRamp;
+			}
+			else
+			{
+				Entry.Role = EIFCollisionRole::SolidUnwalkable;
+			}
 			OutLayout.LocalCollisionBoxes.Add(Entry);
 		}
 

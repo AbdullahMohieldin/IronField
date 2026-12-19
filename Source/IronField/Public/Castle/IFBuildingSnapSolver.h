@@ -32,7 +32,7 @@ struct IRONFIELD_API FIFSnapQuery
 	FVector CursorGroundLocation = FVector::ZeroVector;
 	int32 FreeYawIndex = 0;
 	int32 ConnectorFlipIndex = 0;
-	float SnapRadiusCm = 110.f;
+	float SnapRadiusCm = 130.f;
 	float BonusPadSnapRadiusCm = 110.f;
 	FGenericTeamId BuilderTeamId = FGenericTeamId::NoTeam;
 	const AIFStructure* PreviousSnapHost = nullptr;

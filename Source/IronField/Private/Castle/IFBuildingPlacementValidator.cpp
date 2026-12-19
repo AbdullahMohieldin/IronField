@@ -91,6 +91,19 @@ namespace IFBuildingSnapInternal
 				return false;
 			}
 
+			const bool bConnectedWalkable = Candidate.HostStructure.IsValid()
+				&& (HasWalkableSurfaceBox(Context.Data)
+					|| HasWalkableSurfaceBox(Candidate.HostStructure->GetStructureData()));
+			if (bConnectedWalkable)
+			{
+				const float DeckDeltaZ = FMath::Abs(Candidate.Location.Z - Candidate.HostStructure->GetActorLocation().Z);
+				if (DeckDeltaZ > MaxWalkableDeckDeltaCm)
+				{
+					OutReason = EIFPlacementInvalidReason::SlopeTooSteep;
+					return false;
+				}
+			}
+
 			if (FMath::Abs(ResolvedHit->ImpactPoint.Z - Candidate.Location.Z) > MaxSnappedGroundDeltaCm)
 			{
 				OutReason = EIFPlacementInvalidReason::InvalidLocation;

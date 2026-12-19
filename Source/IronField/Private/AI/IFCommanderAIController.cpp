@@ -2691,7 +2691,7 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 			*CurrentDecision.Reason);
 	}
 
-	// Stage 3c tactical dispatch (Escort + Main Force + optional SplitRaid + shared Hero objective).
+	// Tactical dispatch (Escort + Main Force + optional SplitRaid + shared Hero objective).
 	if (CurrentDecision.IsValid())
 	{
 		const FIFCommanderTacticalPlan Plan = ResolveTacticalPlan(
@@ -2709,7 +2709,7 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 		UpdateDynamicGateControls();
 	}
 
-	// Stage 3b + 3a Decoupled Base Management (runs concurrently alongside tactical commanding).
+	// Decoupled Base Management (runs concurrently alongside tactical commanding).
 	if (Snapshot.FriendlyKeepCount > 0 && Snapshot.FriendlyBarracksCount == 0)
 	{
 		FIFCommanderBuildFailure FailureReason;

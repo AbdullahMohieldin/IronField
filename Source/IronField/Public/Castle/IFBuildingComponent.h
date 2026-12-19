@@ -140,7 +140,7 @@ protected:
 	TObjectPtr<UMaterialInterface> GuardTowerRangeRingDecalMaterialHard;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build", meta = (ClampMin = "50.0"))
-	float SnapRadiusCm = 110.f;
+	float SnapRadiusCm = 130.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build", meta = (ClampMin = "50.0"))
 	float BonusPadSnapRadiusCm = 110.f;

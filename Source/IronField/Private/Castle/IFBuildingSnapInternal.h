@@ -11,6 +11,7 @@ namespace IFBuildingSnapInternal
 {
 	inline constexpr float SnapHysteresisCm = 12.f;
 	inline constexpr float MaxSnappedGroundDeltaCm = 80.f;
+	inline constexpr float MaxWalkableDeckDeltaCm = 35.f;
 	inline constexpr float ObstacleGroundLiftCm = 25.f;
 	inline constexpr float ConnectorOccupancyProbeCm = 35.f;
 	inline constexpr float DefaultBoxXYInsetCm = 3.0f;
@@ -28,6 +29,23 @@ namespace IFBuildingSnapInternal
 		const float C = FMath::Cos(Rad);
 		const float S = FMath::Sin(Rad);
 		return FVector2D(V.X * C - V.Y * S, V.X * S + V.Y * C);
+	}
+
+	inline bool HasWalkableSurfaceBox(const UIFStructureDataAsset* Data)
+	{
+		if (!IsValid(Data))
+		{
+			return false;
+		}
+		const FIFStructureBlueprintLayout& Layout = IFStructureBounds::GetBlueprintLayout(Data);
+		for (const FIFCollisionBox& Box : Layout.LocalCollisionBoxes)
+		{
+			if (Box.Role == EIFCollisionRole::WalkableDeck || Box.Role == EIFCollisionRole::WalkableRamp)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	inline float EstimateFootprintRadius2D(const UIFStructureDataAsset* Data)

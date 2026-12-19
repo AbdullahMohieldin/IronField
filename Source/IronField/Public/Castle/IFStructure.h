@@ -66,6 +66,9 @@ public:
 	bool IsUnderConstruction() const { return StructureState == EIFStructureState::UnderConstruction; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
+	bool IsBreachedRubble() const { return bIsBreachedRubble; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	float GetConstructionProgress() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
@@ -188,6 +191,7 @@ protected:
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const { return false; }
 	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const { return false; }
 	virtual bool ShouldBlockNavigation() const { return IsStructureAlive(); }
+	static EIFCollisionRole ResolveCollisionBoxRole(const UBoxComponent* Box);
 	virtual bool WantsActorTick() const { return IsUnderConstruction() && IsStructureAlive(); }
 	virtual float GetRangeRingRadiusCm() const { return 0.f; }
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const;
@@ -273,6 +277,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
 	TObjectPtr<UGeometryCollection> FracturedGeometryCollection;
 
+	/** Optional breached rubble mesh swapped in on destruction (keeps actor as a walkable breach instead of destroying). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
+	TObjectPtr<UStaticMesh> BreachedMeshHard;
+
+	/** When true and BreachedMeshHard is assigned, friendly builders/commanders can repair the breached rubble back to active. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
+	bool bAllowBreachedRepair = false;
+
 	/** Lifetime in seconds for the fractured debris actor before cleanup. */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Destruction", meta = (ClampMin = "0.5", DisplayName = "Debris Lifespan (s)"))
 	float DestructionDebrisLifespanSeconds = 4.5f;
@@ -307,7 +319,13 @@ private:
 	void HandleStructureAssetsLoaded();
 	void ApplyTeamMaterialPalette();
 	void EnforceCameraIgnoreOnVisuals();
+	void DisplaceUnitsOnCollapsingDeck(AActor* KillerActor) const;
+	void EnterBreachedRubbleState();
+	void RestoreFromBreachedRubble();
 	void SpawnFracturedDestructionDebris(AActor* KillerActor) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> IntactMeshCached;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SelectionOutlineMID;
@@ -346,4 +364,5 @@ private:
 	bool bFriendlySelected = false;
 	bool bHostileRingHighlighted = false;
 	bool bReceivedCombatDamage = false;
+	bool bIsBreachedRubble = false;
 };

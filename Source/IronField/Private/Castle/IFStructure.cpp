@@ -1,12 +1,13 @@
 #include "Castle/IFStructure.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
-
 #include "AI/NavigationSystemBase.h"
+#include "AIController.h"
 #include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Castle/IFTerritory.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -21,7 +22,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -49,15 +53,29 @@
 namespace
 {
 	const FName TagStructureGateDoorway(TEXT("GateDoorway"));
+	const FName TagStructureWalkableDeck(TEXT("WalkableDeck"));
+	const FName TagStructureWalkableRamp(TEXT("WalkableRamp"));
+}
 
-	EIFCollisionRole ResolveBoxRole(const UBoxComponent* Box)
+EIFCollisionRole AIFStructure::ResolveCollisionBoxRole(const UBoxComponent* Box)
+{
+	if (!IsValid(Box))
 	{
-		if (IsValid(Box) && Box->ComponentHasTag(TagStructureGateDoorway))
-		{
-			return EIFCollisionRole::GateDoorway;
-		}
 		return EIFCollisionRole::SolidUnwalkable;
 	}
+	if (Box->ComponentHasTag(TagStructureGateDoorway))
+	{
+		return EIFCollisionRole::GateDoorway;
+	}
+	if (Box->ComponentHasTag(TagStructureWalkableDeck))
+	{
+		return EIFCollisionRole::WalkableDeck;
+	}
+	if (Box->ComponentHasTag(TagStructureWalkableRamp))
+	{
+		return EIFCollisionRole::WalkableRamp;
+	}
+	return EIFCollisionRole::SolidUnwalkable;
 }
 
 AIFStructure::AIFStructure()
@@ -256,6 +274,11 @@ void AIFStructure::OnConstruction(const FTransform& Transform)
 void AIFStructure::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (IsValid(StructureMesh) && !IsValid(IntactMeshCached))
+	{
+		IntactMeshCached = StructureMesh->GetStaticMesh();
+	}
 
 	ApplyTeamMaterialPalette();
 	ApplyFootprintConfiguration();
@@ -741,11 +764,12 @@ FIFResourceBundle AIFStructure::ComputeRepairCost() const
 
 bool AIFStructure::CanStartRepair() const
 {
-	if (!IsStructureAlive() || IsUnderConstruction() || bIsRepairing || !IsValid(HealthComponent))
+	const bool bCanRepairBreached = bIsBreachedRubble && bAllowBreachedRepair;
+	if ((!IsStructureAlive() && !bCanRepairBreached) || IsUnderConstruction() || bIsRepairing || !IsValid(HealthComponent))
 	{
 		return false;
 	}
-	if (HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 1.f)
+	if (!bCanRepairBreached && HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 1.f)
 	{
 		return false;
 	}
@@ -780,7 +804,9 @@ bool AIFStructure::StartRepair()
 		return false;
 	}
 
-	const float MissingHP = FMath::Max(0.f, HealthComponent->GetMaxHealth() - HealthComponent->GetCurrentHealth());
+	const float MissingHP = bIsBreachedRubble
+		? HealthComponent->GetMaxHealth()
+		: FMath::Max(0.f, HealthComponent->GetMaxHealth() - HealthComponent->GetCurrentHealth());
 	const float Duration = FMath::Max(1.f, RepairDurationSeconds);
 	RepairElapsedSeconds = 0.f;
 	RepairHealRatePerSec = MissingHP / Duration;
@@ -809,7 +835,7 @@ void AIFStructure::CancelRepair()
 
 void AIFStructure::TickRepairStep()
 {
-	if (!bIsRepairing || !IsStructureAlive() || !IsValid(HealthComponent))
+	if (!bIsRepairing || (!IsStructureAlive() && !bIsBreachedRubble) || !IsValid(HealthComponent))
 	{
 		CancelRepair();
 		return;
@@ -817,6 +843,17 @@ void AIFStructure::TickRepairStep()
 
 	constexpr float StepSeconds = 0.25f;
 	RepairElapsedSeconds += StepSeconds;
+
+	if (bIsBreachedRubble)
+	{
+		if (RepairElapsedSeconds >= RepairDurationSeconds)
+		{
+			CancelRepair();
+			RestoreFromBreachedRubble();
+		}
+		return;
+	}
+
 	HealthComponent->ApplyHealing(RepairHealRatePerSec * StepSeconds);
 
 	if (HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 0.5f
@@ -976,7 +1013,7 @@ void AIFStructure::ApplyFootprintConfiguration()
 		}
 	}
 
-	auto ConfigureBoxComponent = [bAlive, bBlockNav](UBoxComponent* Box, EIFCollisionRole)
+	auto ConfigureBoxComponent = [bAlive, bBlockNav](UBoxComponent* Box, EIFCollisionRole BoxRole)
 	{
 		if (!IsValid(Box))
 		{
@@ -988,24 +1025,43 @@ void AIFStructure::ApplyFootprintConfiguration()
 		Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		Box->SetGenerateOverlapEvents(false);
 
-		Box->CanCharacterStepUpOn = ECB_No;
-		const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Unwalkable, 0.f);
-		Box->SetWalkableSlopeOverride(SlopeOverride);
-		if (UBodySetup* const BodySetup = Box->GetBodySetup())
+		const bool bIsWalkableSurface =
+			(BoxRole == EIFCollisionRole::WalkableDeck || BoxRole == EIFCollisionRole::WalkableRamp);
+		if (bIsWalkableSurface)
 		{
-			BodySetup->WalkableSlopeOverride = SlopeOverride;
+			Box->CanCharacterStepUpOn = ECB_Yes;
+			const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Default, 0.f);
+			Box->SetWalkableSlopeOverride(SlopeOverride);
+			if (UBodySetup* const BodySetup = Box->GetBodySetup())
+			{
+				BodySetup->WalkableSlopeOverride = SlopeOverride;
+			}
+			// Preserve walkable decks and ramps as navigable geometry rather than carving NavArea_Null.
+			Box->bDynamicObstacle = false;
+			Box->SetAreaClassOverride(UNavArea_Default::StaticClass());
+			Box->SetCanEverAffectNavigation(bAlive);
 		}
-		// Dynamic obstacle exports a filled NavArea_Null prism, preventing hollow NavMesh islands inside structures.
-		Box->bDynamicObstacle = true;
-		Box->SetAreaClassOverride(bBlockNav ? UNavArea_Null::StaticClass() : UNavArea_Default::StaticClass());
-		Box->SetCanEverAffectNavigation(bAlive);
+		else
+		{
+			Box->CanCharacterStepUpOn = ECB_No;
+			const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Unwalkable, 0.f);
+			Box->SetWalkableSlopeOverride(SlopeOverride);
+			if (UBodySetup* const BodySetup = Box->GetBodySetup())
+			{
+				BodySetup->WalkableSlopeOverride = SlopeOverride;
+			}
+			// Dynamic obstacle exports a filled NavArea_Null prism, preventing hollow NavMesh islands inside structures.
+			Box->bDynamicObstacle = true;
+			Box->SetAreaClassOverride(bBlockNav ? UNavArea_Null::StaticClass() : UNavArea_Default::StaticClass());
+			Box->SetCanEverAffectNavigation(bAlive);
+		}
 
 		FNavigationSystem::UpdateComponentData(*Box);
 	};
 
 	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
-		ConfigureBoxComponent(Box, ResolveBoxRole(Box));
+		ConfigureBoxComponent(Box, ResolveCollisionBoxRole(Box));
 	}
 
 	if (IsValid(SelectionRingComponent))
@@ -1230,6 +1286,8 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 		PerceptionStimuliSource->UnregisterFromPerceptionSystem();
 	}
 
+	DisplaceUnitsOnCollapsingDeck(KillerActor);
+
 	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
 		if (IsValid(Box))
@@ -1243,6 +1301,15 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 
 	RefreshOverheadWidget();
 
+	if (IsValid(BreachedMeshHard) && IsValid(StructureMesh))
+	{
+		EnterBreachedRubbleState();
+		SpawnFracturedDestructionDebris(KillerActor);
+		OnStructureDestroyedFeedback();
+		OnStructureDestroyed.Broadcast(this, KillerActor);
+		return;
+	}
+
 	if (IsValid(VisualRoot))
 	{
 		VisualRoot->SetVisibility(false, true);
@@ -1252,6 +1319,169 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 	OnStructureDestroyedFeedback();
 	OnStructureDestroyed.Broadcast(this, KillerActor);
 	Destroy();
+}
+
+void AIFStructure::DisplaceUnitsOnCollapsingDeck(AActor* /*KillerActor*/) const
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World) || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	FBox DeckBounds(ForceInit);
+	bool bHasWalkableDeck = false;
+	for (const UBoxComponent* const Box : FootprintCollisionBoxes)
+	{
+		if (!IsValid(Box))
+		{
+			continue;
+		}
+		const EIFCollisionRole BoxRole = ResolveCollisionBoxRole(Box);
+		if (BoxRole == EIFCollisionRole::WalkableDeck || BoxRole == EIFCollisionRole::WalkableRamp)
+		{
+			DeckBounds += Box->Bounds.GetBox();
+			bHasWalkableDeck = true;
+		}
+	}
+	if (!bHasWalkableDeck)
+	{
+		return;
+	}
+
+	const float DeckMinZ = DeckBounds.Min.Z;
+	DeckBounds.Max.Z += 220.f;
+
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFCollapseDeckOverlap), false);
+	QueryParams.AddIgnoredActor(this);
+	if (!World->OverlapMultiByObjectType(
+		Overlaps,
+		DeckBounds.GetCenter(),
+		FQuat::Identity,
+		IFCollision::MakePawnObjectQueryParams(),
+		FCollisionShape::MakeBox(DeckBounds.GetExtent()),
+		QueryParams))
+	{
+		return;
+	}
+
+	TSet<ACharacter*> ProcessedCharacters;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		ACharacter* const Character = Cast<ACharacter>(Overlap.GetActor());
+		if (!IsValid(Character) || ProcessedCharacters.Contains(Character))
+		{
+			continue;
+		}
+		ProcessedCharacters.Add(Character);
+
+		const UCapsuleComponent* const Capsule = Character->GetCapsuleComponent();
+		const float HalfHeight = IsValid(Capsule) ? Capsule->GetScaledCapsuleHalfHeight() : 88.f;
+		const float FeetZ = Character->GetActorLocation().Z - HalfHeight;
+		if (FeetZ < DeckMinZ - 25.f)
+		{
+			continue;
+		}
+
+		// Pause active NavMesh MoveTo so path-following does not fight gravity while falling off a collapsed deck.
+		if (AAIController* const AIController = Cast<AAIController>(Character->GetController()))
+		{
+			const FAIRequestID ActiveMoveId = AIController->GetCurrentMoveRequestID();
+			if (ActiveMoveId.IsValid())
+			{
+				AIController->PauseMove(ActiveMoveId);
+			}
+			else
+			{
+				AIController->StopMovement();
+			}
+		}
+
+		if (UCharacterMovementComponent* const MoveComp = Character->GetCharacterMovement())
+		{
+			MoveComp->SetMovementMode(MOVE_Falling);
+		}
+	}
+}
+
+void AIFStructure::EnterBreachedRubbleState()
+{
+	bIsBreachedRubble = true;
+
+	if (IsValid(VisualRoot))
+	{
+		VisualRoot->SetVisibility(true, true);
+	}
+
+	// Swap to breached rubble mesh and keep it non-Damageable (ECC_WorldStatic) so targeting ignores it
+	// while units and RecastNavMesh traverse the rubble ramp cleanly.
+	if (IsValid(StructureMesh) && IsValid(BreachedMeshHard))
+	{
+		StructureMesh->SetStaticMesh(BreachedMeshHard);
+		ApplyTeamMaterialPalette();
+
+		StructureMesh->SetCollisionObjectType(ECC_WorldStatic);
+		StructureMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		StructureMesh->SetCollisionResponseToAllChannels(ECR_Block);
+		StructureMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		StructureMesh->SetGenerateOverlapEvents(false);
+		StructureMesh->CanCharacterStepUpOn = ECB_Yes;
+		const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Default, 0.f);
+		StructureMesh->SetWalkableSlopeOverride(SlopeOverride);
+		StructureMesh->SetCanEverAffectNavigation(true);
+		FNavigationSystem::UpdateComponentData(*StructureMesh);
+	}
+}
+
+void AIFStructure::RestoreFromBreachedRubble()
+{
+	if (!bIsBreachedRubble)
+	{
+		return;
+	}
+	bIsBreachedRubble = false;
+
+	if (IsValid(StructureMesh))
+	{
+		if (IsValid(IntactMeshCached))
+		{
+			StructureMesh->SetStaticMesh(IntactMeshCached);
+		}
+		StructureMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		StructureMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		StructureMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		StructureMesh->SetCanEverAffectNavigation(false);
+		FNavigationSystem::UpdateComponentData(*StructureMesh);
+	}
+
+	if (IsValid(HealthComponent))
+	{
+		HealthComponent->InitializeHealth(HealthComponent->GetMaxHealth());
+	}
+
+	SetStructureState(EIFStructureState::Active);
+	bReceivedCombatDamage = false;
+
+	if (UWorld* const World = GetWorld())
+	{
+		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->RegisterStructure(this);
+		}
+	}
+	if (IsValid(PerceptionStimuliSource))
+	{
+		PerceptionStimuliSource->RegisterWithPerceptionSystem();
+	}
+
+	ApplyTeamMaterialPalette();
+	bFootprintConfigured = false;
+	ApplyFootprintConfiguration();
+	EnforceCameraIgnoreOnVisuals();
+	RebuildWorldBoundsCache();
+	RefreshOverheadWidget();
+	OnStructureActivated();
 }
 
 void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const

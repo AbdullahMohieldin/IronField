@@ -72,7 +72,8 @@ void AIFGateDoor::BeginPlay()
 	EnsureDoorLeafMeshes();
 	Super::BeginPlay();
 
-	ApplyDoorLeafPose(bIsGateOpen ? 1.f : 0.f);
+	CurrentOpenAlpha = TargetOpenAlpha = bIsGateOpen ? 1.f : 0.f;
+	ApplyDoorLeafPose(CurrentOpenAlpha);
 	ApplyGatePassability(bIsGateOpen);
 	if (UIFUnitCrowdSubsystem* Crowd = GetWorld()->GetSubsystem<UIFUnitCrowdSubsystem>())
 	{
@@ -296,6 +297,12 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 
 	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
+		// Preserve WalkableDeck / WalkableRamp colliders (e.g. Gatehouse Z=450 battlement deck) as navigable.
+		const EIFCollisionRole BoxRole = ResolveCollisionBoxRole(Box);
+		if (BoxRole == EIFCollisionRole::WalkableDeck || BoxRole == EIFCollisionRole::WalkableRamp)
+		{
+			continue;
+		}
 		// Only toggle the center doorway blocker box; side-pillar boxes stay permanently solid while alive.
 		const bool bBlockBox = IsDoorwayBlockerBox(Box) ? bShouldBlockDoorway : bAlive;
 		ConfigureGateBlockerBox(Box, bBlockBox);
@@ -357,15 +364,31 @@ void AIFGateDoor::Tick(float DeltaSeconds)
 
 void AIFGateDoor::ApplyDoorLeafPose(float Alpha)
 {
+	if (bUseHingedSwing)
+	{
+		const float SwingYaw = OpenSwingAngleDegrees * Alpha;
+		if (IsValid(LeftDoorPivot))
+		{
+			LeftDoorPivot->SetRelativeLocation(FVector(-DoorHingeOffsetXCm, DoorPivotOffsetYCm, 0.f));
+			LeftDoorPivot->SetRelativeRotation(FRotator(0.f, -SwingYaw, 0.f));
+		}
+		if (IsValid(RightDoorPivot))
+		{
+			RightDoorPivot->SetRelativeLocation(FVector(DoorHingeOffsetXCm, DoorPivotOffsetYCm, 0.f));
+			RightDoorPivot->SetRelativeRotation(FRotator(0.f, SwingYaw, 0.f));
+		}
+		return;
+	}
+
 	const float OffsetX = ClosedDoorOffsetXCm + OpenSlideDistanceCm * Alpha;
 	if (IsValid(LeftDoorPivot))
 	{
-		LeftDoorPivot->SetRelativeLocation(FVector(-OffsetX, 0.f, 0.f));
+		LeftDoorPivot->SetRelativeLocation(FVector(-OffsetX, DoorPivotOffsetYCm, 0.f));
 		LeftDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
 	}
 	if (IsValid(RightDoorPivot))
 	{
-		RightDoorPivot->SetRelativeLocation(FVector(OffsetX, 0.f, 0.f));
+		RightDoorPivot->SetRelativeLocation(FVector(OffsetX, DoorPivotOffsetYCm, 0.f));
 		RightDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
 	}
 }

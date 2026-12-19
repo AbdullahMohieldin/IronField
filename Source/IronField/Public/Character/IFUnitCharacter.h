@@ -27,7 +27,7 @@ enum class EIFUnitRole : uint8
 
 /**
  * Per-unit-type AI tuning previously hardcoded in IFUnitAIController.cpp.
- * Header defaults preserve the exact pre-Phase-2a values; Blueprint bases may override per role.
+ * Header defaults preserve the baseline values; Blueprint bases may override per role.
  */
 USTRUCT(BlueprintType)
 struct IRONFIELD_API FIFUnitAITuningConfig
@@ -257,7 +257,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
 	FIFRangedAttackConfig RangedAttackConfig;
 
-	/** Per-unit AI radii, leashes, acceptances, and scan/combat timer intervals (defaults = pre-Phase-2a constants). */
+	/** Per-unit AI radii, leashes, acceptances, and scan/combat timer intervals. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI")
 	FIFUnitAITuningConfig AITuningConfig;
 
