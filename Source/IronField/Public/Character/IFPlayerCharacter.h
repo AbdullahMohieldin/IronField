@@ -11,7 +11,6 @@ class UInputAction;
 class UInputMappingContext;
 class USphereComponent;
 class USpringArmComponent;
-class UIFStaminaComponent;
 
 UCLASS()
 class IRONFIELD_API AIFPlayerCharacter : public AIFBaseCharacter
@@ -20,9 +19,6 @@ class IRONFIELD_API AIFPlayerCharacter : public AIFBaseCharacter
 
 public:
 	AIFPlayerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Player|Components")
-	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
 
 	virtual bool IsCommanderHero() const override { return true; }
 
@@ -124,9 +120,6 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Player|Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCameraComponent> FollowCamera;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Player|Components", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UIFStaminaComponent> StaminaComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Player|Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USphereComponent> InteractionSphere;

@@ -44,7 +44,6 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 	AIControllerClass = AIFUnitAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
-	StaminaComponent = CreateDefaultSubobject<UIFStaminaComponent>(TEXT("Stamina"));
 	StaminaComponent->ConfigureStaminaDefaults(60.f, 12.f, 1.2f);
 
 	bUseControllerRotationYaw = false;

@@ -10,7 +10,6 @@ class AIFProjectile;
 class AIFUnitAIController;
 class UAnimMontage;
 class UDecalComponent;
-class UIFStaminaComponent;
 class UMaterialInterface;
 class UParticleSystem;
 class UWidgetComponent;
@@ -166,9 +165,6 @@ class IRONFIELD_API AIFUnitCharacter : public AIFBaseCharacter
 public:
 	AIFUnitCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Components")
-	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
-
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
 	AIFUnitAIController* GetUnitController() const;
 
@@ -319,9 +315,6 @@ protected:
 	float SelectionRingRadiusCm = 65.f;
 
 private:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Unit|Components", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UIFStaminaComponent> StaminaComponent;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Unit|UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UWidgetComponent> OverheadWidgetComponent;
 

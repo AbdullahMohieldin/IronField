@@ -237,7 +237,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Config")
 	TObjectPtr<UIFStructureDataAsset> StructureData;
 
-	/** Owning faction team ID (0 = Team A / Dawn, 1 = Team B / Dusk, 255 = Neutral). */
+	/** Owning faction team ID (0 = TeamA, 1 = TeamB, 2 = TeamC, 255 = Neutral). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Team")
 	FGenericTeamId TeamID = FGenericTeamId(IFTeamIds::TeamA);
 

@@ -7,7 +7,6 @@
 class UIFCommanderPersonalityDataAsset;
 class UIFFortressTemplateDataAsset;
 class UIFPlayerCombatComponent;
-class UIFStaminaComponent;
 class UWidgetComponent;
 
 /**
@@ -29,9 +28,6 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCommanderRespawned, AIFCommanderCharacter* /*Commander*/);
 	FOnCommanderRespawned OnCommanderRespawned;
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Components")
-	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Components")
 	UIFPlayerCombatComponent* GetCommanderCombatComponent() const;
@@ -87,9 +83,6 @@ private:
 	void HandleHealthChanged(float HealthPercent);
 
 	void UpdateOverheadWidgetVisibility();
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Components", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UIFStaminaComponent> StaminaComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Commander|UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UWidgetComponent> OverheadWidgetComponent;

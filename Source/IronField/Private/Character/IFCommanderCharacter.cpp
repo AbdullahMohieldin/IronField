@@ -26,7 +26,6 @@ AIFCommanderCharacter::AIFCommanderCharacter(const FObjectInitializer& ObjectIni
 
 	SetGenericTeamId(FGenericTeamId(IFTeamIds::TeamB));
 
-	StaminaComponent = CreateDefaultSubobject<UIFStaminaComponent>(TEXT("Stamina"));
 	StaminaComponent->ConfigureStaminaDefaults(100.f, 30.f, 1.75f);
 
 	bUseControllerRotationYaw = false;

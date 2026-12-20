@@ -206,7 +206,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
 	TSoftObjectPtr<UParticleSystem> AttackTrailTeamC;
 
-	/** Optional ribbon material override applied to Team C (Verdant) sword trails so Verdant slashes glow emerald green. */
+	/** Optional ribbon material override applied to TeamC sword trails. */
 	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
 	TSoftObjectPtr<UMaterialInterface> AttackTrailMaterialTeamC;
 

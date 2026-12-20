@@ -136,11 +136,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|State")
 	FLinearColor RespawnDangerColor = FLinearColor(0.85f, 0.16f, 0.18f, 1.00f);
 
-	/** Team A (Player / Dawn) faction color used on territory pips and friendly indicators. */
+	/** TeamA (Player) faction color used on territory pips and friendly indicators. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Team")
 	FLinearColor TeamAFriendly = FLinearColor(0.068f, 0.198f, 0.386f, 1.00f);
 
-	/** Team B (Enemy / Dusk) faction color used on territory pips and hostile indicators. */
+	/** TeamB (Enemy) faction color used on territory pips and hostile indicators. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|Team")
 	FLinearColor TeamBHostile = FLinearColor(0.366f, 0.032f, 0.032f, 1.00f);
 

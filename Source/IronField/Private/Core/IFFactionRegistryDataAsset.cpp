@@ -1,6 +1,7 @@
 #include "Core/IFFactionRegistryDataAsset.h"
 
 #include "Algo/Sort.h"
+#include "Character/IFBaseCharacter.h"
 #include "Combat/IFTeamTypes.h"
 
 const FIFFactionConfig* UIFFactionRegistryDataAsset::FindFactionConfig(uint8 TeamId) const
@@ -43,25 +44,16 @@ void UIFFactionRegistryDataAsset::GetActiveTeamIds(TArray<uint8>& OutTeamIds) co
 	Algo::Sort(OutTeamIds);
 }
 
-UClass* UIFFactionRegistryDataAsset::ResolveUnitClass(uint8 TeamId, EIFRecruitUnitType UnitType, FName UnitId) const
+TSubclassOf<AIFBaseCharacter> UIFFactionRegistryDataAsset::ResolveUnitClass(uint8 TeamId, FName UnitId) const
 {
 	const FIFFactionConfig* const Config = FindFactionConfig(TeamId);
-	if (Config == nullptr)
+	if (Config == nullptr || UnitId.IsNone())
 	{
 		return nullptr;
 	}
-	if (!UnitId.IsNone())
+	if (const TSubclassOf<AIFBaseCharacter>* const Found = Config->UnitClasses.Find(UnitId))
 	{
-		if (const TSubclassOf<AIFBaseCharacter>* const ById = Config->UnitClassesById.Find(UnitId);
-			ById && IsValid(*ById))
-		{
-			return ById->Get();
-		}
-	}
-	if (const TSubclassOf<AIFBaseCharacter>* const ByRole = Config->UnitClassesByRole.Find(UnitType);
-		ByRole && IsValid(*ByRole))
-	{
-		return ByRole->Get();
+		return *Found;
 	}
 	return nullptr;
 }

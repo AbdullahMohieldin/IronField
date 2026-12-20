@@ -117,15 +117,13 @@ void UIFRecruitmentSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-UClass* UIFRecruitmentSubsystem::ResolveUnitClass(uint8 TeamId, const FIFUnitProductionDefinition& Def) const
+TSubclassOf<AIFBaseCharacter> UIFRecruitmentSubsystem::ResolveUnitClass(uint8 TeamId, const FIFUnitProductionDefinition& Def) const
 {
 	const UWorld* const World = GetWorld();
 	if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(World); IsValid(Registry))
 	{
-		if (UClass* const RegistryClass = Registry->ResolveUnitClass(TeamId, Def.UnitType, Def.UnitId); IsValid(RegistryClass))
-		{
-			return RegistryClass;
-		}
+		const FName UnitId = !Def.UnitId.IsNone() ? Def.UnitId : UIFEconomyConfig::UnitTypeToId(Def.UnitType);
+		return Registry->ResolveUnitClass(TeamId, UnitId);
 	}
 
 	return nullptr;

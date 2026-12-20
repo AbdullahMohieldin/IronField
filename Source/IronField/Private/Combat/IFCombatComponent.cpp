@@ -47,7 +47,7 @@ void UIFCombatComponent::BeginPlay()
 		{
 			CachedAnimInstance = MeshComp->GetAnimInstance();
 		}
-		Stamina = OwnerCharacter->FindComponentByClass<UIFStaminaComponent>();
+		Stamina = OwnerCharacter->GetStaminaComponent();
 	}
 
 	if (!CombatData.IsNull())

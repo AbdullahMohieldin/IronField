@@ -9,6 +9,7 @@
 class UAnimMontage;
 class UIFCombatComponent;
 class UIFHealthComponent;
+class UIFStaminaComponent;
 class UNiagaraSystem;
 class UParticleSystem;
 
@@ -29,6 +30,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Character|Components")
 	UIFHealthComponent* GetHealthComponent() const { return HealthComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Character|Components")
+	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Character|Components")
 	UIFCombatComponent* GetCombatComponent() const { return CombatComponent; }
@@ -123,6 +127,9 @@ protected:
 	void HandleDeath(AActor* DeadActor);
 
 	void RestoreAliveState();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Components")
+	TObjectPtr<UIFStaminaComponent> StaminaComponent;
 
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Character|Components", meta = (AllowPrivateAccess = "true"))

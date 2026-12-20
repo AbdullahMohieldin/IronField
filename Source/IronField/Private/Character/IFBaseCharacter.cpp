@@ -24,6 +24,7 @@
 #include "NiagaraSystem.h"
 #include "Particles/ParticleSystem.h"
 #include "Stats/IFHealthComponent.h"
+#include "Stats/IFStaminaComponent.h"
 #include "TimerManager.h"
 
 const FName AIFBaseCharacter::CombatComponentName(TEXT("Combat"));
@@ -34,6 +35,7 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	PrimaryActorTick.bCanEverTick = false;
 
 	HealthComponent = CreateDefaultSubobject<UIFHealthComponent>(TEXT("Health"));
+	StaminaComponent = CreateDefaultSubobject<UIFStaminaComponent>(TEXT("Stamina"));
 	CombatComponent = CreateOptionalDefaultSubobject<UIFCombatComponent>(CombatComponentName);
 
 	if (UCapsuleComponent* const Capsule = GetCapsuleComponent())
