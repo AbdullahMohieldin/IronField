@@ -71,9 +71,6 @@ AIFTerritory::AIFTerritory()
 	FlagCaptureZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	FlagCaptureZone->SetCollisionResponseToAllChannels(ECR_Ignore);
 	FlagCaptureZone->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
-	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
-	FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	FlagCaptureZone->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	FlagCaptureZone->SetGenerateOverlapEvents(true);
 	FlagCaptureZone->SetCanEverAffectNavigation(false);
@@ -122,9 +119,6 @@ void AIFTerritory::BeginPlay()
 		FlagCaptureZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		FlagCaptureZone->SetCollisionResponseToAllChannels(ECR_Ignore);
 		FlagCaptureZone->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
-		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
-		FlagCaptureZone->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 		FlagCaptureZone->SetGenerateOverlapEvents(true);
 
 		FlagCaptureZone->OnComponentBeginOverlap.AddUniqueDynamic(this, &AIFTerritory::HandleFlagZoneBeginOverlap);
@@ -530,7 +524,7 @@ void AIFTerritory::HandleRegisteredStructureDestroyed(AIFStructure* DestroyedStr
 	{
 		if (AIFGameMode* const GM = World->GetAuthGameMode<AIFGameMode>())
 		{
-			GM->NotifyKeepDestroyed(LostKeepTeam);
+			GM->NotifyKeepDestroyed();
 		}
 	}
 }

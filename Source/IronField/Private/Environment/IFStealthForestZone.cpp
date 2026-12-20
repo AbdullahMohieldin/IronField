@@ -36,9 +36,6 @@ void AIFStealthForestZone::ConfigureOverlapCollision()
 	ForestZoneBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	ForestZoneBox->SetCollisionResponseToAllChannels(ECR_Ignore);
 	ForestZoneBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-	ForestZoneBox->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
-	ForestZoneBox->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
-	ForestZoneBox->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	ForestZoneBox->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	ForestZoneBox->SetGenerateOverlapEvents(true);
 	ForestZoneBox->SetCanEverAffectNavigation(false);

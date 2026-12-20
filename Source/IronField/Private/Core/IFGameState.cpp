@@ -5,9 +5,11 @@
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameMode.h"
+#include "Core/IFLog.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
+#include "GameMapsSettings.h"
 
 void AIFGameState::ApplyMatchResult(EIFGameResult NewResult, EIFMatchEndReason NewReason)
 {
@@ -18,13 +20,8 @@ void AIFGameState::ApplyMatchResult(EIFGameResult NewResult, EIFMatchEndReason N
 
 	MatchResult = NewResult;
 	MatchEndReason = NewReason;
-	SetPlayerRespawnCountdownSeconds(0);
+	SetPlayerRespawnState(0, 0, PlayerRespawnState.bRespawnAtKeep);
 	OnGameResultChanged.Broadcast(NewResult);
-}
-
-void AIFGameState::SetPlayerRespawnCountdownSeconds(int32 RemainingSeconds)
-{
-	SetPlayerRespawnState(RemainingSeconds, PlayerRespawnState.TotalSeconds, PlayerRespawnState.bRespawnAtKeep);
 }
 
 void AIFGameState::SetPlayerRespawnState(int32 RemainingSeconds, int32 TotalSeconds, bool bRespawnAtKeep)
@@ -38,16 +35,9 @@ void AIFGameState::SetPlayerRespawnState(int32 RemainingSeconds, int32 TotalSeco
 		return;
 	}
 
-	const bool bRemainingChanged = PlayerRespawnState.RemainingSeconds != ClampedRemaining;
 	PlayerRespawnState.RemainingSeconds = ClampedRemaining;
 	PlayerRespawnState.TotalSeconds = ClampedTotal;
 	PlayerRespawnState.bRespawnAtKeep = bRespawnAtKeep;
-	PlayerRespawnCountdownSeconds = ClampedRemaining;
-
-	if (bRemainingChanged)
-	{
-		OnPlayerRespawnCountdownChanged.Broadcast(PlayerRespawnCountdownSeconds);
-	}
 	OnPlayerRespawnStateChanged.Broadcast(PlayerRespawnState);
 }
 
@@ -61,9 +51,10 @@ FIFTerritoryStandingsSnapshot AIFGameState::GetTerritoryStandingsSnapshot() cons
 	{
 		FactionRegistry->GetActiveTeamIds(TeamIds);
 	}
-	if (TeamIds.IsEmpty())
+	if (TeamIds.IsEmpty() && !bLoggedMissingFactionRegistry)
 	{
-		TeamIds = { IFTeamIds::TeamA, IFTeamIds::TeamB, IFTeamIds::TeamC };
+		bLoggedMissingFactionRegistry = true;
+		UE_LOG(LogIronField, Warning, TEXT("[IF-Match] FactionRegistry is unset or has no active factions on %s."), *GetName());
 	}
 
 	TMap<uint8, int32> CountsByTeam;
@@ -99,7 +90,7 @@ void AIFGameState::RegisterTerritory(AIFTerritory* Territory)
 	RegisteredTerritories.AddUnique(Territory);
 	Territory->OnTerritoryOwnershipChanged.AddUniqueDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
 
-	BroadcastTerritoryCounts();
+	BroadcastTerritoryStandings();
 }
 
 void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
@@ -110,7 +101,7 @@ void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
 	}
 	RegisteredTerritories.RemoveSingleSwap(Territory);
 
-	BroadcastTerritoryCounts();
+	BroadcastTerritoryStandings();
 }
 
 int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
@@ -129,9 +120,15 @@ int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
 void AIFGameState::GetTerritoryCountsByTeam(TMap<uint8, int32>& OutCountsByTeam) const
 {
 	OutCountsByTeam.Reset();
-	OutCountsByTeam.Add(IFTeamIds::TeamA, 0);
-	OutCountsByTeam.Add(IFTeamIds::TeamB, 0);
-	OutCountsByTeam.Add(IFTeamIds::TeamC, 0);
+	if (IsValid(FactionRegistry))
+	{
+		TArray<uint8> ActiveTeams;
+		FactionRegistry->GetActiveTeamIds(ActiveTeams);
+		for (const uint8 TeamId : ActiveTeams)
+		{
+			OutCountsByTeam.Add(TeamId, 0);
+		}
+	}
 	OutCountsByTeam.Add(IFTeamIds::Neutral, 0);
 	for (const TWeakObjectPtr<AIFTerritory>& Ptr : RegisteredTerritories)
 	{
@@ -144,18 +141,6 @@ void AIFGameState::GetTerritoryCountsByTeam(TMap<uint8, int32>& OutCountsByTeam)
 	}
 }
 
-void AIFGameState::BroadcastTerritoryCounts()
-{
-	TMap<uint8, int32> CountsByTeam;
-	GetTerritoryCountsByTeam(CountsByTeam);
-	OnTerritoryCountsChanged.Broadcast(
-		CountsByTeam.FindRef(IFTeamIds::TeamA),
-		CountsByTeam.FindRef(IFTeamIds::TeamB),
-		CountsByTeam.FindRef(IFTeamIds::TeamC),
-		CountsByTeam.FindRef(IFTeamIds::Neutral));
-	BroadcastTerritoryStandings();
-}
-
 void AIFGameState::MarkMatchInitialized()
 {
 	if (bMatchInitialized)
@@ -166,30 +151,30 @@ void AIFGameState::MarkMatchInitialized()
 	BroadcastTerritoryStandings();
 }
 
-void AIFGameState::MarkFactionEliminated(uint8 TeamId)
+void AIFGameState::MarkFactionEliminated(uint8 TeamId, bool bBroadcast)
 {
 	if (EliminatedTeams.Contains(TeamId))
 	{
 		return;
 	}
 	EliminatedTeams.Add(TeamId);
-	BroadcastTerritoryStandings();
+	if (bBroadcast)
+	{
+		BroadcastTerritoryStandings();
+	}
 }
 
 void AIFGameState::HandleTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
 {
-	BroadcastTerritoryCounts();
-
+	// Evaluate eliminations first so standings listeners receive a single up-to-date snapshot.
 	if (const UWorld* const World = GetWorld())
 	{
 		if (AIFGameMode* const GM = World->GetAuthGameMode<AIFGameMode>())
 		{
-			GM->EvaluateTerritoryMatchOutcome();
+			GM->EvaluateTerritoryMatchOutcome(false);
 		}
 	}
 
-	// Broadcast again after outcome evaluation so eliminations raised inside
-	// EvaluateTerritoryMatchOutcome reflect immediately in standings listeners.
 	BroadcastTerritoryStandings();
 }
 
@@ -221,7 +206,7 @@ AIFTerritory* AIFGameState::FindTerritoryContainingBox(const FVector& WorldCente
 AIFTerritory* AIFGameState::FindNearestOwnedTerritoryWithKeep(FGenericTeamId TeamID, const FVector& ReferenceLocation) const
 {
 	AIFTerritory* BestTerritory = nullptr;
-	float BestDistSq = MAX_flt;
+	float BestDistSq = TNumericLimits<float>::Max();
 
 	for (const TWeakObjectPtr<AIFTerritory>& Ptr : RegisteredTerritories)
 	{
@@ -247,7 +232,7 @@ AIFTerritory* AIFGameState::FindNearestOwnedTerritoryWithKeep(FGenericTeamId Tea
 AIFTerritory* AIFGameState::FindNearestOwnedTerritory(FGenericTeamId TeamID, const FVector& ReferenceLocation) const
 {
 	AIFTerritory* BestTerritory = nullptr;
-	float BestDistSq = MAX_flt;
+	float BestDistSq = TNumericLimits<float>::Max();
 
 	for (const TWeakObjectPtr<AIFTerritory>& Ptr : RegisteredTerritories)
 	{
@@ -280,10 +265,24 @@ const UIFFactionRegistryDataAsset* AIFGameState::ResolveFactionRegistry(const UW
 		return GS->GetFactionRegistry();
 	}
 
-	// Editor OnConstruction has no live GameState instance; read from WorldSettings' DefaultGameMode CDO.
+	// Editor OnConstruction has no live GameState; fall back to WorldSettings or GlobalDefaultGameMode CDO.
+	UClass* GameModeClass = nullptr;
 	if (const AWorldSettings* const WS = World->GetWorldSettings(); IsValid(WS) && IsValid(WS->DefaultGameMode))
 	{
-		if (const AGameModeBase* const DefaultGM = WS->DefaultGameMode->GetDefaultObject<AGameModeBase>();
+		GameModeClass = WS->DefaultGameMode;
+	}
+	else
+	{
+		const FString GlobalGMPath = UGameMapsSettings::GetGlobalDefaultGameMode();
+		if (!GlobalGMPath.IsEmpty())
+		{
+			GameModeClass = FSoftClassPath(GlobalGMPath).TryLoadClass<AGameModeBase>();
+		}
+	}
+
+	if (IsValid(GameModeClass))
+	{
+		if (const AGameModeBase* const DefaultGM = GameModeClass->GetDefaultObject<AGameModeBase>();
 			IsValid(DefaultGM) && IsValid(DefaultGM->GameStateClass))
 		{
 			if (const AIFGameState* const DefaultGS = Cast<AIFGameState>(DefaultGM->GameStateClass->GetDefaultObject()))

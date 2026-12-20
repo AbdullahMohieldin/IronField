@@ -131,13 +131,13 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Player|Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USphereComponent> InteractionSphere;
 
-	UPROPERTY(VisibleInstanceOnly, Category = "IronField|Player|Movement")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "IronField|Player|Movement")
 	bool bIsSprinting = false;
 
 	bool bSprintRequested = false;
 	bool bIsInTacticalStandby = false;
 
-	UPROPERTY(VisibleInstanceOnly, Category = "IronField|Player|Movement")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "IronField|Player|Movement")
 	FVector2D CachedMovementInput = FVector2D::ZeroVector;
 
 	TArray<TWeakObjectPtr<AActor>> NearbyInteractables;

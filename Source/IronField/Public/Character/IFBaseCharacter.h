@@ -82,10 +82,9 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	virtual ECollisionChannel GetCapsuleCollisionChannel() const;
 	void ApplyTeamCollisionResponses();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Team")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Team")
 	FGenericTeamId TeamID = FGenericTeamId(IFTeamIds::Neutral);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Character|Animation", meta = (ClampMin = "0.0"))

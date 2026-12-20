@@ -117,7 +117,7 @@ void AIFGuardTower::TryFireAtNearestHostile()
 
 	const FVector Origin = GetActorLocation();
 	TArray<FOverlapResult> Overlaps;
-	const FCollisionObjectQueryParams ObjectParams = IFCollision::MakePawnObjectQueryParams();
+	const FCollisionObjectQueryParams ObjectParams(ECC_Pawn);
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFGuardTowerScan), false);
 	QueryParams.AddIgnoredActor(this);

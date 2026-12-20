@@ -1,6 +1,7 @@
 #include "Core/IFFactionRegistryDataAsset.h"
 
 #include "Algo/Sort.h"
+#include "Combat/IFTeamTypes.h"
 
 const FIFFactionConfig* UIFFactionRegistryDataAsset::FindFactionConfig(uint8 TeamId) const
 {

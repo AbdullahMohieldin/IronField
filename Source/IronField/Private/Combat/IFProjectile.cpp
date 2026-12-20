@@ -41,9 +41,6 @@ AIFProjectile::AIFProjectile()
 	CollisionSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CollisionSphere->SetCollisionResponseToAllChannels(ECR_Ignore);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-	CollisionSphere->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
-	CollisionSphere->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
-	CollisionSphere->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	CollisionSphere->SetCollisionResponseToChannel(IFCollision::Damageable, ECR_Block);
 	CollisionSphere->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
@@ -534,7 +531,7 @@ void AIFProjectile::ApplyDirectAndSplashDamage(AActor* DirectHitActor, const FVe
 	}
 
 	TArray<FOverlapResult> Overlaps;
-	FCollisionObjectQueryParams ObjParams = IFCollision::MakePawnObjectQueryParams();
+	FCollisionObjectQueryParams ObjParams(ECC_Pawn);
 	ObjParams.AddObjectTypesToQuery(IFCollision::Damageable);
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFProjectileSplash), false);

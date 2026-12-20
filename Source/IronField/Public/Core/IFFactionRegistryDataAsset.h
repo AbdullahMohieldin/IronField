@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Combat/IFTeamTypes.h"
 #include "Economy/IFEconomyConfig.h"
 #include "Engine/DataAsset.h"
 #include "GenericTeamAgentInterface.h"
@@ -28,7 +27,7 @@ struct IRONFIELD_API FIFFactionConfig
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
 	TObjectPtr<UTexture2D> FactionEmblem;
 
-	/** Stable pattern identifier for this faction's heraldry (e.g. "DawnSun", "DuskClaw", "VerdantLeaf", "NeutralBlock"). */
+	/** Stable pattern identifier for this faction's heraldry. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
 	FName FactionPatternTag;
 
@@ -84,7 +83,7 @@ struct IRONFIELD_API FIFFactionConfig
 };
 
 /**
- * Single DataAsset registry mapping TeamIds (Dawn, Dusk, Verdant) and Neutral to visuals and unit classes.
+ * Single DataAsset registry mapping active TeamIds and Neutral to visuals and unit classes.
  */
 UCLASS(BlueprintType)
 class IRONFIELD_API UIFFactionRegistryDataAsset : public UPrimaryDataAsset

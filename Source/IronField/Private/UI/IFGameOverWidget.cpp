@@ -136,30 +136,7 @@ void UIFGameOverWidget::RefreshDisplay()
 
 	if (IsValid(ResultSubtitleText))
 	{
-		FText Subtitle;
-		if (bVictory)
-		{
-			if (CurrentReason == EIFMatchEndReason::KeepDestroyed)
-			{
-				Subtitle = VictoryKeepDestroyedSubtitle;
-			}
-			else
-			{
-				Subtitle = VictorySubtitle;
-			}
-		}
-		else
-		{
-			if (CurrentReason == EIFMatchEndReason::KeepDestroyed)
-			{
-				Subtitle = DefeatKeepDestroyedSubtitle;
-			}
-			else
-			{
-				Subtitle = DefeatSubtitle;
-			}
-		}
-		ResultSubtitleText->SetText(Subtitle);
+		ResultSubtitleText->SetText(bVictory ? VictorySubtitle : DefeatSubtitle);
 	}
 }
 

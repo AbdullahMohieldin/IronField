@@ -30,7 +30,7 @@ AIFPlayerCharacter::AIFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 {
 	if (UCapsuleComponent* const Capsule = GetCapsuleComponent())
 	{
-		// Match RecastNavMesh AgentRadius (32 cm) so both player and AI heroes clear gates and stairs cleanly.
+		// Keep hero capsule narrow enough to clear gates and stairs cleanly.
 		Capsule->InitCapsuleSize(32.f, 96.f);
 	}
 
@@ -116,8 +116,13 @@ void AIFPlayerCharacter::BeginPlay()
 
 void AIFPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	StopSprint();
-	ClearNearbyInteractablesAndPrompt();
+	bSprintRequested = false;
+	bIsSprinting = false;
+	NearbyInteractables.Reset();
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(InteractionPromptTimerHandle);
+	}
 
 	if (IsValid(InteractionSphere))
 	{
@@ -127,6 +132,7 @@ void AIFPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	if (IsValid(StaminaComponent))
 	{
+		StaminaComponent->StopContinuousDrain();
 		StaminaComponent->OnStaminaDepleted.RemoveDynamic(this, &AIFPlayerCharacter::HandleStaminaDepleted);
 	}
 	if (UIFCombatComponent* const Combat = GetCombatComponent())
@@ -493,7 +499,10 @@ void AIFPlayerCharacter::UpdateSprintState()
 	else
 	{
 		bIsSprinting = false;
-		StaminaComponent->StopContinuousDrain();
+		if (IsValid(StaminaComponent))
+		{
+			StaminaComponent->StopContinuousDrain();
+		}
 	}
 
 	UpdateMovementSpeed();
@@ -626,7 +635,6 @@ void AIFPlayerCharacter::RespawnAtCastle(const FVector& SpawnLocation, const FRo
 		Combat->HandleOwnerRevived();
 	}
 
-	// Re-add IMC_Default in case the hero died in Tactical Mode (where ExitTacticalStandby skipped it while dead).
 	if (!bIsInTacticalStandby && IsValid(GetController()))
 	{
 		AddDefaultMappingContext();
@@ -681,7 +689,7 @@ AActor* AIFPlayerCharacter::GetNearestInteractable() const
 	}
 
 	const FVector SelfLocation = GetActorLocation();
-	float BestDistSq = MAX_flt;
+	float BestDistSq = TNumericLimits<float>::Max();
 	AActor* BestInteractable = nullptr;
 
 	for (const TWeakObjectPtr<AActor>& Ptr : NearbyInteractables)

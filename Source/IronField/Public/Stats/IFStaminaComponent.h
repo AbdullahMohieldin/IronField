@@ -73,17 +73,17 @@ private:
 	void DrainStamina(float DeltaTime);
 	void RegenerateStamina(float DeltaTime);
 	void UpdateTickEnabled();
-	void ApplyStaminaChange(float NewStamina, bool bClearDrainOnDeplete);
+	void ApplyStaminaChange(float NewStamina);
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Stamina", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Stamina", meta = (AllowPrivateAccess = "true"))
 	float CurrentStamina = 100.f;
 
-	UPROPERTY(VisibleInstanceOnly, Category = "IronField|Stamina")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "IronField|Stamina")
 	float TimeSinceLastDrain = 0.f;
 
-	UPROPERTY(VisibleInstanceOnly, Category = "IronField|Stamina")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "IronField|Stamina")
 	float ContinuousDrainRate = 0.f;
 
-	UPROPERTY(VisibleInstanceOnly, Category = "IronField|Stamina")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "IronField|Stamina")
 	float RegenRateMultiplier = 1.f;
 };

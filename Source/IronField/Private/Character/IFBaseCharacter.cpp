@@ -45,9 +45,6 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
 		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
@@ -258,7 +255,8 @@ ETeamAttitude::Type AIFBaseCharacter::GetTeamAttitudeTowards(const AActor& Other
 
 FVector AIFBaseCharacter::GetCrowdAgentLocation() const
 {
-	return GetCharacterMovement()->GetActorFeetLocation();
+	const UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	return IsValid(Movement) ? Movement->GetActorFeetLocation() : GetActorLocation();
 }
 
 FVector AIFBaseCharacter::GetCrowdAgentVelocity() const
@@ -268,12 +266,21 @@ FVector AIFBaseCharacter::GetCrowdAgentVelocity() const
 
 void AIFBaseCharacter::GetCrowdAgentCollisions(float& CylinderRadius, float& CylinderHalfHeight) const
 {
-	GetCapsuleComponent()->GetScaledCapsuleSize(CylinderRadius, CylinderHalfHeight);
+	if (const UCapsuleComponent* const Capsule = GetCapsuleComponent(); IsValid(Capsule))
+	{
+		Capsule->GetScaledCapsuleSize(CylinderRadius, CylinderHalfHeight);
+	}
+	else
+	{
+		CylinderRadius = 0.f;
+		CylinderHalfHeight = 0.f;
+	}
 }
 
 float AIFBaseCharacter::GetCrowdAgentMaxSpeed() const
 {
-	return GetCharacterMovement()->GetMaxSpeed();
+	const UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	return IsValid(Movement) ? Movement->GetMaxSpeed() : 0.f;
 }
 
 void AIFBaseCharacter::BeginPlay()
@@ -304,14 +311,12 @@ void AIFBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearLocalHitstop();
 	ActiveSlowTerrainVolumes.Reset();
-	ClearStealthForestZones();
-	if (UWorld* const World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
-	}
+	ActiveStealthForestZones.Reset();
+	CombatRevealEndTimeSeconds = -1.0;
 
 	if (UWorld* const World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
 		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
 			Registry->UnregisterCharacter(this);
@@ -330,11 +335,6 @@ void AIFBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-ECollisionChannel AIFBaseCharacter::GetCapsuleCollisionChannel() const
-{
-	return IFCollision::GetTeamPawnChannel(TeamID);
-}
-
 void AIFBaseCharacter::ApplyTeamCollisionResponses()
 {
 	if (bHasDied || IsDead())
@@ -345,9 +345,6 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
 		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
@@ -361,8 +358,7 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 		return;
 	}
 
-	const ECollisionChannel OwnChannel = GetCapsuleCollisionChannel();
-	Capsule->SetCollisionObjectType(OwnChannel);
+	Capsule->SetCollisionObjectType(ECC_Pawn);
 	Capsule->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Capsule->SetGenerateOverlapEvents(true);
 	Capsule->SetCanEverAffectNavigation(false);
@@ -373,10 +369,6 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	Capsule->SetCollisionResponseToChannel(IFCollision::Damageable, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-
-	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Block);
-	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Block);
-	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	Capsule->CanCharacterStepUpOn = ECB_No;
 	Capsule->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
@@ -453,10 +445,8 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 	const bool bIsHeavyStagger = DamageEvent.DamageTypeClass != nullptr
 		&& DamageEvent.DamageTypeClass->IsChildOf(UIFHeavyMeleeDamageType::StaticClass());
 
-	const float EffectiveDamage = DamageAmount;
-
-	Super::TakeDamage(EffectiveDamage, DamageEvent, EventInstigator, DamageCauser);
-	const float ActualDamage = HealthComponent->ApplyDamage(EffectiveDamage, InstigatorActor);
+	Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
+	const float ActualDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
 
 	if (ActualDamage > 0.f && IsAlive())
 	{
@@ -480,11 +470,13 @@ void AIFBaseCharacter::HandleDeath(AActor*)
 		return;
 	}
 	bHasDied = true;
+	bRespawnMovementLocked = false;
 
 	ClearLocalHitstop();
 
 	if (UWorld* const World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
 		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
 			Registry->UnregisterCharacter(this);
@@ -568,6 +560,11 @@ void AIFBaseCharacter::DisableCollisionForDeath()
 void AIFBaseCharacter::RestoreAliveState()
 {
 	bHasDied = false;
+	bRespawnMovementLocked = false;
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
+	}
 	ClearLocalHitstop();
 	ClearSlowTerrainVolumes();
 	ClearStealthForestZones();
@@ -610,7 +607,7 @@ void AIFBaseCharacter::RestoreAliveState()
 		}
 	}
 
-	// Re-apply runtime team pawn channel and faction responses (TeamA/TeamB heroes and units share the same model).
+	// Re-apply runtime capsule collision responses after restoring CDO defaults.
 	ApplyTeamCollisionResponses();
 
 	if (UWorld* const World = GetWorld())

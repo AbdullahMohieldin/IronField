@@ -122,7 +122,7 @@ void UIFBTService_CommanderTactics::TickNode(UBehaviorTreeComponent& OwnerComp, 
 
 	// 1. Scan nearby hostile characters via fast pawn-channel sphere overlap.
 	TArray<FOverlapResult> Overlaps;
-	const FCollisionObjectQueryParams PawnQuery = IFCollision::MakePawnObjectQueryParams();
+	const FCollisionObjectQueryParams PawnQuery(ECC_Pawn);
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFCommanderTacticsScan), false, Commander);
 
 	AIFBaseCharacter* NearestHostile = nullptr;

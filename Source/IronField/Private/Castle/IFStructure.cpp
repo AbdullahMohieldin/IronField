@@ -972,9 +972,6 @@ void AIFStructure::SetStructureCollisionBlocking(bool bBlockPawnsAndNav)
 		}
 		const ECollisionResponse PawnResponse = bShouldBlock ? ECR_Block : ECR_Ignore;
 		Box->SetCollisionResponseToChannel(ECC_Pawn, PawnResponse);
-		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamA, PawnResponse);
-		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamB, PawnResponse);
-		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamC, PawnResponse);
 		Box->SetCanEverAffectNavigation(bShouldBlock);
 		FNavigationSystem::UpdateComponentData(*Box);
 	};
@@ -1359,7 +1356,7 @@ void AIFStructure::DisplaceUnitsOnCollapsingDeck(AActor* /*KillerActor*/) const
 		Overlaps,
 		DeckBounds.GetCenter(),
 		FQuat::Identity,
-		IFCollision::MakePawnObjectQueryParams(),
+		FCollisionObjectQueryParams(ECC_Pawn),
 		FCollisionShape::MakeBox(DeckBounds.GetExtent()),
 		QueryParams))
 	{

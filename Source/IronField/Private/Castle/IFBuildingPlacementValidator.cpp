@@ -312,7 +312,7 @@ namespace IFBuildingSnapInternal
 				}
 			}
 
-			const FCollisionObjectQueryParams PawnObjects = IFCollision::MakePawnObjectQueryParams();
+			const FCollisionObjectQueryParams PawnObjects(ECC_Pawn);
 			FCollisionQueryParams PawnQueryParams(SCENE_QUERY_STAT(IFBuildPawnOverlap), false);
 			if (IsValid(Context.PlacementGhost))
 			{

@@ -33,9 +33,6 @@ AIFGateDoor::AIFGateDoor()
 	InteractionBox->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionBox->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Overlap);
 	InteractionBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
-	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
-	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	InteractionBox->SetGenerateOverlapEvents(true);
 	InteractionBox->SetCanEverAffectNavigation(false);
 	InteractionBox->bDynamicObstacle = false;
@@ -220,7 +217,7 @@ bool AIFGateDoor::HasBlockingPawnsInDoorway() const
 		return false;
 	}
 
-	const FCollisionObjectQueryParams PawnParams = IFCollision::MakePawnObjectQueryParams();
+	const FCollisionObjectQueryParams PawnParams(ECC_Pawn);
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFGateDoorCloseCheck), false);
 	QueryParams.AddIgnoredActor(this);
 

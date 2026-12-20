@@ -16,7 +16,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Tactical/IFTacticalCommandComponent.h"
 #include "UI/IFGameOverWidget.h"
-#include "UI/IFTacticalHUDWidget.h"
 #include "UI/IFVitalBarsWidget.h"
 
 AIFPlayerController::AIFPlayerController()
@@ -271,17 +270,6 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 		return;
 	}
 
-	if (IsValid(BuildingSystem))
-	{
-		BuildingSystem->CancelBuildPlacement();
-		BuildingSystem->ClearSelectedStructure();
-	}
-	if (IsValid(TacticalCommandComponent))
-	{
-		TacticalCommandComponent->ExitTacticalMode(true);
-	}
-	ClosePauseMenu();
-
 	if (GameOverScreenWidgetClass)
 	{
 		GameOverScreenWidget = CreateWidget<UIFGameOverWidget>(this, GameOverScreenWidgetClass);
@@ -293,6 +281,17 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 			*GetName(), static_cast<int32>(Result));
 		return;
 	}
+
+	if (IsValid(BuildingSystem))
+	{
+		BuildingSystem->CancelBuildPlacement();
+		BuildingSystem->ClearSelectedStructure();
+	}
+	if (IsValid(TacticalCommandComponent))
+	{
+		TacticalCommandComponent->ExitTacticalMode(true);
+	}
+	ClosePauseMenu();
 
 	bIsGameOver = true;
 	EIFMatchEndReason EndReason = EIFMatchEndReason::AllTerritoriesConquered;
@@ -386,12 +385,13 @@ void AIFPlayerController::SetInteractionPromptText(const FText& PromptText)
 
 bool AIFPlayerController::RecruitCombatUnit()
 {
+#if !UE_BUILD_SHIPPING
 	if (const UWorld* const World = GetWorld())
 	{
 		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
 		{
 			AIFStructure* const SelectedStructure = IsValid(BuildingSystem) ? BuildingSystem->GetSelectedStructure() : nullptr;
-			// Local player faction (Dawn) owns this controller; derive from the possessed pawn when available.
+			// Derive team from the possessed pawn when available, falling back to local player TeamA.
 			uint8 PlayerTeamRaw = IFTeamIds::TeamA;
 			if (IsValid(GetPawn()))
 			{
@@ -404,5 +404,6 @@ bool AIFPlayerController::RecruitCombatUnit()
 			return Recruit->RequestRecruit(PlayerTeamRaw, EIFRecruitUnitType::CombatUnit, SelectedStructure);
 		}
 	}
+#endif
 	return false;
 }

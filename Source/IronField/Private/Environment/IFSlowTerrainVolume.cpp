@@ -27,9 +27,6 @@ void AIFSlowTerrainVolume::ConfigureOverlapCollision()
 	SlowVolumeBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	SlowVolumeBox->SetCollisionResponseToAllChannels(ECR_Ignore);
 	SlowVolumeBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-	SlowVolumeBox->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
-	SlowVolumeBox->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
-	SlowVolumeBox->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	SlowVolumeBox->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	SlowVolumeBox->SetGenerateOverlapEvents(true);
 	SlowVolumeBox->SetCanEverAffectNavigation(false);

@@ -161,7 +161,7 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 						Overlaps,
 						Center,
 						FQuat::Identity,
-						IFCollision::MakePawnObjectQueryParams(),
+						FCollisionObjectQueryParams(ECC_Pawn),
 						Capsule->GetCollisionShape(),
 						QueryParams))
 					{

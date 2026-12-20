@@ -57,7 +57,7 @@ AActor* FIFTacticalCursorQuery::FindBestPawnUnderCursor(
 	const float SweepDistance = FMath::Min(MaxDistance, EnvDistance + ToleranceRadius);
 	const FVector SweepEnd = RayOrigin + RayDir * SweepDistance;
 
-	const FCollisionObjectQueryParams PawnObjectParams = IFCollision::MakePawnObjectQueryParams();
+	const FCollisionObjectQueryParams PawnObjectParams(ECC_Pawn);
 	FCollisionQueryParams PawnQueryParams(SCENE_QUERY_STAT(IFTacticalPawnTrace), false);
 
 	// Direct line trace gives priority to exact cursor hits even when another unit stands nearby.
