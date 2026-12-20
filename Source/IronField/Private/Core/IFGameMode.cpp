@@ -118,6 +118,16 @@ void AIFGameMode::EndMatch(EIFGameResult Result, EIFMatchEndReason Reason)
 	GS->ApplyMatchResult(Result, Reason);
 }
 
+void AIFGameMode::NotifyTerritoryOwnershipChanged()
+{
+	// Evaluate eliminations first so standings listeners receive a single up-to-date snapshot.
+	EvaluateTerritoryMatchOutcome(false);
+	if (AIFGameState* const GS = GetGameState<AIFGameState>(); IsValid(GS))
+	{
+		GS->BroadcastTerritoryStandings();
+	}
+}
+
 void AIFGameMode::NotifyKeepDestroyed()
 {
 	// Keep destruction alone never ends the match; AIFTerritory already collapsed its structures and

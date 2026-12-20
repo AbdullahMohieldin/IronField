@@ -64,6 +64,10 @@ struct FIFPlayerRespawnState
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerRespawnStateChanged, FIFPlayerRespawnState, State);
 
+/**
+ * Pure match scoreboard and HUD broadcast hub. Holds FactionRegistry, registered territories,
+ * and match standings without calling back into AIFGameMode.
+ */
 UCLASS()
 class IRONFIELD_API AIFGameState : public AGameStateBase
 {
@@ -129,9 +133,6 @@ protected:
 	TObjectPtr<UIFFactionRegistryDataAsset> FactionRegistry;
 
 private:
-	UFUNCTION()
-	void HandleTerritoryOwnershipChanged(AIFTerritory* Territory, uint8 PreviousTeamId, uint8 NewTeamId);
-
 	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
 	EIFGameResult MatchResult = EIFGameResult::None;
 

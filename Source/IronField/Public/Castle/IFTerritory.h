@@ -19,9 +19,8 @@ class UStaticMeshComponent;
 struct FStreamableHandle;
 
 /**
- * Square battlefield Territory zone supporting free structure placement,
- * Zero-Idle-Tick Peaceful Flag Capture (Method A — preserves structures),
- * and Violent Keep Destruction (Method B — scorched-earth collapse).
+ * Physical map zone controlled by a Faction (TeamID) that reports ownership and Keep changes
+ * to AIFGameMode. Supports peaceful flag capture (preserves structures) and Keep destruction.
  */
 UCLASS()
 class IRONFIELD_API AIFTerritory : public AActor, public IGenericTeamAgentInterface

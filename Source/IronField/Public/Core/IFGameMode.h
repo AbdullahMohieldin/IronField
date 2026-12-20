@@ -12,8 +12,8 @@ class UIFCommanderBuildCatalog;
 class UIFEconomyConfig;
 
 /**
- * Central match ruleset for IronField: Victory/Defeat evaluation, symmetric scaling Hero respawn,
- * friendly territory out-of-combat healing, and economy subsystem initialization.
+ * Match referee for IronField: evaluates territory/Keep rules, eliminations, and Hero respawns,
+ * then pushes updated state to AIFGameState.
  */
 UCLASS()
 class IRONFIELD_API AIFGameMode : public AGameModeBase
@@ -24,6 +24,7 @@ public:
 	AIFGameMode();
 
 	void EndMatch(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::AllTerritoriesConquered);
+	void NotifyTerritoryOwnershipChanged();
 	void NotifyKeepDestroyed();
 	void EvaluateTerritoryMatchOutcome(bool bBroadcastStandings = true);
 	void RequestHeroRespawn(AIFBaseCharacter* DeadHero);

@@ -416,6 +416,10 @@ void AIFTerritory::SetTerritoryOwner(FGenericTeamId NewTeamID, bool bPreserveStr
 
 	if (UWorld* const World = GetWorld())
 	{
+		if (AIFGameMode* const GM = World->GetAuthGameMode<AIFGameMode>())
+		{
+			GM->NotifyTerritoryOwnershipChanged();
+		}
 		if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
 		{
 			Economy->RefreshAllTeamNetRates();

@@ -71,7 +71,8 @@ struct IRONFIELD_API FIFFactionConfig
 };
 
 /**
- * Single DataAsset registry mapping active TeamIds and Neutral to visuals and unit classes.
+ * A Faction is a competing team (TeamId mapped to visuals and unit roster).
+ * NeutralConfig is the non-competing default used for unowned map objects.
  */
 UCLASS(BlueprintType)
 class IRONFIELD_API UIFFactionRegistryDataAsset : public UPrimaryDataAsset

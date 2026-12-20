@@ -4,7 +4,6 @@
 #include "Castle/IFTerritory.h"
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFFactionRegistryDataAsset.h"
-#include "Core/IFGameMode.h"
 #include "Core/IFLog.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
@@ -88,20 +87,18 @@ void AIFGameState::RegisterTerritory(AIFTerritory* Territory)
 	}
 
 	RegisteredTerritories.AddUnique(Territory);
-	Territory->OnTerritoryOwnershipChanged.AddUniqueDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
-
 	BroadcastTerritoryStandings();
 }
 
 void AIFGameState::UnregisterTerritory(AIFTerritory* Territory)
 {
-	if (IsValid(Territory))
-	{
-		Territory->OnTerritoryOwnershipChanged.RemoveDynamic(this, &AIFGameState::HandleTerritoryOwnershipChanged);
-	}
 	RegisteredTerritories.RemoveSingleSwap(Territory);
 
-	BroadcastTerritoryStandings();
+	const UWorld* const World = GetWorld();
+	if (IsValid(World) && !World->bIsTearingDown)
+	{
+		BroadcastTerritoryStandings();
+	}
 }
 
 int32 AIFGameState::CountTerritoriesOwnedByTeam(FGenericTeamId TeamID) const
@@ -162,20 +159,6 @@ void AIFGameState::MarkFactionEliminated(uint8 TeamId, bool bBroadcast)
 	{
 		BroadcastTerritoryStandings();
 	}
-}
-
-void AIFGameState::HandleTerritoryOwnershipChanged(AIFTerritory*, uint8, uint8)
-{
-	// Evaluate eliminations first so standings listeners receive a single up-to-date snapshot.
-	if (const UWorld* const World = GetWorld())
-	{
-		if (AIFGameMode* const GM = World->GetAuthGameMode<AIFGameMode>())
-		{
-			GM->EvaluateTerritoryMatchOutcome(false);
-		}
-	}
-
-	BroadcastTerritoryStandings();
 }
 
 AIFTerritory* AIFGameState::FindTerritoryAtLocation(const FVector& WorldLocation) const
