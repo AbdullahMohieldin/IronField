@@ -26,8 +26,41 @@ A third-person Action-RTS prototype built in **Unreal Engine 5.9 (C++)**. Fight 
 | **Tactical** | `RMB` (click or drag) | Move with formation preview, attack target, follow hero, or cancel build |
 | **Tactical** | `1 / 2 / 3` · `R` | Switch `Line` / `Square` / `Circle` formation · Rotate structure preview |
 
+## Repository Structure
+
+```text
+IronField/
+├── Config/                  # Engine, input, game, and editor configuration (.ini)
+├── Source/IronField/        # C++ gameplay modules (Public/ & Private/)
+│   ├── AI/                  # Behavior Tree tasks, squad AI, crowd subsystem
+│   ├── Animation/           # Thread-safe native AnimInstances
+│   ├── Castle/              # Modular snap solver, structures, gate doors
+│   ├── Character/           # Hero & unit characters
+│   ├── Combat/              # Combos, directional blocking, blade sweeps, projectiles
+│   ├── Core/                # GameMode, GameState, territories, match flow
+│   ├── Economy/             # Resource economy & supply logic
+│   ├── Environment/         # Lighting/world helpers
+│   ├── Stats/               # Health & stamina components
+│   ├── Tactical/            # RTS camera rig, formations, command component
+│   └── UI/                  # C++ widget bases & HUD data bindings
+└── Content/IronField/       # Project assets (Blueprints, DataAssets, UMG, maps)
+    ├── AI/                  # Behavior Trees, Blackboards, commander DataAssets
+    ├── Characters/          # Hero/unit Blueprints, animations, faction materials
+    ├── Combat/              # Combat DataAssets & montage/VFX configs
+    ├── Core/                # GameMode/GameState Blueprints & faction registry
+    ├── Economy/             # Economy DataAssets
+    ├── Environment/         # Landscape/environment assets
+    ├── Input/               # Enhanced Input actions & mapping contexts
+    ├── Maps/                # FortressShowcase, MainLevel, StressTestLevel
+    ├── Materials/           # Shared master materials
+    ├── Structures/          # Modular structure Blueprints, meshes, materials, textures
+    ├── Tactical/            # Tactical camera/selection assets
+    ├── UI/                  # Designer-authored WBP_* layouts & style DataAssets
+    └── VFX/                 # Niagara systems & decals
+```
+
 ## Tech & Repo Notes
 
 - **Engine & Toolchain:** Unreal Engine 5.9 on Windows, Visual Studio 2022 (MSVC).
 - **C++ vs. Blueprints:** All gameplay systems live in `Source/IronField/`. Blueprints are used strictly for meshes, data assets, animation graphs, and UMG layouts—no EventGraph gameplay logic.
-- **Excluded Third-Party Assets:** External Fab/Marketplace packs (`Content/Paragon*/`, `Content/ModularFantasyCastle/`, `Content/MedievalAssets/`), heavy local mesh packs (`Content/IronField/Assets/`, `Content/IronField_Merged/`), and Chaos Geometry Collections (`Content/IronField/Structures/Destruction/GC_*.uasset`) are gitignored. All C++ source, configs, data assets, and UI assets are tracked and compile cleanly in UE 5.9.
+- **Excluded Third-Party Assets:** External Fab/Marketplace packs (`Content/Paragon*/`, `Content/MedievalAssets/`, `Content/Megaplant_Library/`, `Content/ThirdParty/`) and local Chaos Geometry Collections (`Content/IronField/Structures/Destruction/GC_*.uasset`) are gitignored, along with raw DCC source files (`*.blend`, `*.blend1`, `*.fbx`, `*.obj`, `*.psd`, `*.spp`, `*.exr`, `*.hdr`). All C++ source, configs, data assets, and UI assets are tracked and compile cleanly in UE 5.9.
