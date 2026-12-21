@@ -6,7 +6,6 @@
 #include "IFCombatDataAsset.generated.h"
 
 class UAnimMontage;
-class UMaterialInterface;
 class UNiagaraSystem;
 class UParticleSystem;
 class USoundBase;
@@ -70,6 +69,10 @@ struct FIFMeleeAttackStep
 	/** Optional impact sound cue played when this swing lands. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Combat|Feedback")
 	TSoftObjectPtr<USoundBase> HitSound;
+
+	/** Probability (0-1) that an AI unit chains into the next combo step after this swing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Combat|AI", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AIComboContinuationChance = 0.65f;
 };
 
 /**
@@ -86,8 +89,6 @@ struct FIFShieldBlockConfig
 		GuardAttack.StaminaCost = 12.f;
 		GuardAttack.bCausesHeavyStagger = true;
 		GuardAttack.HitstopSeconds = 0.03f;
-		GuardAttack.HitStartSocket = TEXT("FX_Sword_Bottom");
-		GuardAttack.HitEndSocket = TEXT("FX_Sword_Top");
 		GuardAttack.HitRadius = 18.f;
 		GuardAttack.TraceSampleCount = 6;
 		GuardAttack.FallbackComboWindowStartNormalized = 0.65f;
@@ -139,8 +140,6 @@ struct FIFLeapSlamConfig
 		Attack.Damage = 45.f;
 		Attack.StaminaCost = 25.f;
 		Attack.bCausesHeavyStagger = true;
-		Attack.HitStartSocket = TEXT("FX_Sword_Bottom");
-		Attack.HitEndSocket = TEXT("FX_Sword_Top");
 		Attack.HitRadius = 50.f;
 		Attack.TraceSampleCount = 4;
 		Attack.HitstopSeconds = 0.04f;
@@ -201,16 +200,6 @@ public:
 	TSoftObjectPtr<UParticleSystem> AttackTrail;
 
 	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
-	TSoftObjectPtr<UParticleSystem> AttackTrailTeamB;
-
-	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
-	TSoftObjectPtr<UParticleSystem> AttackTrailTeamC;
-
-	/** Optional ribbon material override applied to TeamC sword trails. */
-	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
-	TSoftObjectPtr<UMaterialInterface> AttackTrailMaterialTeamC;
-
-	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
 	FName TrailStartSocket = NAME_None;
 
 	UPROPERTY(EditAnywhere, Category = "IronField|Combat|Feedback")
@@ -219,10 +208,6 @@ public:
 	/** Idle time after a swing finishes before the combo counter resets back to step 0 (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Combat", meta = (ClampMin = "0.0", DisplayName = "Combo Reset Delay (s)"))
 	float ComboResetSeconds = 0.8f;
-
-	/** Per-step probability (0-1) that an AI unit chains into the next combo step instead of pausing. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Combat|AI")
-	TArray<float> AIComboContinuationChances;
 
 	/** Recovery pause taken by AI units after finishing a combo chain (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Combat|AI", meta = (ClampMin = "0.0", DisplayName = "AI Combo Breather (s)"))

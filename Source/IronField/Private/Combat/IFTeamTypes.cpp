@@ -19,7 +19,7 @@ namespace IFTeamUtils
 	FGenericTeamId GetActorTeamId(const AActor* Actor)
 	{
 		const AActor* CurrentActor = Actor;
-		// Walk up the instigator chain (Projectile -> Weapon/Tower -> Pawn -> Controller) with a cycle bound.
+		// Walk up the instigator/owner chain (Projectile -> Weapon/Tower -> Pawn -> Controller) with a cycle bound.
 		for (int32 Hop = 0; Hop < 4 && IsValid(CurrentActor); ++Hop)
 		{
 			if (const IGenericTeamAgentInterface* const TeamAgent = Cast<const IGenericTeamAgentInterface>(CurrentActor))
@@ -43,12 +43,16 @@ namespace IFTeamUtils
 				}
 			}
 
-			const APawn* const NextInstigator = CurrentActor->GetInstigator();
-			if (!IsValid(NextInstigator) || NextInstigator == CurrentActor)
+			const AActor* NextActor = CurrentActor->GetInstigator();
+			if (!IsValid(NextActor) || NextActor == CurrentActor)
+			{
+				NextActor = CurrentActor->GetOwner();
+			}
+			if (!IsValid(NextActor) || NextActor == CurrentActor)
 			{
 				break;
 			}
-			CurrentActor = NextInstigator;
+			CurrentActor = NextActor;
 		}
 
 		return FGenericTeamId::NoTeam;

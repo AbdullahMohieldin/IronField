@@ -17,7 +17,6 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -87,6 +86,7 @@ void AIFProjectile::BeginPlay()
 	if (IsValid(ProjectileMesh))
 	{
 		DefaultMeshScale = ProjectileMesh->GetRelativeScale3D();
+		DefaultBoltMaterial = ProjectileMesh->GetMaterial(0);
 	}
 
 	if (IsValid(CollisionSphere))
@@ -193,7 +193,7 @@ void AIFProjectile::ActivateFromPool(const FTransform& SpawnTransform, const FIF
 	StructureDamageMultiplier = FMath::Max(0.1f, Params.StructureDamageMultiplier);
 	SplashRadiusCm = FMath::Max(0.f, Params.SplashRadiusCm);
 
-	// 1. Teleport to muzzle BEFORE resetting/activating Niagara trails so ribbons never streak from park origin.
+	// Teleport to muzzle before activating trails so ribbons never streak from the pool park location.
 	const FVector LaunchVel = !Params.LaunchVelocity.IsNearlyZero()
 		? Params.LaunchVelocity : SpawnTransform.GetRotation().GetForwardVector() * ProjectileSpeed;
 	FTransform LaunchTransform = SpawnTransform;
@@ -208,7 +208,7 @@ void AIFProjectile::ActivateFromPool(const FTransform& SpawnTransform, const FIF
 		ProjectileMesh->SetRelativeScale3D(DesiredScale);
 	}
 
-	// 2. Rebuild deterministic collision ignore list using CombatantRegistry (zero TActorIterator).
+	// Rebuild collision ignores via CombatantRegistry to avoid world actor iteration.
 	if (IsValid(CollisionSphere))
 	{
 		CollisionSphere->ClearMoveIgnoreActors();
@@ -238,7 +238,6 @@ void AIFProjectile::ActivateFromPool(const FTransform& SpawnTransform, const FIF
 		return;
 	}
 
-	// 3. Configure ballistic velocity & gravity.
 	if (IsValid(ProjectileMovement))
 	{
 		const float LaunchSpeed = LaunchVel.Size();
@@ -254,7 +253,6 @@ void AIFProjectile::ActivateFromPool(const FTransform& SpawnTransform, const FIF
 		ProjectileMovement->Activate(true);
 	}
 
-	// 4. Reveal and reset team-tinted visuals & trail AFTER teleport.
 	SetActorHiddenInGame(false);
 	ApplyProjectileVisuals();
 
@@ -314,6 +312,7 @@ void AIFProjectile::ReleaseToPool()
 
 	FiringOwner.Reset();
 	FiringInstigatorController.Reset();
+	TeamID = FGenericTeamId(IFTeamIds::Neutral);
 	SetOwner(nullptr);
 	SetInstigator(nullptr);
 
@@ -359,20 +358,20 @@ void AIFProjectile::ApplyProjectileVisuals()
 
 	if (IsValid(ProjectileMesh))
 	{
-		UMaterialInterface* SavedBoltMat = nullptr;
+		UMaterialInterface* ResolvedBoltMat = DefaultBoltMaterial;
 		if (const TSoftObjectPtr<UMaterialInterface>* const OverrideMat = TeamBoltMaterials.Find(RawTeamId);
 			OverrideMat && OverrideMat->IsValid())
 		{
-			SavedBoltMat = OverrideMat->Get();
+			ResolvedBoltMat = OverrideMat->Get();
 		}
 		else if (FactionConfig && IsValid(FactionConfig->ProjectileBoltMaterial))
 		{
-			SavedBoltMat = FactionConfig->ProjectileBoltMaterial;
+			ResolvedBoltMat = FactionConfig->ProjectileBoltMaterial;
 		}
 
-		if (IsValid(SavedBoltMat))
+		if (IsValid(ResolvedBoltMat))
 		{
-			ProjectileMesh->SetMaterial(0, SavedBoltMat);
+			ProjectileMesh->SetMaterial(0, ResolvedBoltMat);
 		}
 	}
 
