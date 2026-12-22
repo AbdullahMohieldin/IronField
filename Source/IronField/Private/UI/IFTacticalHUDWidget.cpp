@@ -371,6 +371,7 @@ void UIFTacticalHUDWidget::HandleBuildPlacementValidityChanged(bool bIsValidPlac
 		case EIFPlacementInvalidReason::HeroNotInTerritory:       StatusText = NSLOCTEXT("IronFieldTactical", "BuildHeroOut", "KEEP COMMANDER OR UNITS IN TERRITORY"); break;
 		case EIFPlacementInvalidReason::KeepAlreadyExists:        StatusText = NSLOCTEXT("IronFieldTactical", "BuildKeepExists", "TERRITORY ALREADY HAS A KEEP"); break;
 		case EIFPlacementInvalidReason::TooCloseToFlag:           StatusText = NSLOCTEXT("IronFieldTactical", "BuildFlag", "TOO CLOSE TO FLAG"); break;
+		case EIFPlacementInvalidReason::TooCloseToTower:          StatusText = NSLOCTEXT("IronFieldTactical", "BuildTowerSpace", "TOWERS TOO CLOSE"); break;
 		case EIFPlacementInvalidReason::SlopeTooSteep:            StatusText = NSLOCTEXT("IronFieldTactical", "BuildSlopeSteep", "TERRAIN TOO STEEP"); break;
 		case EIFPlacementInvalidReason::BlockedByObstacle:        StatusText = NSLOCTEXT("IronFieldTactical", "BuildBlockedStruct", "BLOCKED BY STRUCTURE"); break;
 		case EIFPlacementInvalidReason::BlockedByUnit:            StatusText = NSLOCTEXT("IronFieldTactical", "BuildBlockedUnit", "UNIT IN THE WAY"); break;

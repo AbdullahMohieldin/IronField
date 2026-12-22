@@ -40,6 +40,7 @@ namespace
 				case EIFStructureType::Gate:        return 60.f;
 				case EIFStructureType::WallSegment:
 				case EIFStructureType::WallCorner:  return 110.f;
+				case EIFStructureType::WallStairs:  return 125.f;
 				case EIFStructureType::Keep:        return 40.f;
 				case EIFStructureType::Barracks:    return 80.f;
 				case EIFStructureType::Farm:

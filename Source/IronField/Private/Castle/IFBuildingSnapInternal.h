@@ -9,7 +9,7 @@
 
 namespace IFBuildingSnapInternal
 {
-	inline constexpr float SnapHysteresisCm = 12.f;
+	inline constexpr float SnapHysteresisCm = 25.f;
 	inline constexpr float MaxSnappedGroundDeltaCm = 80.f;
 	inline constexpr float MaxWalkableDeckDeltaCm = 35.f;
 	inline constexpr float ObstacleGroundLiftCm = 25.f;

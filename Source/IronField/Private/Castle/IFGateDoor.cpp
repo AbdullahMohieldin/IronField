@@ -250,59 +250,57 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 	const bool bAlive = IsStructureAlive();
 	const bool bShouldBlockDoorway = !bOpen && bAlive;
 
-	auto ConfigureDoorLeafVisual = [](UStaticMeshComponent* LeafMesh)
+	auto ConfigureDoorLeafCollision = [](UStaticMeshComponent* LeafMesh, bool bBlock)
 	{
 		if (!IsValid(LeafMesh))
 		{
 			return;
 		}
-		LeafMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		LeafMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-		LeafMesh->SetGenerateOverlapEvents(false);
-		LeafMesh->SetCanEverAffectNavigation(false);
+		if (!bBlock)
+		{
+			LeafMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			LeafMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+			LeafMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			LeafMesh->SetGenerateOverlapEvents(false);
+			LeafMesh->SetCanEverAffectNavigation(false);
+		}
+		else
+		{
+			LeafMesh->SetCollisionObjectType(IFCollision::Damageable);
+			LeafMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			LeafMesh->SetCollisionResponseToAllChannels(ECR_Block);
+			LeafMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			LeafMesh->SetGenerateOverlapEvents(false);
+			LeafMesh->SetCanEverAffectNavigation(true);
+		}
+		FNavigationSystem::UpdateComponentData(*LeafMesh);
 	};
 
-	auto ConfigureGateBlockerBox = [](UBoxComponent* Box, bool bBlock)
+	auto ConfigureDoorwayNavBox = [](UBoxComponent* Box, bool bBlockNav)
 	{
 		if (!IsValid(Box))
 		{
 			return;
 		}
-		if (!bBlock)
-		{
-			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-			Box->bDynamicObstacle = false;
-			Box->SetAreaClassOverride(nullptr);
-			Box->SetCanEverAffectNavigation(false);
-		}
-		else
-		{
-			Box->SetCollisionObjectType(IFCollision::Damageable);
-			Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-			Box->SetCollisionResponseToAllChannels(ECR_Block);
-			Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-			Box->bDynamicObstacle = true;
-			Box->SetAreaClassOverride(UNavArea_Null::StaticClass());
-			Box->SetCanEverAffectNavigation(true);
-		}
+		// Never block Pawn/WorldStatic movement physics with legacy FootprintBox_*; use purely for NavMesh seal + doorway queries.
+		Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		Box->SetGenerateOverlapEvents(false);
+		Box->bDynamicObstacle = bBlockNav;
+		Box->SetAreaClassOverride(bBlockNav ? UNavArea_Null::StaticClass() : nullptr);
+		Box->SetCanEverAffectNavigation(bBlockNav);
+		FNavigationSystem::UpdateComponentData(*Box);
 	};
 
-	// Door leaf meshes stay purely visual so swinging them open never obstructs the archway or NavMesh.
-	ConfigureDoorLeafVisual(LeftDoorMesh);
-	ConfigureDoorLeafVisual(RightDoorMesh);
+	// Door leaf UCX meshes block the gate tunnel when closed and clear completely when open.
+	ConfigureDoorLeafCollision(LeftDoorMesh, bShouldBlockDoorway);
+	ConfigureDoorLeafCollision(RightDoorMesh, bShouldBlockDoorway);
 
 	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
-		// Preserve WalkableDeck / WalkableRamp colliders (e.g. Gatehouse Z=450 battlement deck) as navigable.
-		const EIFCollisionRole BoxRole = ResolveCollisionBoxRole(Box);
-		if (BoxRole == EIFCollisionRole::WalkableDeck || BoxRole == EIFCollisionRole::WalkableRamp)
-		{
-			continue;
-		}
-		// Only toggle the center doorway blocker box; side-pillar boxes stay permanently solid while alive.
-		const bool bBlockBox = IsDoorwayBlockerBox(Box) ? bShouldBlockDoorway : bAlive;
-		ConfigureGateBlockerBox(Box, bBlockBox);
+		const bool bBlockDoorwayNav = IsDoorwayBlockerBox(Box) && bShouldBlockDoorway;
+		ConfigureDoorwayNavBox(Box, bBlockDoorwayNav);
 	}
 
 	FNavigationSystem::UpdateActorAndComponentData(*this);
@@ -414,10 +412,19 @@ void AIFGateDoor::OnStructureDestroyedFeedback()
 	}
 	if (IsValid(LeftDoorMesh))
 	{
+		LeftDoorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		LeftDoorMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		LeftDoorMesh->SetCanEverAffectNavigation(false);
 		LeftDoorMesh->SetVisibility(false, true);
+		FNavigationSystem::UpdateComponentData(*LeftDoorMesh);
 	}
 	if (IsValid(RightDoorMesh))
 	{
+		RightDoorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		RightDoorMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		RightDoorMesh->SetCanEverAffectNavigation(false);
 		RightDoorMesh->SetVisibility(false, true);
+		FNavigationSystem::UpdateComponentData(*RightDoorMesh);
 	}
+	FNavigationSystem::UpdateActorAndComponentData(*this);
 }

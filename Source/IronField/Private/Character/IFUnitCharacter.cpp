@@ -108,7 +108,7 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 	SelectionRingComponent = CreateDefaultSubobject<UDecalComponent>(TEXT("SelectionRing"));
 	SelectionRingComponent->SetupAttachment(GetRootComponent());
 	SelectionRingComponent->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
-	SelectionRingComponent->DecalSize = FVector(120.f, SelectionRingRadiusCm, SelectionRingRadiusCm);
+	SelectionRingComponent->DecalSize = FVector(48.f, SelectionRingRadiusCm, SelectionRingRadiusCm);
 	SelectionRingComponent->FadeScreenSize = 0.f;
 	SelectionRingComponent->SetSortOrder(4);
 	SelectionRingComponent->SetCanEverAffectNavigation(false);
@@ -225,7 +225,7 @@ void AIFUnitCharacter::BeginPlay()
 		SelectionRingComponent->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
 		SelectionRingComponent->SetRelativeScale3D(FVector::OneVector);
 		SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, -CapsuleHalfHeight));
-		SelectionRingComponent->DecalSize = FVector(120.f, SelectionRingRadiusCm, SelectionRingRadiusCm);
+		SelectionRingComponent->DecalSize = FVector(48.f, SelectionRingRadiusCm, SelectionRingRadiusCm);
 	}
 	RefreshTacticalRingVisual();
 

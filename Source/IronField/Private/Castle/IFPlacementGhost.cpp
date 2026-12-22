@@ -31,6 +31,7 @@ AIFPlacementGhost::AIFPlacementGhost()
 	// Translucent ghost materials bypass Nanite rasterization, so force fallback meshes on Nanite castle assets.
 	PrimaryPreviewMesh->bDisallowNanite = true;
 	PrimaryPreviewMesh->bReceivesDecals = false;
+	PrimaryPreviewMesh->SetTranslucentSortPriority(10);
 	PrimaryPreviewMesh->SetVisibility(false);
 
 	RangeRingPreviewDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("RangeRingPreviewDecal"));
@@ -80,11 +81,13 @@ void AIFPlacementGhost::BeginPreview(
 			}
 		}
 
+		constexpr float GhostGroundZBiasCm = 1.5f;
 		FTransform MeshRelativeTransform = FTransform::Identity;
 		UStaticMesh* const CustomPreviewMesh = IFStructureBounds::GetPrimaryMesh(InStructureData, &MeshRelativeTransform);
 
 		if (IsValid(CustomPreviewMesh))
 		{
+			MeshRelativeTransform.AddToTranslation(FVector(0.f, 0.f, GhostGroundZBiasCm));
 			PrimaryPreviewMesh->SetStaticMesh(CustomPreviewMesh);
 			PrimaryPreviewMesh->SetRelativeTransform(MeshRelativeTransform);
 		}
@@ -101,7 +104,7 @@ void AIFPlacementGhost::BeginPreview(
 				FMath::Max(0.1f, (CurrentFootprintExtent.Y * 2.f) / 100.f),
 				FMath::Max(0.1f, (CurrentFootprintExtent.Z * 2.f) / 100.f));
 			PrimaryPreviewMesh->SetRelativeTransform(
-				FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, CurrentFootprintExtent.Z), MeshScale));
+				FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, CurrentFootprintExtent.Z + GhostGroundZBiasCm), MeshScale));
 		}
 
 		PrimaryPreviewMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);

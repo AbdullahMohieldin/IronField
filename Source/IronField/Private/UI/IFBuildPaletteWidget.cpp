@@ -22,6 +22,7 @@ namespace
 		EIFStructureType::WallCorner,
 		EIFStructureType::Gate,
 		EIFStructureType::GuardTower,
+		EIFStructureType::WallStairs,
 		EIFStructureType::Barracks,
 		EIFStructureType::Farm,
 		EIFStructureType::GoldMine

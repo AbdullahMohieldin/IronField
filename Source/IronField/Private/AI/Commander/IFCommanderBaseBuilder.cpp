@@ -961,6 +961,7 @@ const TCHAR* FIFCommanderBaseBuilder::StructureTypeToLabel(EIFStructureType Stru
 	case EIFStructureType::Farm:        return TEXT("SupplyBay");
 	case EIFStructureType::GoldMine:    return TEXT("PowerExtractor");
 	case EIFStructureType::GuardTower:  return TEXT("GuardTower");
+	case EIFStructureType::WallStairs:  return TEXT("WallStairs");
 	case EIFStructureType::WallSegment: return TEXT("WallSegment");
 	case EIFStructureType::WallCorner:  return TEXT("WallCorner");
 	case EIFStructureType::Gate:        return TEXT("Gate");
@@ -978,6 +979,7 @@ const TCHAR* FIFCommanderBaseBuilder::InvalidReasonToLabel(EIFPlacementInvalidRe
 	case EIFPlacementInvalidReason::HeroNotInTerritory:    return TEXT("HeroNotInTerritory");
 	case EIFPlacementInvalidReason::KeepAlreadyExists:     return TEXT("KeepAlreadyExists");
 	case EIFPlacementInvalidReason::TooCloseToFlag:        return TEXT("TooCloseToFlag");
+	case EIFPlacementInvalidReason::TooCloseToTower:       return TEXT("TooCloseToTower");
 	case EIFPlacementInvalidReason::SlopeTooSteep:         return TEXT("SlopeTooSteep");
 	case EIFPlacementInvalidReason::BlockedByObstacle:     return TEXT("BlockedByObstacle");
 	case EIFPlacementInvalidReason::BlockedByUnit:         return TEXT("BlockedByUnit");

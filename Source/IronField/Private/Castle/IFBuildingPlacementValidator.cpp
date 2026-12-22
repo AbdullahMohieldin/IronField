@@ -71,8 +71,11 @@ namespace IFBuildingSnapInternal
 			const FHitResult* ResolvedHit = nullptr;
 			for (const FHitResult& Hit : GroundHits)
 			{
+				const AActor* const HitActor = Hit.GetActor();
 				const UPrimitiveComponent* const HitComp = Hit.GetComponent();
-				if (!Hit.bBlockingHit || (IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+				if (!Hit.bBlockingHit
+					|| (IsValid(HitActor) && HitActor->IsA<AIFStructure>())
+					|| (IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
 				{
 					continue;
 				}
@@ -183,6 +186,48 @@ namespace IFBuildingSnapInternal
 			}
 
 			OutTerritory = Territory;
+			return true;
+		}
+
+		bool ValidateTowerSpacing(
+			const FIFPlacementValidationContext& Context,
+			TArrayView<const AIFStructure* const> AllAliveStructures,
+			EIFPlacementInvalidReason& OutReason)
+		{
+			if (!IsValid(Context.Data) || Context.Data->StructureType != EIFStructureType::GuardTower || Context.Candidate == nullptr)
+			{
+				return true;
+			}
+
+			const float MinSpacingCm = FMath::Max(0.f, Context.MinimumTowerSpacingCm - 5.f);
+			if (MinSpacingCm <= 0.f)
+			{
+				return true;
+			}
+
+			const float MinSpacingSq = FMath::Square(MinSpacingCm);
+			const uint8 BuilderTeamRaw = Context.BuilderTeamId.GetId();
+			for (const AIFStructure* const Existing : AllAliveStructures)
+			{
+				if (!IsValid(Existing) || Existing == Context.RelocatingStructure || !Existing->IsStructureAlive())
+				{
+					continue;
+				}
+				if (Existing->GetStructureType() != EIFStructureType::GuardTower)
+				{
+					continue;
+				}
+				if (BuilderTeamRaw != FGenericTeamId::NoTeam.GetId() && Existing->GetGenericTeamId().GetId() != BuilderTeamRaw)
+				{
+					continue;
+				}
+				if (FVector::DistSquared2D(Context.Candidate->Location, Existing->GetActorLocation()) < MinSpacingSq)
+				{
+					OutReason = EIFPlacementInvalidReason::TooCloseToTower;
+					return false;
+				}
+			}
+
 			return true;
 		}
 
@@ -414,6 +459,11 @@ namespace IFBuildingSnapInternal
 				OutReason = EIFPlacementInvalidReason::NoStandingKeep;
 				return false;
 			}
+		}
+
+		if (!ValidateTowerSpacing(Context, AllAliveStructures, OutReason))
+		{
+			return false;
 		}
 
 		if (!ValidateStructureOverlap(Context, AllAliveStructures, Scratch.CandidateBoxes, Scratch, OutReason))

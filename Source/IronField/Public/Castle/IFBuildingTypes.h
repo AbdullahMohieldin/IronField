@@ -25,6 +25,7 @@ enum class EIFPlacementInvalidReason : uint8
 	HeroNotInTerritory,
 	KeepAlreadyExists,
 	TooCloseToFlag,
+	TooCloseToTower,
 	SlopeTooSteep,
 	BlockedByObstacle,
 	BlockedByUnit,

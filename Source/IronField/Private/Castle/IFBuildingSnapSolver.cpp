@@ -30,7 +30,9 @@ namespace
 		const AIFStructure* IgnoredStructure,
 		TArrayView<const AIFStructure* const> FriendlyStructures,
 		const UIFStructureDataAsset* Data,
-		EIFConnectorChannel Channel,
+		EIFConnectorChannel GhostChannel,
+		EIFConnectorChannel TargetChannel,
+		bool bAllowOnlyWallOrCornerTargets,
 		const FVector& CursorGroundLocation,
 		int32 ConnectorFlipIndex,
 		float SnapRadiusCm,
@@ -42,7 +44,7 @@ namespace
 		TArray<FIFModularConnector, TInlineAllocator<8>> GhostChannelConnectors;
 		for (const FIFModularConnector& Conn : GhostLayout.LocalConnectors)
 		{
-			if (Conn.Channel == Channel)
+			if (Conn.Channel == GhostChannel)
 			{
 				GhostChannelConnectors.Add(Conn);
 			}
@@ -53,19 +55,30 @@ namespace
 		}
 
 		const float ClampedSnapRadius = FMath::Max(50.f, SnapRadiusCm);
-		float BestScoreDistSq = FMath::Square(ClampedSnapRadius);
+		const float ReleaseRadius = ClampedSnapRadius + SnapHysteresisCm;
+		float BestScoreDistSq = FMath::Square(ReleaseRadius);
 		const AIFStructure* BestTargetStruct = nullptr;
 		FIFWorldConnector BestTargetConn;
 
 		for (const AIFStructure* const TargetStruct : FriendlyStructures)
 		{
+			if (bAllowOnlyWallOrCornerTargets)
+			{
+				const EIFStructureType TargetType = TargetStruct->GetStructureType();
+				if (TargetType != EIFStructureType::WallSegment && TargetType != EIFStructureType::WallCorner)
+				{
+					continue;
+				}
+			}
+
 			const UIFStructureDataAsset* const TargetDA = TargetStruct->GetStructureData();
 			if (!IsValid(TargetDA) || !IFStructureBounds::HasSnapConnectors(TargetDA))
 			{
 				continue;
 			}
 
-			const float BroadphaseRadius = EstimateFootprintRadius2D(TargetDA) + ClampedSnapRadius + 60.f;
+			const float CandidateMaxRadius = (TargetStruct == PreviousSnapHost) ? ReleaseRadius : ClampedSnapRadius;
+			const float BroadphaseRadius = EstimateFootprintRadius2D(TargetDA) + CandidateMaxRadius + 60.f;
 			if (FVector::DistSquared2D(CursorGroundLocation, TargetStruct->GetActorLocation()) > FMath::Square(BroadphaseRadius))
 			{
 				continue;
@@ -76,13 +89,13 @@ namespace
 
 			for (const FIFWorldConnector& TargetConn : Scratch.TargetConnectors)
 			{
-				if (TargetConn.Channel != Channel)
+				if (TargetConn.Channel != TargetChannel)
 				{
 					continue;
 				}
 
 				const float RawDistSq = FVector2D::DistSquared(FVector2D(CursorGroundLocation), TargetConn.WorldPosition);
-				if (RawDistSq >= FMath::Square(ClampedSnapRadius))
+				if (RawDistSq >= FMath::Square(CandidateMaxRadius))
 				{
 					continue;
 				}
@@ -115,12 +128,15 @@ namespace
 						continue;
 					}
 
-					const FIFStructureBlueprintLayout& OtherLayout = IFStructureBounds::GetBlueprintLayout(OtherDA);
-					const bool bSharesChannel = OtherLayout.LocalConnectors.ContainsByPredicate(
-						[Channel](const FIFModularConnector& C) { return C.Channel == Channel; });
-					if (!bSharesChannel)
+					if (GhostChannel != EIFConnectorChannel::StairDock)
 					{
-						continue;
+						const FIFStructureBlueprintLayout& OtherLayout = IFStructureBounds::GetBlueprintLayout(OtherDA);
+						const bool bSharesChannel = OtherLayout.LocalConnectors.ContainsByPredicate(
+							[TargetChannel](const FIFModularConnector& C) { return C.Channel == TargetChannel; });
+						if (!bSharesChannel)
+						{
+							continue;
+						}
 					}
 
 					Scratch.OtherBoxes.Reset();
@@ -154,7 +170,7 @@ namespace
 		// Enforce outward-face polarity (+Y local outer face) on PerimeterWall snaps so straight walls,
 		// gates, and corners cannot accidentally chain backwards relative to directional host segments.
 		TArray<FIFModularConnector, TInlineAllocator<8>> EligibleGhostConnectors;
-		if (Channel == EIFConnectorChannel::PerimeterWall && GhostChannelConnectors.Num() > 1)
+		if (GhostChannel == EIFConnectorChannel::PerimeterWall && TargetChannel == EIFConnectorChannel::PerimeterWall && GhostChannelConnectors.Num() > 1)
 		{
 			const EIFStructureType HostType = BestTargetStruct->GetStructureType();
 			const bool bHostHasDirectionalOuterFace =
@@ -209,8 +225,11 @@ namespace
 			{
 				for (const FHitResult& GroundHit : GroundHits)
 				{
+					const AActor* const HitActor = GroundHit.GetActor();
 					const UPrimitiveComponent* const HitComp = GroundHit.GetComponent();
-					if (GroundHit.bBlockingHit && (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+					if (GroundHit.bBlockingHit
+						&& (!IsValid(HitActor) || !HitActor->IsA<AIFStructure>())
+						&& (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
 					{
 						SnappedZ = GroundHit.ImpactPoint.Z;
 						break;
@@ -254,25 +273,84 @@ namespace
 			}
 		}
 
-		const EIFConnectorChannel ActiveChannel = bHasPerimeterWall
-			? EIFConnectorChannel::PerimeterWall
-			: (bHasStairDock ? EIFConnectorChannel::StairDock : Layout.LocalConnectors[0].Channel);
-
 		FIFSnapResult SnapRes;
-		if (!TrySnapEndToEndChannel(
-			Query.World,
-			Query.IgnoredStructure,
-			FriendlyStructures,
-			Query.Data,
-			ActiveChannel,
-			Query.CursorGroundLocation,
-			Query.ConnectorFlipIndex,
-			Query.SnapRadiusCm,
-			Query.PreviousSnapHost,
-			Scratch,
-			SnapRes))
+		if (bHasPerimeterWall)
 		{
-			return false;
+			if (!TrySnapEndToEndChannel(
+				Query.World,
+				Query.IgnoredStructure,
+				FriendlyStructures,
+				Query.Data,
+				EIFConnectorChannel::PerimeterWall,
+				EIFConnectorChannel::PerimeterWall,
+				false,
+				Query.CursorGroundLocation,
+				Query.ConnectorFlipIndex,
+				Query.SnapRadiusCm,
+				Query.PreviousSnapHost,
+				Scratch,
+				SnapRes))
+			{
+				return false;
+			}
+		}
+		else if (bHasStairDock)
+		{
+			// Mode A: Inner/back-face StairDock sockets on WallSegment, WallCorner, and Gate.
+			const bool bSnappedToDock = TrySnapEndToEndChannel(
+				Query.World,
+				Query.IgnoredStructure,
+				FriendlyStructures,
+				Query.Data,
+				EIFConnectorChannel::StairDock,
+				EIFConnectorChannel::StairDock,
+				false,
+				Query.CursorGroundLocation,
+				Query.ConnectorFlipIndex,
+				Query.SnapRadiusCm,
+				Query.PreviousSnapHost,
+				Scratch,
+				SnapRes);
+
+			// Mode B: Open PerimeterWall end sockets on WallSegment / WallCorner.
+			if (!bSnappedToDock && !TrySnapEndToEndChannel(
+				Query.World,
+				Query.IgnoredStructure,
+				FriendlyStructures,
+				Query.Data,
+				EIFConnectorChannel::StairDock,
+				EIFConnectorChannel::PerimeterWall,
+				true,
+				Query.CursorGroundLocation,
+				Query.ConnectorFlipIndex,
+				Query.SnapRadiusCm,
+				Query.PreviousSnapHost,
+				Scratch,
+				SnapRes))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			const EIFConnectorChannel FallbackChannel = Layout.LocalConnectors[0].Channel;
+			if (!TrySnapEndToEndChannel(
+				Query.World,
+				Query.IgnoredStructure,
+				FriendlyStructures,
+				Query.Data,
+				FallbackChannel,
+				FallbackChannel,
+				false,
+				Query.CursorGroundLocation,
+				Query.ConnectorFlipIndex,
+				Query.SnapRadiusCm,
+				Query.PreviousSnapHost,
+				Scratch,
+				SnapRes))
+			{
+				return false;
+			}
 		}
 
 		const bool bHostIsCorner = SnapRes.HostStructure.IsValid()

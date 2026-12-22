@@ -233,7 +233,10 @@ bool FIFTacticalCursorQuery::TraceGroundUnderCursor(
 
 	for (const FHitResult& Hit : Hits)
 	{
-		if (Hit.bBlockingHit && !Cast<APawn>(Hit.GetActor()) && !IsTacticalSeeThroughHit(Hit))
+		if (Hit.bBlockingHit
+			&& !Cast<APawn>(Hit.GetActor())
+			&& !Cast<AIFStructure>(Hit.GetActor())
+			&& !IsTacticalSeeThroughHit(Hit))
 		{
 			OutHit = Hit;
 			return true;

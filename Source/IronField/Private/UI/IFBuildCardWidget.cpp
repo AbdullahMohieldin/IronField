@@ -268,6 +268,7 @@ FText UIFBuildCardWidget::GetConciseCardLabel(const UIFStructureDataAsset* Data)
 	case EIFStructureType::WallCorner:     return NSLOCTEXT("IronFieldBuild", "CardCorner", "Bastion");
 	case EIFStructureType::Gate:           return NSLOCTEXT("IronFieldBuild", "CardGate", "Gate");
 	case EIFStructureType::GuardTower:     return NSLOCTEXT("IronFieldBuild", "CardTower", "Tower");
+	case EIFStructureType::WallStairs:     return NSLOCTEXT("IronFieldBuild", "CardStairs", "Stairs");
 	case EIFStructureType::Keep:           return NSLOCTEXT("IronFieldBuild", "CardKeep", "Keep");
 	case EIFStructureType::Farm:           return NSLOCTEXT("IronFieldBuild", "CardSupplyBay", "Supply Bay");
 	case EIFStructureType::GoldMine:       return NSLOCTEXT("IronFieldBuild", "CardExtractor", "Extractor");

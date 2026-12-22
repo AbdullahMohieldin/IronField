@@ -17,7 +17,17 @@ enum class EIFStructureType : uint8
 	Gate        UMETA(DisplayName = "Gate"),
 	Farm        UMETA(DisplayName = "Supply Bay"),
 	GoldMine    UMETA(DisplayName = "Power Extractor"),
-	Barracks    UMETA(DisplayName = "Barracks")
+	Barracks    UMETA(DisplayName = "Barracks"),
+	WallStairs  UMETA(DisplayName = "Wall Stairs")
+};
+
+UENUM(BlueprintType)
+enum class EIFWallRuinType : uint8
+{
+	Isolated  UMETA(DisplayName = "Isolated"),
+	RunStart  UMETA(DisplayName = "Run Start"),
+	RunMiddle UMETA(DisplayName = "Run Middle"),
+	RunEnd    UMETA(DisplayName = "Run End")
 };
 
 UENUM(BlueprintType)

@@ -284,8 +284,11 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 		{
 			for (const FHitResult& GroundHit : GroundHits)
 			{
+				const AActor* const HitActor = GroundHit.GetActor();
 				const UPrimitiveComponent* const HitComp = GroundHit.GetComponent();
-				if (GroundHit.bBlockingHit && (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+				if (GroundHit.bBlockingHit
+					&& (!IsValid(HitActor) || !HitActor->IsA<AIFStructure>())
+					&& (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
 				{
 					ResolvedGroundActor = GroundHit.GetActor();
 					ResolvedGroundComponent = HitComp;
@@ -410,11 +413,36 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 		return nullptr;
 	}
 
-	// InitializeStructure and SetHostStructure must run before FinishSpawning because AIFStructure::BeginPlay reads data, team, and territory.
+	// InitializeStructure and SetHostStructure/SetSupportWall must run before FinishSpawning because AIFStructure::BeginPlay reads data, team, and territory.
 	NewStructure->InitializeStructure(StructureData, TeamId, ValidTerritory, true);
-	if (IsValid(HostStructure) && !IsValid(SwappedWall))
+	AIFStructure* ResolvedHost = IsValid(HostStructure) ? HostStructure : nullptr;
+	if (!IsValid(ResolvedHost) && CandidateSnap->HostStructure.IsValid())
 	{
-		NewStructure->SetHostStructure(HostStructure);
+		const AIFStructure* const SnapHostConst = CandidateSnap->HostStructure.Get();
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
+		{
+			TArray<AIFStructure*> AllStructures;
+			Registry->GetAllStructures(AllStructures);
+			for (AIFStructure* const Struct : AllStructures)
+			{
+				if (Struct == SnapHostConst)
+				{
+					ResolvedHost = Struct;
+					break;
+				}
+			}
+		}
+	}
+	if (IsValid(ResolvedHost) && !IsValid(SwappedWall))
+	{
+		if (StructureData->StructureType == EIFStructureType::WallStairs)
+		{
+			NewStructure->SetSupportWall(ResolvedHost);
+		}
+		else if (IsValid(HostStructure))
+		{
+			NewStructure->SetHostStructure(HostStructure);
+		}
 	}
 	NudgeFriendlyPawnsOutOfFootprint(World, TeamId, StructureData, CandidateSnap->Location, CandidateSnap->YawDegrees, PlayerPawn);
 	NewStructure->FinishSpawning(SpawnTransform);
@@ -427,9 +455,16 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 			Registry->GetAllStructures(AllStructures);
 			for (AIFStructure* const Struct : AllStructures)
 			{
-				if (IsValid(Struct) && Struct != NewStructure && Struct->GetHostStructure() == SwappedWall)
+				if (IsValid(Struct) && Struct != NewStructure)
 				{
-					Struct->SetHostStructure(nullptr);
+					if (Struct->GetSupportWall() == SwappedWall)
+					{
+						Struct->SetSupportWall(nullptr);
+					}
+					else if (Struct->GetHostStructure() == SwappedWall)
+					{
+						Struct->SetHostStructure(nullptr);
+					}
 				}
 			}
 		}

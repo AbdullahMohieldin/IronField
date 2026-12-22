@@ -1470,7 +1470,7 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview()
 		{
 			const FIFFormationSlot& Slot = PreviewPlan.Slots[SlotIndex];
 			const double Radius = FMath::Max(FormationPreviewRadiusCm, PreviewPlan.Members[SlotIndex].Radius) / SlotRimRatio;
-			Decal->SetWorldTransform(FTransform(FRotator(-90.f, Slot.FacingYaw, 0.f), Slot.Location, FVector(84.0, Radius, Radius)));
+			Decal->SetWorldTransform(FTransform(FRotator(-90.f, Slot.FacingYaw, 0.f), Slot.Location, FVector(48.0, Radius, Radius)));
 			Decal->SetVisibility(true);
 		}
 	}

@@ -7,6 +7,7 @@
 #include "IFStructureDataAsset.generated.h"
 
 class AIFStructure;
+class UStaticMesh;
 
 /**
  * Gameplay, UI, and economy definition for a buildable or level-placed structure.
@@ -46,4 +47,20 @@ public:
 	/** Seconds for a newly placed structure to self-assemble from 25% to 100% HP. Zero completes instantly. Pre-placed level structures always start complete. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0"))
 	float BuildDurationSeconds = 0.f;
+
+	/** Optional neighbor-aware ruin mesh used when a destroyed perimeter piece has no ruined neighbors. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Ruins")
+	TObjectPtr<UStaticMesh> IsolatedRuinMesh;
+
+	/** Optional neighbor-aware ruin mesh used for the start end-cap of a connected breach run. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Ruins")
+	TObjectPtr<UStaticMesh> RunStartRuinMesh;
+
+	/** Optional neighbor-aware middle ruin meshes cycled deterministically without adjacent duplicates. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Ruins")
+	TArray<TObjectPtr<UStaticMesh>> RunMiddleRuinMeshes;
+
+	/** Optional neighbor-aware ruin mesh used for the end cap of a connected breach run. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Ruins")
+	TObjectPtr<UStaticMesh> RunEndRuinMesh;
 };

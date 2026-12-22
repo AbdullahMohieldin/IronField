@@ -68,6 +68,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	bool IsBreachedRubble() const { return bIsBreachedRubble; }
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Destruction")
+	EIFWallRuinType GetWallRuinType() const { return WallRuinType; }
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Destruction")
+	void RefreshBreachRunTopology();
+
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	float GetConstructionProgress() const;
 
@@ -126,6 +132,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	AIFStructure* GetHostStructure() const { return HostStructure.Get(); }
+
+	void SetSupportWall(AIFStructure* InSupportWall);
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Dependencies")
+	AIFStructure* GetSupportWall() const { return SupportWallStructure.Get(); }
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Tactical")
 	void SetHostileTargetHighlighted(bool bHighlighted);
@@ -191,6 +202,7 @@ protected:
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const { return false; }
 	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const { return false; }
 	virtual bool ShouldBlockNavigation() const { return IsStructureAlive(); }
+	virtual bool ShouldUsePassableRuinCollision() const { return false; }
 	static EIFCollisionRole ResolveCollisionBoxRole(const UBoxComponent* Box);
 	virtual bool WantsActorTick() const { return IsUnderConstruction() && IsStructureAlive(); }
 	virtual float GetRangeRingRadiusCm() const { return 0.f; }
@@ -202,7 +214,10 @@ protected:
 	void RebuildWorldBoundsCache();
 	void RefreshOverheadWidget();
 	void UpdateOverheadWidgetVisibility();
+	void HideOverheadWidgetImmediately();
 	void RefreshSelectionRingVisual();
+	void ApplyRuinVisualForTopology(EIFWallRuinType NewRuinType, int32 MiddleVariantSeed);
+	UStaticMesh* ResolveRuinMeshForState(EIFWallRuinType RuinType, int32 MiddleVariantSeed) const;
 
 	/** Grounded actor root at Z=0. All Blueprint collision boxes, snap connectors, and visuals attach beneath this root. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
@@ -281,6 +296,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
 	TObjectPtr<UStaticMesh> BreachedMeshHard;
 
+	/** Optional support wall assigned on level-placed dependent structures (e.g. WallStairs attached to a WallSegment). */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|Dependencies")
+	TObjectPtr<AIFStructure> InitialSupportWall;
+
 	/** When true and BreachedMeshHard is assigned, friendly builders/commanders can repair the breached rubble back to active. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
 	bool bAllowBreachedRepair = false;
@@ -340,6 +359,8 @@ private:
 
 	TWeakObjectPtr<AIFTerritory> OwningTerritory;
 	TWeakObjectPtr<AIFStructure> HostStructure;
+	TWeakObjectPtr<AIFStructure> SupportWallStructure;
+	TArray<TWeakObjectPtr<AIFStructure>> DependentAttachedStructures;
 	TWeakObjectPtr<AActor> LastDamageInstigator;
 	TSharedPtr<FStreamableHandle> StructureAssetsLoadHandle;
 	FTimerHandle HostCollapseTimerHandle;
@@ -351,6 +372,11 @@ private:
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|State", meta = (AllowPrivateAccess = "true"))
 	EIFStructureState StructureState = EIFStructureState::Active;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction", meta = (AllowPrivateAccess = "true"))
+	EIFWallRuinType WallRuinType = EIFWallRuinType::Isolated;
+
+	int32 ResolvedMiddleRuinVariantIndex = INDEX_NONE;
 
 	float RepairElapsedSeconds = 0.f;
 	float RepairHealRatePerSec = 0.f;

@@ -654,6 +654,7 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 				IsValid(RelocatePC) ? RelocatePC->GetPawn() : nullptr);
 		}
 		MovingStruct->RelocateStructure(CurrentPreviewLocation, CurrentPreviewYaw, Territory);
+		MovingStruct->SetSupportWall(nullptr);
 		MovingStruct->SetHostStructure(nullptr);
 		CancelBuildPlacement();
 		SelectFriendlyStructure(MovingStruct);
