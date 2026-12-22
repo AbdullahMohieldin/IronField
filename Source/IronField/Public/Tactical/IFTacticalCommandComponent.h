@@ -199,7 +199,7 @@ protected:
 
 	/** Vertical projection depth for the terrain-hugging firing arc decal (cm). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Tactical|Firing Arc", meta = (ClampMin = "100.0", DisplayName = "Firing Arc Projection Depth (cm)"))
-	float FiringArcProjectionDepthCm = 50.f;
+	float FiringArcProjectionDepthCm = 650.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|VFX")
 	TSoftObjectPtr<UParticleSystem> MoveOrderCascadeVFX;

@@ -15,7 +15,7 @@ enum class EIFStructureType : uint8
 	WallSegment UMETA(DisplayName = "Wall Segment"),
 	WallCorner  UMETA(DisplayName = "Bastion Corner"),
 	Gate        UMETA(DisplayName = "Gate"),
-	Farm        UMETA(DisplayName = "Supply Bay"),
+	Farm        UMETA(DisplayName = "Gold Mine"),
 	GoldMine    UMETA(DisplayName = "Power Extractor"),
 	Barracks    UMETA(DisplayName = "Barracks"),
 	WallStairs  UMETA(DisplayName = "Wall Stairs")

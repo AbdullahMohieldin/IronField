@@ -157,7 +157,7 @@ void UIFResourceBarWidget::RefreshTooltips()
 	}
 
 	ResourceBarRoot->SetToolTipText(FText::Format(
-		LOCTEXT("ResourceTooltipFmt", "Supplies {0} ({1} per cycle)\nPower {2} ({3} per cycle)"),
+		LOCTEXT("ResourceTooltipFmt", "Gold {0} ({1} per cycle)\nPower {2} ({3} per cycle)"),
 		FText::AsNumber(CachedDisplayedBalances.GetAmount(EIFResourceType::Supplies)),
 		FText::AsNumber(CachedSuppliesNet),
 		FText::AsNumber(CachedDisplayedBalances.GetAmount(EIFResourceType::Power)),

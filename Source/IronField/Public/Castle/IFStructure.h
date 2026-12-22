@@ -18,6 +18,7 @@ class UIFHealthComponent;
 class UIFStructureDataAsset;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UNiagaraSystem;
 class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -288,6 +289,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TObjectPtr<UMaterialInterface> RangeRingDecalMaterialHard;
 
+	/** Optional translucent Fresnel rim overlay material applied to StructureMesh while selected or targeted. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	TObjectPtr<UMaterialInterface> SelectionOverlayMaterialHard;
+
+	/** Friendly Fresnel rim tint passed to SelectionOverlayMaterialHard. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	FLinearColor FriendlySelectionOverlayColor = FLinearColor(0.28f, 0.82f, 1.0f, 1.0f);
+
+	/** Hostile Fresnel rim tint passed to SelectionOverlayMaterialHard. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	FLinearColor HostileSelectionOverlayColor = FLinearColor(1.0f, 0.16f, 0.12f, 1.0f);
+
 	/** Optional Chaos Geometry Collection spawned and shattered when this structure is demolished or destroyed. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
 	TObjectPtr<UGeometryCollection> FracturedGeometryCollection;
@@ -304,8 +317,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
 	bool bAllowBreachedRepair = false;
 
+	/** Optional Niagara dust/smoke burst spawned at the collapse base to mask the intact-to-ruin swap. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
+	TObjectPtr<UNiagaraSystem> DestructionDustNiagara;
+
 	/** Lifetime in seconds for the fractured debris actor before cleanup. */
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Destruction", meta = (ClampMin = "0.5", DisplayName = "Debris Lifespan (s)"))
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Destruction", meta = (ClampMin = "1.0", DisplayName = "Debris Lifespan (s)"))
 	float DestructionDebrisLifespanSeconds = 4.5f;
 
 	/** Radius (cm) for the outward crumble impulse applied when the structure fractures. */
@@ -352,8 +369,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> RangeRingMID;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SelectionOverlayMID;
+
 	TWeakObjectPtr<UMaterialInterface> LastSelectionOutlineSourceMat;
 	TWeakObjectPtr<UMaterialInterface> LastRangeRingSourceMat;
+	TWeakObjectPtr<UMaterialInterface> LastSelectionOverlaySourceMat;
 	TArray<FIFWorldCollisionBox> CachedWorldBoxes;
 	TArray<FIFWorldConnector> CachedWorldConnectors;
 
@@ -391,4 +412,27 @@ private:
 	bool bHostileRingHighlighted = false;
 	bool bReceivedCombatDamage = false;
 	bool bIsBreachedRubble = false;
+};
+
+/**
+ * Lightweight zero-idle-tick helper attached to transient Chaos debris actors.
+ * Stays dormant while rubble rests, then ticks smoothly at full frame rate for 1.2s
+ * to sink collision-disabled debris into the ground before destroying the actor.
+ */
+UCLASS()
+class IRONFIELD_API UIFDebrisSinkComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UIFDebrisSinkComponent();
+
+	void StartSink(float DurationSeconds = 1.2f, float SinkSpeedCmPerSec = 130.f);
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+private:
+	float SinkDurationSeconds = 1.2f;
+	float SinkSpeedCmPerSec = 130.f;
+	float ElapsedSeconds = 0.f;
 };

@@ -50,7 +50,6 @@ struct IRONFIELD_API FIFPlacementValidationContext
 	const UPrimitiveComponent* GroundComponent = nullptr;
 	FVector GroundNormal = FVector::UpVector;
 	float MaxPlacementSlopeDegrees = 25.f;
-	float MinimumTowerSpacingCm = 1100.f;
 	FGenericTeamId BuilderTeamId = FGenericTeamId::NoTeam;
 	bool bRequireHeroInTerritory = false;
 	const AIFStructure* RelocatingStructure = nullptr;

@@ -24,7 +24,7 @@ public:
 
 protected:
 	virtual float GetRangeRingRadiusCm() const override { return AttackRange; }
-	virtual bool ShouldUsePassableRuinCollision() const override { return true; }
+	virtual bool ShouldUsePassableRuinCollision() const override { return false; }
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const override;
 	virtual void OnStructureActivated() override;

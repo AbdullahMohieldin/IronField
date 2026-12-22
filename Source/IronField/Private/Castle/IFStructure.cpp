@@ -35,6 +35,8 @@
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "NavAreas/NavArea_Default.h"
 #include "NavAreas/NavArea_Null.h"
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
@@ -1317,7 +1319,36 @@ void AIFStructure::RefreshSelectionRingVisual()
 		{
 			RangeRingComponent->SetVisibility(false);
 		}
+		if (IsValid(StructureMesh))
+		{
+			StructureMesh->SetOverlayMaterial(nullptr);
+		}
 		return;
+	}
+
+	if (IsValid(StructureMesh))
+	{
+		if (IsValid(SelectionOverlayMaterialHard))
+		{
+			if (!IsValid(SelectionOverlayMID) || LastSelectionOverlaySourceMat.Get() != SelectionOverlayMaterialHard.Get())
+			{
+				SelectionOverlayMID = UMaterialInstanceDynamic::Create(SelectionOverlayMaterialHard, this);
+				LastSelectionOverlaySourceMat = SelectionOverlayMaterialHard;
+			}
+			if (IsValid(SelectionOverlayMID))
+			{
+				const FLinearColor OverlayColor = bHostileRingHighlighted
+					? HostileSelectionOverlayColor
+					: FriendlySelectionOverlayColor;
+				SelectionOverlayMID->SetVectorParameterValue(TEXT("SelectionColor"), OverlayColor);
+				SelectionOverlayMID->SetScalarParameterValue(TEXT("Intensity"), bHostileRingHighlighted ? 1.25f : 1.0f);
+				StructureMesh->SetOverlayMaterial(SelectionOverlayMID);
+			}
+		}
+		else
+		{
+			StructureMesh->SetOverlayMaterial(nullptr);
+		}
 	}
 
 	if (IsValid(RangeRingComponent))
@@ -1451,6 +1482,7 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 
 	if (IsValid(StructureMesh))
 	{
+		StructureMesh->SetOverlayMaterial(nullptr);
 		StructureMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		StructureMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 		StructureMesh->SetCanEverAffectNavigation(false);
@@ -1465,8 +1497,9 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 
 	if (IsValid(BreachedMeshHard) && IsValid(StructureMesh))
 	{
-		EnterBreachedRubbleState();
+		// Spawn fractured debris while StructureMesh still holds the intact mesh and live faction overrides.
 		SpawnFracturedDestructionDebris(KillerActor);
+		EnterBreachedRubbleState();
 		OnStructureDestroyedFeedback();
 		OnStructureDestroyed.Broadcast(this, KillerActor);
 		for (const TWeakObjectPtr<AIFStructure>& DepWeak : DependentsCopy)
@@ -1659,10 +1692,12 @@ void AIFStructure::ApplyRuinVisualForTopology(EIFWallRuinType NewRuinType, int32
 	}
 	else
 	{
-		// Flat breached rubble meshes remain walkable WorldStatic ramps for RecastNavMesh and pawns.
+		// Flat breached rubble meshes use QueryOnly (Pawn + Visibility sweeps) so units walk on ruins without depenetrating Chaos debris.
 		StructureMesh->SetCollisionObjectType(ECC_WorldStatic);
-		StructureMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-		StructureMesh->SetCollisionResponseToAllChannels(ECR_Block);
+		StructureMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		StructureMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		StructureMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		StructureMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 		StructureMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		StructureMesh->SetGenerateOverlapEvents(false);
 		StructureMesh->CanCharacterStepUpOn = ECB_Yes;
@@ -2019,7 +2054,114 @@ void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
 		return;
 	}
 
-	const FTransform SpawnTransform = StructureMesh->GetComponentTransform();
+	FTransform SpawnTransform = StructureMesh->GetComponentTransform();
+	// Slightly inset X/Y and lift +18 cm Z so buried foundation skirts do not wedge inside Landscape on frame 0.
+	const FVector InsetScale = SpawnTransform.GetScale3D() * FVector(0.98f, 0.98f, 1.0f);
+	SpawnTransform.SetScale3D(InsetScale);
+	SpawnTransform.AddToTranslation(FVector(0.f, 0.f, 18.f));
+
+	// Capture live faction materials from StructureMesh BEFORE FinishSpawning.
+	auto ExtractSemanticToken = [](const FString& NameStr) -> FString
+	{
+		if (NameStr.Contains(TEXT("Armor")))  { return TEXT("Armor"); }
+		if (NameStr.Contains(TEXT("Accent"))) { return TEXT("Accent"); }
+		if (NameStr.Contains(TEXT("Glow")))   { return TEXT("Glow"); }
+		if (NameStr.Contains(TEXT("Flag")) || NameStr.Contains(TEXT("Banner"))) { return TEXT("Banner"); }
+		if (NameStr.Contains(TEXT("Detail")) || NameStr.Contains(TEXT("Gold"))) { return TEXT("Detail"); }
+		if (NameStr.Contains(TEXT("Core")) || NameStr.Contains(TEXT("Plinth"))) { return TEXT("Core"); }
+		return FString();
+	};
+
+	const UStaticMesh* const IntactStaticMesh = StructureMesh->GetStaticMesh();
+	const TArray<FStaticMaterial>* const StaticMatsPtr = IsValid(IntactStaticMesh)
+		? &IntactStaticMesh->GetStaticMaterials()
+		: nullptr;
+	const UIFFactionRegistryDataAsset* const FactionRegistry = AIFGameState::ResolveFactionRegistry(World);
+	const FIFFactionConfig* const FactionCfg = IsValid(FactionRegistry)
+		? &FactionRegistry->GetFactionConfig(TeamID)
+		: nullptr;
+
+	const int32 AssetMatCount = FracturedGeometryCollection->Materials.Num();
+	TArray<UMaterialInterface*> ResolvedMaterials;
+	ResolvedMaterials.SetNumZeroed(AssetMatCount);
+	for (int32 DestIdx = 0; DestIdx < AssetMatCount; ++DestIdx)
+	{
+		UMaterialInterface* const DefaultDestMat = FracturedGeometryCollection->Materials[DestIdx];
+		if (!IsValid(DefaultDestMat))
+		{
+			continue;
+		}
+		if (DefaultDestMat->GetName().Contains(TEXT("FracturedStoneInternal")))
+		{
+			ResolvedMaterials[DestIdx] = DefaultDestMat;
+			continue;
+		}
+
+		const FString DestMatName = DefaultDestMat->GetName();
+		const FString DestToken = ExtractSemanticToken(DestMatName);
+		UMaterialInterface* LiveMat = nullptr;
+
+		if (StaticMatsPtr != nullptr)
+		{
+			int32 MatchedSrcSlotIdx = INDEX_NONE;
+			for (int32 SrcIdx = 0; SrcIdx < StaticMatsPtr->Num(); ++SrcIdx)
+			{
+				if ((*StaticMatsPtr)[SrcIdx].MaterialInterface == DefaultDestMat)
+				{
+					MatchedSrcSlotIdx = SrcIdx;
+					break;
+				}
+			}
+			if (MatchedSrcSlotIdx == INDEX_NONE)
+			{
+				for (int32 SrcIdx = 0; SrcIdx < StaticMatsPtr->Num(); ++SrcIdx)
+				{
+					const FStaticMaterial& SrcMat = (*StaticMatsPtr)[SrcIdx];
+					const FString SrcSlotStr = SrcMat.MaterialSlotName.ToString();
+					const FString SrcAssetName = IsValid(SrcMat.MaterialInterface) ? SrcMat.MaterialInterface->GetName() : FString();
+					if ((!SrcAssetName.IsEmpty() && SrcAssetName.Equals(DestMatName, ESearchCase::IgnoreCase))
+						|| (!SrcSlotStr.IsEmpty() && DestMatName.Contains(SrcSlotStr))
+						|| (!DestToken.IsEmpty() && ExtractSemanticToken(SrcSlotStr) == DestToken))
+					{
+						MatchedSrcSlotIdx = SrcIdx;
+						break;
+					}
+				}
+			}
+			if (MatchedSrcSlotIdx != INDEX_NONE)
+			{
+				LiveMat = StructureMesh->GetMaterial(MatchedSrcSlotIdx);
+			}
+		}
+
+		if (!IsValid(LiveMat) && FactionCfg != nullptr && !DestToken.IsEmpty())
+		{
+			for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : FactionCfg->StructureSlotMaterials)
+			{
+				if (IsValid(Pair.Value) && ExtractSemanticToken(Pair.Key.ToString()) == DestToken)
+				{
+					LiveMat = Pair.Value.Get();
+					break;
+				}
+			}
+		}
+
+		ResolvedMaterials[DestIdx] = IsValid(LiveMat) ? LiveMat : DefaultDestMat;
+	}
+
+	// Optional collapse dust/smoke burst at the structure base to mask the intact-to-ruin swap.
+	if (IsValid(DestructionDustNiagara))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+			World,
+			DestructionDustNiagara,
+			SpawnTransform.GetLocation(),
+			SpawnTransform.Rotator(),
+			FVector::OneVector,
+			true,
+			true);
+	}
+
 	AGeometryCollectionActor* const DebrisActor = World->SpawnActorDeferred<AGeometryCollectionActor>(
 		AGeometryCollectionActor::StaticClass(),
 		SpawnTransform,
@@ -2034,64 +2176,136 @@ void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
 	UGeometryCollectionComponent* const GCComp = DebrisActor->GetGeometryCollectionComponent();
 	if (IsValid(GCComp))
 	{
-		GCComp->SetRestCollection(FracturedGeometryCollection, true);
+		GCComp->SetRestCollection(FracturedGeometryCollection, /*bApplyAssetDefaults=*/false);
 
-		const int32 SourceMatCount = StructureMesh->GetNumMaterials();
-		const int32 DestMatCount = GCComp->GetNumMaterials();
-		const int32 CopyCount = FMath::Min(SourceMatCount, DestMatCount);
-		for (int32 SlotIdx = 0; SlotIdx < CopyCount; ++SlotIdx)
-		{
-			if (UMaterialInterface* const Mat = StructureMesh->GetMaterial(SlotIdx); IsValid(Mat))
-			{
-				GCComp->SetMaterial(SlotIdx, Mat);
-			}
-		}
-
+		// Disable shadow casting on transient tumbling debris to prevent Virtual Shadow Map queue overflow.
+		GCComp->SetCastShadow(false);
+		GCComp->bCastDynamicShadow = false;
 		GCComp->SetCanEverAffectNavigation(false);
+		GCComp->SetGenerateOverlapEvents(false);
 		GCComp->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
 		GCComp->SetCollisionObjectType(ECC_PhysicsBody);
+		// Block WorldStatic ground, PhysicsBody chunks, and Pawns (ignore Camera & NavMesh).
 		GCComp->SetCollisionResponseToAllChannels(ECR_Ignore);
 		GCComp->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
-		GCComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 		GCComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
-		GCComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		GCComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 		GCComp->SetSimulatePhysics(true);
 		GCComp->SetEnableGravity(true);
-		GCComp->SetLinearDamping(0.45f);
-		GCComp->SetAngularDamping(0.85f);
-		GCComp->SetNotifyRigidBodyCollision(false);
+		GCComp->SetLinearDamping(0.08f);
+		GCComp->SetAngularDamping(0.15f);
+		// Enable collision events so Level-1 structural clusters fracture into Level-2 rubble on ground impact.
+		GCComp->SetNotifyRigidBodyCollision(true);
+		GCComp->bEnableDamageFromCollision = true;
 	}
 
 	DebrisActor->FinishSpawning(SpawnTransform);
 
 	if (IsValid(GCComp))
 	{
-		GCComp->RemoveAllAnchors();
-		GCComp->CrumbleActiveClusters();
+		// Apply live faction materials AFTER FinishSpawning and force render-state rebuild.
+		for (int32 DestIdx = 0; DestIdx < ResolvedMaterials.Num(); ++DestIdx)
+		{
+			if (UMaterialInterface* const Mat = ResolvedMaterials[DestIdx]; IsValid(Mat))
+			{
+				GCComp->SetMaterial(DestIdx, Mat);
+			}
+		}
+		GCComp->MarkRenderStateDirty();
+		GCComp->RecreateRenderState_Concurrent();
 
-		// Heavy architectural collapse: buckle the base outward gently and drive upper mass downward
-		// instead of blasting chunks outward like a light explosion.
-		const FVector BaseOrigin = SpawnTransform.GetLocation() + FVector(0.f, 0.f, 55.f);
-		FVector ImpulseOrigin = BaseOrigin;
-		FVector ToppleVelocity(0.f, 0.f, -240.f);
+		GCComp->RemoveAllAnchors();
+
+		// Two-point strain (base + upper body) breaks clusters cleanly so chunks topple and scatter instead of jamming.
+		const FVector BaseOrigin = SpawnTransform.GetLocation() + FVector(0.f, 0.f, 80.f);
+		const FVector UpperOrigin = SpawnTransform.GetLocation() + FVector(0.f, 0.f, 280.f);
+		FVector BaseStrainOrigin = BaseOrigin;
+		FVector ImpulseOrigin = SpawnTransform.GetLocation() + FVector(0.f, 0.f, 60.f);
 		if (IsValid(KillerActor))
 		{
-			const FVector AwayFromKiller = (BaseOrigin - KillerActor->GetActorLocation()).GetSafeNormal2D();
-			ImpulseOrigin -= AwayFromKiller * 50.f;
-			ToppleVelocity += AwayFromKiller * 110.f;
+			const FVector TowardKiller = (KillerActor->GetActorLocation() - BaseOrigin).GetSafeNormal2D();
+			BaseStrainOrigin += TowardKiller * 80.f;
+			ImpulseOrigin += TowardKiller * 110.f;
 		}
 
-		GCComp->ApplyExternalStrain(GCComp->GetRootIndex(), ImpulseOrigin, DestructionImpulseRadiusCm * 2.f, 3, 1.f, 1000000.f);
+		const float StrainRadius = FMath::Max(380.f, DestructionImpulseRadiusCm * 1.35f);
+		GCComp->ApplyExternalStrain(GCComp->GetRootIndex(), BaseStrainOrigin, StrainRadius, 2, 1.f, 750000.f);
+		GCComp->ApplyExternalStrain(GCComp->GetRootIndex(), UpperOrigin, StrainRadius, 2, 1.f, 750000.f);
+
+		// Moderate outward/upward radial impulse so chunks clear the ground and roll naturally under gravity.
 		GCComp->AddRadialImpulse(
 			ImpulseOrigin,
-			DestructionImpulseRadiusCm,
-			DestructionImpulseVelocity * 0.32f,
+			FMath::Max(480.f, DestructionImpulseRadiusCm * 1.45f),
+			240.f,
 			ERadialImpulseFalloff::RIF_Linear,
 			true);
-		GCComp->AddImpulse(ToppleVelocity, NAME_None, true);
 	}
 
-	DebrisActor->SetLifeSpan(FMath::Max(12.0f, DestructionDebrisLifespanSeconds));
+	// Solid resting rubble for 5.5s, then smooth per-frame sink over 1.2s (zero idle tick, zero choppy timer steps).
+	DebrisActor->SetLifeSpan(7.2f);
+	UIFDebrisSinkComponent* const SinkComp = NewObject<UIFDebrisSinkComponent>(DebrisActor);
+	if (IsValid(SinkComp))
+	{
+		SinkComp->RegisterComponent();
+	}
+	TWeakObjectPtr<AGeometryCollectionActor> WeakDebris(DebrisActor);
+	TWeakObjectPtr<UIFDebrisSinkComponent> WeakSink(SinkComp);
+	FTimerHandle SinkDelayHandle;
+	World->GetTimerManager().SetTimer(
+		SinkDelayHandle,
+		FTimerDelegate::CreateLambda([WeakDebris, WeakSink]()
+		{
+			AGeometryCollectionActor* const Debris = WeakDebris.Get();
+			UIFDebrisSinkComponent* const Sink = WeakSink.Get();
+			if (!IsValid(Debris) || !IsValid(Sink))
+			{
+				return;
+			}
+			if (UGeometryCollectionComponent* const Comp = Debris->GetGeometryCollectionComponent())
+			{
+				Comp->SetSimulatePhysics(false);
+				Comp->SetEnableGravity(false);
+				Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+			Sink->StartSink(1.2f, 130.f);
+		}),
+		5.5f,
+		false);
+}
+
+UIFDebrisSinkComponent::UIFDebrisSinkComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	SetComponentTickEnabled(false);
+}
+
+void UIFDebrisSinkComponent::StartSink(float InDurationSeconds, float InSinkSpeedCmPerSec)
+{
+	SinkDurationSeconds = FMath::Max(0.1f, InDurationSeconds);
+	SinkSpeedCmPerSec = InSinkSpeedCmPerSec;
+	ElapsedSeconds = 0.f;
+	SetComponentTickEnabled(true);
+}
+
+void UIFDebrisSinkComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	AActor* const Owner = GetOwner();
+	if (!IsValid(Owner))
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
+
+	Owner->AddActorWorldOffset(FVector(0.f, 0.f, -SinkSpeedCmPerSec * DeltaTime), false);
+	ElapsedSeconds += DeltaTime;
+	if (ElapsedSeconds >= SinkDurationSeconds)
+	{
+		SetComponentTickEnabled(false);
+		Owner->Destroy();
+	}
 }
 
 void AIFStructure::GatherStructureAssetPaths(TArray<FSoftObjectPath>& AssetPaths) const
