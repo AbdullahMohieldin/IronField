@@ -48,7 +48,7 @@ bool UIFStaminaComponent::TryConsumeStamina(float Amount)
 	}
 
 	TimeSinceLastDrain = 0.f;
-	ApplyStaminaChange(CurrentStamina - Amount, false);
+	ApplyStaminaChange(CurrentStamina - Amount);
 	return true;
 }
 
@@ -62,6 +62,7 @@ bool UIFStaminaComponent::StartContinuousDrain(float DrainRate)
 	}
 
 	ContinuousDrainRate = DrainRate;
+	TimeSinceLastDrain = 0.f;
 	UpdateTickEnabled();
 	return true;
 }
@@ -74,6 +75,7 @@ void UIFStaminaComponent::StopContinuousDrain()
 
 void UIFStaminaComponent::ConfigureStaminaDefaults(float InMaxStamina, float InRegenRate, float InRegenDelay)
 {
+	check(!HasBegunPlay());
 	MaxStamina = FMath::Max(1.f, InMaxStamina);
 	CurrentStamina = MaxStamina;
 	StaminaRegenRate = FMath::Max(0.f, InRegenRate);
@@ -122,7 +124,7 @@ bool UIFStaminaComponent::CanRegenerate() const
 void UIFStaminaComponent::DrainStamina(float DeltaTime)
 {
 	TimeSinceLastDrain = 0.f;
-	ApplyStaminaChange(CurrentStamina - ContinuousDrainRate * DeltaTime, true);
+	ApplyStaminaChange(CurrentStamina - ContinuousDrainRate * DeltaTime);
 }
 
 void UIFStaminaComponent::RegenerateStamina(float DeltaTime)
@@ -133,13 +135,17 @@ void UIFStaminaComponent::RegenerateStamina(float DeltaTime)
 		return;
 	}
 
+	const float PreviousTime = TimeSinceLastDrain;
 	TimeSinceLastDrain += DeltaTime;
 	if (TimeSinceLastDrain < StaminaRegenDelay)
 	{
 		return;
 	}
 
-	ApplyStaminaChange(CurrentStamina + (StaminaRegenRate * RegenRateMultiplier) * DeltaTime, false);
+	const float EffectiveDeltaTime = (PreviousTime < StaminaRegenDelay)
+		? (TimeSinceLastDrain - StaminaRegenDelay)
+		: DeltaTime;
+	ApplyStaminaChange(CurrentStamina + (StaminaRegenRate * RegenRateMultiplier) * EffectiveDeltaTime);
 }
 
 void UIFStaminaComponent::UpdateTickEnabled()
@@ -149,14 +155,15 @@ void UIFStaminaComponent::UpdateTickEnabled()
 	SetComponentTickEnabled(bNeedsTick);
 }
 
-void UIFStaminaComponent::ApplyStaminaChange(float NewStamina, bool bClearDrainOnDeplete)
+void UIFStaminaComponent::ApplyStaminaChange(float NewStamina)
 {
 	const float PreviousStamina = CurrentStamina;
 	const float Clamped = FMath::Clamp(NewStamina, 0.f, MaxStamina);
 	const bool bChanged = !FMath::IsNearlyEqual(CurrentStamina, Clamped);
+	const bool bJustDepleted = (PreviousStamina > 0.f && Clamped <= 0.f);
 
 	CurrentStamina = Clamped;
-	if (bClearDrainOnDeplete && CurrentStamina <= 0.f)
+	if (CurrentStamina <= 0.f)
 	{
 		ContinuousDrainRate = 0.f;
 	}
@@ -167,7 +174,7 @@ void UIFStaminaComponent::ApplyStaminaChange(float NewStamina, bool bClearDrainO
 		OnStaminaChanged.Broadcast(GetStaminaPercent());
 	}
 
-	if (PreviousStamina > 0.f && CurrentStamina <= 0.f)
+	if (bJustDepleted)
 	{
 		OnStaminaDepleted.Broadcast();
 	}

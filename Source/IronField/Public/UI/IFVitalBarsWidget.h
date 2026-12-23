@@ -123,10 +123,7 @@ private:
 	void HandleStaminaChanged(float Percent);
 
 	UFUNCTION()
-	void HandleTerritoryCountsChanged(int32 TeamACount, int32 TeamBCount, int32 TeamCCount, int32 NeutralCount);
-
-	UFUNCTION()
-	void HandlePlayerRespawnCountdownChanged(int32 RemainingSeconds);
+	void HandleTerritoryStandingsChanged(FIFTerritoryStandingsSnapshot Snapshot);
 
 	UFUNCTION()
 	void HandlePlayerRespawnStateChanged(FIFPlayerRespawnState State);

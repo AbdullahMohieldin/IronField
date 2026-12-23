@@ -16,7 +16,7 @@ class AIFUnitCharacter;
 class UIFCommanderPersonalityDataAsset;
 
 /**
- * Commander AI controller (Stage 3a Brain + Stage 3b Base Builder + Stage 3c Squad Tactics & Hero Combat):
+ * Commander AI controller (Strategic Brain, Base Builder, Squad Tactics & Hero Combat):
  * - Zero idle tick; runs utility scoring on a configurable timer (~3.0s) plus throttled event delegates.
  * - Executes base building (Barracks, Expand, Fortify), army recruitment, and Escort/Main squad orders
  *   via UIFSquadCommandSubsystem, plus bounded hero combat with retreat hysteresis and Last Stand.
@@ -156,7 +156,7 @@ private:
 	TArray<FDefensiveSectorSample> RecentSectorDamageSamples;
 	TMap<TWeakObjectPtr<AIFGateDoor>, double> GateLastToggleTimeSeconds;
 
-	// Stage 3c Squad Dispatch & Hero State
+	// Squad Dispatch & Hero State
 	TArray<TWeakObjectPtr<AIFUnitCharacter>> LastEscortUnits;
 	EIFCommanderIntent LastDispatchedIntent = EIFCommanderIntent::None;
 	FVector LastDispatchedObjectiveLoc = FVector::ZeroVector;
@@ -183,7 +183,7 @@ private:
 	double ExpandBackoffUntilSeconds = -1000.0;
 	double FortifyBackoffUntilSeconds = -1000.0;
 
-	// Adaptive siege memory (Issue 3): escalates wave size after repelled assaults against walled bases.
+	// Adaptive siege memory: escalates wave size after repelled assaults against walled bases.
 	int32 ConsecutiveFailedAssaults = 0;
 	int32 ActiveAssaultWavePeakUnits = 0;
 	int32 ActiveAssaultEnemyDefenseCount = 0;

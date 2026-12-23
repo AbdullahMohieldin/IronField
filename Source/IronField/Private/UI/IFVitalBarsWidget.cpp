@@ -265,19 +265,8 @@ void UIFVitalBarsWidget::BindTerritoryState()
 			BoundGameState = GS;
 			if (IsValid(TerritoryStripBorder))
 			{
-				GS->OnTerritoryCountsChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
-				TMap<uint8, int32> CountsByTeam;
-				GS->GetTerritoryCountsByTeam(CountsByTeam);
-				HandleTerritoryCountsChanged(
-					CountsByTeam.FindRef(IFTeamIds::TeamA),
-					CountsByTeam.FindRef(IFTeamIds::TeamB),
-					CountsByTeam.FindRef(IFTeamIds::TeamC),
-					CountsByTeam.FindRef(IFTeamIds::Neutral));
-			}
-			if (IsValid(RespawnBannerBorder))
-			{
-				GS->OnPlayerRespawnCountdownChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged);
-				HandlePlayerRespawnCountdownChanged(GS->GetPlayerRespawnCountdownSeconds());
+				GS->OnTerritoryStandingsChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandleTerritoryStandingsChanged);
+				HandleTerritoryStandingsChanged(GS->GetTerritoryStandingsSnapshot());
 			}
 			GS->OnPlayerRespawnStateChanged.AddUniqueDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnStateChanged);
 			HandlePlayerRespawnStateChanged(GS->GetPlayerRespawnState());
@@ -289,17 +278,10 @@ void UIFVitalBarsWidget::UnbindTerritoryState()
 {
 	if (AIFGameState* const GS = BoundGameState.Get())
 	{
-		GS->OnTerritoryCountsChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandleTerritoryCountsChanged);
-		GS->OnPlayerRespawnCountdownChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged);
+		GS->OnTerritoryStandingsChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandleTerritoryStandingsChanged);
 		GS->OnPlayerRespawnStateChanged.RemoveDynamic(this, &UIFVitalBarsWidget::HandlePlayerRespawnStateChanged);
 	}
 	BoundGameState.Reset();
-}
-
-void UIFVitalBarsWidget::HandlePlayerRespawnCountdownChanged(int32 RemainingSeconds)
-{
-	LastRespawnState.RemainingSeconds = RemainingSeconds;
-	ApplyRespawnBannerFromState();
 }
 
 void UIFVitalBarsWidget::HandlePlayerRespawnStateChanged(FIFPlayerRespawnState State)
@@ -326,8 +308,27 @@ void UIFVitalBarsWidget::ApplyRespawnBannerFromState()
 	RefreshInteractionPromptVisibility();
 }
 
-void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 TeamACount, int32 TeamBCount, int32 TeamCCount, int32 NeutralCount)
+void UIFVitalBarsWidget::HandleTerritoryStandingsChanged(FIFTerritoryStandingsSnapshot Snapshot)
 {
+	int32 TeamACount = 0;
+	int32 TeamBCount = 0;
+	int32 TeamCCount = 0;
+	for (const FIFTerritoryFactionStanding& Row : Snapshot.Factions)
+	{
+		if (Row.TeamId == IFTeamIds::TeamA)
+		{
+			TeamACount = Row.OwnedCount;
+		}
+		else if (Row.TeamId == IFTeamIds::TeamB)
+		{
+			TeamBCount = Row.OwnedCount;
+		}
+		else if (Row.TeamId == IFTeamIds::TeamC)
+		{
+			TeamCCount = Row.OwnedCount;
+		}
+	}
+
 	if (IsValid(TeamATerritoryCountText))
 	{
 		TeamATerritoryCountText->SetText(FText::AsNumber(TeamACount));
@@ -342,12 +343,11 @@ void UIFVitalBarsWidget::HandleTerritoryCountsChanged(int32 TeamACount, int32 Te
 	}
 	if (IsValid(NeutralTerritoryCountText))
 	{
-		NeutralTerritoryCountText->SetText(FText::AsNumber(NeutralCount));
+		NeutralTerritoryCountText->SetText(FText::AsNumber(Snapshot.NeutralCount));
 	}
 	if (IsValid(TerritoryStripBorder))
 	{
-		const bool bHasTerritories = (TeamACount + TeamBCount + TeamCCount + NeutralCount) > 0;
-		TerritoryStripBorder->SetVisibility(bHasTerritories ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		TerritoryStripBorder->SetVisibility(Snapshot.TotalCount > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 

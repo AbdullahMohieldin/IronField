@@ -7,7 +7,6 @@
 #include "IFProjectile.generated.h"
 
 class AController;
-class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
@@ -30,7 +29,7 @@ struct IRONFIELD_API FIFProjectileInitParams
 	float StructureDamageMultiplier = 1.f;
 	float SplashRadiusCm = 0.f;
 	FVector LaunchVelocity = FVector::ZeroVector;
-	float GravityScale = 0.f;
+	float GravityScale = -1.f;
 	float MaxLifeSpanSeconds = 0.f;
 	FVector VisualScaleOverride = FVector::ZeroVector;
 };
@@ -164,6 +163,9 @@ private:
 		UPrimitiveComponent* OtherComp,
 		FVector NormalImpulse,
 		const FHitResult& Hit);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> DefaultBoltMaterial;
 
 	TWeakObjectPtr<AActor> FiringOwner;
 	TWeakObjectPtr<AController> FiringInstigatorController;

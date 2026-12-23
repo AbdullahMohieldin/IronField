@@ -24,6 +24,7 @@
 #include "NiagaraSystem.h"
 #include "Particles/ParticleSystem.h"
 #include "Stats/IFHealthComponent.h"
+#include "Stats/IFStaminaComponent.h"
 #include "TimerManager.h"
 
 const FName AIFBaseCharacter::CombatComponentName(TEXT("Combat"));
@@ -34,6 +35,7 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	PrimaryActorTick.bCanEverTick = false;
 
 	HealthComponent = CreateDefaultSubobject<UIFHealthComponent>(TEXT("Health"));
+	StaminaComponent = CreateDefaultSubobject<UIFStaminaComponent>(TEXT("Stamina"));
 	CombatComponent = CreateOptionalDefaultSubobject<UIFCombatComponent>(CombatComponentName);
 
 	if (UCapsuleComponent* const Capsule = GetCapsuleComponent())
@@ -45,9 +47,6 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
 		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
@@ -71,6 +70,164 @@ float AIFBaseCharacter::GetTeamMoveSpeedMultiplier() const
 		}
 	}
 	return 1.f;
+}
+
+void AIFBaseCharacter::EnterSlowTerrainVolume(const AActor* VolumeActor, float SpeedMultiplier)
+{
+	if (!IsValid(VolumeActor) || IsDead())
+	{
+		return;
+	}
+	const float ClampedMult = FMath::Clamp(SpeedMultiplier, 0.1f, 1.f);
+	ActiveSlowTerrainVolumes.Add(VolumeActor, ClampedMult);
+	HandleSlowTerrainMultiplierChanged();
+}
+
+void AIFBaseCharacter::LeaveSlowTerrainVolume(const AActor* VolumeActor)
+{
+	if (!VolumeActor)
+	{
+		return;
+	}
+	if (ActiveSlowTerrainVolumes.Remove(VolumeActor) > 0)
+	{
+		HandleSlowTerrainMultiplierChanged();
+	}
+}
+
+void AIFBaseCharacter::ClearSlowTerrainVolumes()
+{
+	if (!ActiveSlowTerrainVolumes.IsEmpty())
+	{
+		ActiveSlowTerrainVolumes.Reset();
+		HandleSlowTerrainMultiplierChanged();
+	}
+}
+
+float AIFBaseCharacter::GetSlowTerrainSpeedMultiplier() const
+{
+	if (ActiveSlowTerrainVolumes.IsEmpty())
+	{
+		return 1.f;
+	}
+
+	float LowestMult = 1.f;
+	for (auto It = ActiveSlowTerrainVolumes.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		LowestMult = FMath::Min(LowestMult, It.Value());
+	}
+	return LowestMult;
+}
+
+void AIFBaseCharacter::EnterStealthForestZone(const AActor* ZoneActor)
+{
+	if (!IsValid(ZoneActor) || IsDead())
+	{
+		return;
+	}
+	ActiveStealthForestZones.FindOrAdd(ZoneActor) = 0u;
+	RefreshStealthVisuals();
+}
+
+void AIFBaseCharacter::LeaveStealthForestZone(const AActor* ZoneActor)
+{
+	if (!ZoneActor)
+	{
+		return;
+	}
+	if (ActiveStealthForestZones.Remove(ZoneActor) > 0)
+	{
+		RefreshStealthVisuals();
+	}
+}
+
+void AIFBaseCharacter::ClearStealthForestZones()
+{
+	ActiveStealthForestZones.Reset();
+	CombatRevealEndTimeSeconds = -1.0;
+	RefreshStealthVisuals();
+}
+
+void AIFBaseCharacter::SetStealthZoneProximityRevealMask(const AActor* ZoneActor, uint32 EnemyTeamMask)
+{
+	if (!IsValid(ZoneActor))
+	{
+		return;
+	}
+	if (uint32* const Existing = ActiveStealthForestZones.Find(ZoneActor))
+	{
+		*Existing = EnemyTeamMask;
+	}
+	RefreshStealthVisuals();
+}
+
+void AIFBaseCharacter::NotifyCombatReveal(float DurationSeconds)
+{
+	if (const UWorld* const World = GetWorld())
+	{
+		const double NewEnd = World->GetTimeSeconds() + static_cast<double>(FMath::Max(DurationSeconds, 0.5f));
+		if (NewEnd > CombatRevealEndTimeSeconds)
+		{
+			CombatRevealEndTimeSeconds = NewEnd;
+		}
+	}
+	RefreshStealthVisuals();
+}
+
+bool AIFBaseCharacter::IsHiddenFromTeam(FGenericTeamId ObservingTeam) const
+{
+	if (!IsAlive() || ActiveStealthForestZones.IsEmpty())
+	{
+		return false;
+	}
+
+	const uint8 ObserverRaw = ObservingTeam.GetId();
+	if (ObserverRaw == TeamID.GetId() || ObserverRaw == IFTeamIds::Neutral || ObserverRaw >= 32)
+	{
+		return false;
+	}
+
+	if (const UWorld* const World = GetWorld())
+	{
+		if (CombatRevealEndTimeSeconds > 0.0 && World->GetTimeSeconds() < CombatRevealEndTimeSeconds)
+		{
+			return false;
+		}
+	}
+
+	const uint32 ObserverBit = (1u << ObserverRaw);
+	bool bHasValidZone = false;
+	for (auto It = ActiveStealthForestZones.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		bHasValidZone = true;
+		if ((It.Value() & ObserverBit) != 0u)
+		{
+			return false;
+		}
+	}
+	return bHasValidZone;
+}
+
+void AIFBaseCharacter::RefreshStealthVisuals()
+{
+	// Never hide the player's own TeamA units from the local player; hide ambushing enemy teams when stealthed from TeamA.
+	const bool bShouldHide = (TeamID.GetId() != IFTeamIds::TeamA)
+		&& IsHiddenFromTeam(FGenericTeamId(IFTeamIds::TeamA));
+	if (bShouldHide != bIsVisuallyHiddenFromLocalPlayer)
+	{
+		bIsVisuallyHiddenFromLocalPlayer = bShouldHide;
+		SetActorHiddenInGame(bShouldHide);
+	}
 }
 
 void AIFBaseCharacter::SetGenericTeamId(const FGenericTeamId& InTeamID)
@@ -100,7 +257,8 @@ ETeamAttitude::Type AIFBaseCharacter::GetTeamAttitudeTowards(const AActor& Other
 
 FVector AIFBaseCharacter::GetCrowdAgentLocation() const
 {
-	return GetCharacterMovement()->GetActorFeetLocation();
+	const UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	return IsValid(Movement) ? Movement->GetActorFeetLocation() : GetActorLocation();
 }
 
 FVector AIFBaseCharacter::GetCrowdAgentVelocity() const
@@ -110,12 +268,21 @@ FVector AIFBaseCharacter::GetCrowdAgentVelocity() const
 
 void AIFBaseCharacter::GetCrowdAgentCollisions(float& CylinderRadius, float& CylinderHalfHeight) const
 {
-	GetCapsuleComponent()->GetScaledCapsuleSize(CylinderRadius, CylinderHalfHeight);
+	if (const UCapsuleComponent* const Capsule = GetCapsuleComponent(); IsValid(Capsule))
+	{
+		Capsule->GetScaledCapsuleSize(CylinderRadius, CylinderHalfHeight);
+	}
+	else
+	{
+		CylinderRadius = 0.f;
+		CylinderHalfHeight = 0.f;
+	}
 }
 
 float AIFBaseCharacter::GetCrowdAgentMaxSpeed() const
 {
-	return GetCharacterMovement()->GetMaxSpeed();
+	const UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	return IsValid(Movement) ? Movement->GetMaxSpeed() : 0.f;
 }
 
 void AIFBaseCharacter::BeginPlay()
@@ -145,13 +312,13 @@ void AIFBaseCharacter::BeginPlay()
 void AIFBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearLocalHitstop();
-	if (UWorld* const World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
-	}
+	ActiveSlowTerrainVolumes.Reset();
+	ActiveStealthForestZones.Reset();
+	CombatRevealEndTimeSeconds = -1.0;
 
 	if (UWorld* const World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
 		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
 			Registry->UnregisterCharacter(this);
@@ -170,11 +337,6 @@ void AIFBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-ECollisionChannel AIFBaseCharacter::GetCapsuleCollisionChannel() const
-{
-	return IFCollision::GetTeamPawnChannel(TeamID);
-}
-
 void AIFBaseCharacter::ApplyTeamCollisionResponses()
 {
 	if (bHasDied || IsDead())
@@ -185,9 +347,6 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
 		MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Ignore);
-		MeshComp->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Ignore);
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		MeshComp->SetCanEverAffectNavigation(false);
 		// Invalidate VSM shadow cache pages every frame and expand bounds to cover extended sword/axe swing arcs.
@@ -201,8 +360,7 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 		return;
 	}
 
-	const ECollisionChannel OwnChannel = GetCapsuleCollisionChannel();
-	Capsule->SetCollisionObjectType(OwnChannel);
+	Capsule->SetCollisionObjectType(ECC_Pawn);
 	Capsule->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Capsule->SetGenerateOverlapEvents(true);
 	Capsule->SetCanEverAffectNavigation(false);
@@ -213,18 +371,54 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	Capsule->SetCollisionResponseToChannel(IFCollision::Damageable, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-
-	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Block);
-	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Block);
-	Capsule->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	Capsule->CanCharacterStepUpOn = ECB_No;
 	Capsule->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
 }
 
+void AIFBaseCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+
+	const UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	if (!IsValid(Movement))
+	{
+		return;
+	}
+
+	if (Movement->MovementMode == MOVE_Falling && PrevMovementMode != MOVE_Falling)
+	{
+		FallStartZ = GetActorLocation().Z;
+		bTrackingFallStartZ = true;
+	}
+	else if (Movement->MovementMode != MOVE_Falling && PrevMovementMode != MOVE_Falling)
+	{
+		bTrackingFallStartZ = false;
+	}
+}
+
 void AIFBaseCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
+
+	if (bTrackingFallStartZ && IsAlive() && IsValid(HealthComponent))
+	{
+		const float DropCm = FallStartZ - GetActorLocation().Z;
+		if (DropCm > 360.f)
+		{
+			const float MaxHP = HealthComponent->GetMaxHealth();
+			const float FallPct = (DropCm <= 450.f)
+				? FMath::Lerp(0.05f, 0.20f, (DropCm - 360.f) / 90.f)
+				: FMath::Lerp(0.20f, 0.70f, FMath::Clamp((DropCm - 450.f) / 450.f, 0.f, 1.f));
+			const float RawFallDamage = MaxHP * FallPct;
+			const float ClampedDamage = FMath::Min(RawFallDamage, FMath::Max(0.f, HealthComponent->GetCurrentHealth() - 1.f));
+			if (ClampedDamage > 0.f)
+			{
+				HealthComponent->ApplyDamage(ClampedDamage, nullptr);
+			}
+		}
+	}
+	bTrackingFallStartZ = false;
 
 	if (IsDead())
 	{
@@ -293,10 +487,8 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 	const bool bIsHeavyStagger = DamageEvent.DamageTypeClass != nullptr
 		&& DamageEvent.DamageTypeClass->IsChildOf(UIFHeavyMeleeDamageType::StaticClass());
 
-	const float EffectiveDamage = DamageAmount;
-
-	Super::TakeDamage(EffectiveDamage, DamageEvent, EventInstigator, DamageCauser);
-	const float ActualDamage = HealthComponent->ApplyDamage(EffectiveDamage, InstigatorActor);
+	Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
+	const float ActualDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
 
 	if (ActualDamage > 0.f && IsAlive())
 	{
@@ -320,11 +512,13 @@ void AIFBaseCharacter::HandleDeath(AActor*)
 		return;
 	}
 	bHasDied = true;
+	bRespawnMovementLocked = false;
 
 	ClearLocalHitstop();
 
 	if (UWorld* const World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
 		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
 			Registry->UnregisterCharacter(this);
@@ -351,6 +545,8 @@ void AIFBaseCharacter::HandleDeath(AActor*)
 		}
 	}
 
+	ClearSlowTerrainVolumes();
+	ClearStealthForestZones();
 	StopMovementForDeath();
 	DisableCollisionForDeath();
 	OnDeathStarted();
@@ -406,7 +602,16 @@ void AIFBaseCharacter::DisableCollisionForDeath()
 void AIFBaseCharacter::RestoreAliveState()
 {
 	bHasDied = false;
+	bRespawnMovementLocked = false;
+	bTrackingFallStartZ = false;
+	FallStartZ = 0.f;
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);
+	}
 	ClearLocalHitstop();
+	ClearSlowTerrainVolumes();
+	ClearStealthForestZones();
 	LastDamageDirection = FVector::ZeroVector;
 
 	const AIFBaseCharacter* const DefaultChar = GetClass()->GetDefaultObject<AIFBaseCharacter>();
@@ -446,7 +651,7 @@ void AIFBaseCharacter::RestoreAliveState()
 		}
 	}
 
-	// Re-apply runtime team pawn channel and faction responses (TeamA/TeamB heroes and units share the same model).
+	// Re-apply runtime capsule collision responses after restoring CDO defaults.
 	ApplyTeamCollisionResponses();
 
 	if (UWorld* const World = GetWorld())

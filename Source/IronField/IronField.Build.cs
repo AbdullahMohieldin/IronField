@@ -18,6 +18,7 @@ public class IronField : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"EngineSettings",
 			"InputCore",
 			"Slate",
 			"SlateCore",

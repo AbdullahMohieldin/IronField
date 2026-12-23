@@ -1083,11 +1083,11 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 				}
 			}
 		}
-		else if (StructType == EIFStructureType::Farm)
+		else if (StructType == EIFStructureType::GoldMine)
 		{
 			++OutSnapshot.FriendlySupplyBayCount;
 		}
-		else if (StructType == EIFStructureType::GoldMine)
+		else if (StructType == EIFStructureType::PowerExtractor)
 		{
 			++OutSnapshot.FriendlyPowerExtractorCount;
 		}
@@ -1171,6 +1171,10 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		{
 			if (const AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(Char))
 			{
+				if (UnitChar->IsWorkerUnit())
+				{
+					continue;
+				}
 				++OutSnapshot.FriendlyCombatUnits;
 				switch (UnitChar->GetUnitRole())
 				{
@@ -2691,7 +2695,7 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 			*CurrentDecision.Reason);
 	}
 
-	// Stage 3c tactical dispatch (Escort + Main Force + optional SplitRaid + shared Hero objective).
+	// Tactical dispatch (Escort + Main Force + optional SplitRaid + shared Hero objective).
 	if (CurrentDecision.IsValid())
 	{
 		const FIFCommanderTacticalPlan Plan = ResolveTacticalPlan(
@@ -2709,7 +2713,7 @@ void AIFCommanderAIController::EvaluateAndExecuteStrategy(bool bEventTriggered)
 		UpdateDynamicGateControls();
 	}
 
-	// Stage 3b + 3a Decoupled Base Management (runs concurrently alongside tactical commanding).
+	// Decoupled Base Management (runs concurrently alongside tactical commanding).
 	if (Snapshot.FriendlyKeepCount > 0 && Snapshot.FriendlyBarracksCount == 0)
 	{
 		FIFCommanderBuildFailure FailureReason;

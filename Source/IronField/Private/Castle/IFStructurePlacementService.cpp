@@ -12,7 +12,7 @@
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
-#include "Core/IFGameTypes.h"
+#include "Components/PrimitiveComponent.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -112,7 +112,11 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 			+ FVector2D(Box.HalfExtent.X, Box.HalfExtent.Y).Size();
 		FootprintRadius = FMath::Max(FootprintRadius, CornerRadius);
 	}
-	const float MaxSearchRadius = FMath::Min(1800.f, FootprintRadius + 700.f);
+
+	// Clean directional exit fan (8 directions x 3 distances outside footprint + capsule clearance).
+	constexpr int32 NumDirections = 8;
+	constexpr float DistanceOffsetsCm[3] = { 0.f, 120.f, 260.f };
+	constexpr float AngleOffsetsDeg[NumDirections] = { 0.f, 45.f, -45.f, 90.f, -90.f, 135.f, -135.f, 180.f };
 
 	TArray<FNudgeRequest> Requests;
 	for (AActor* const Pawn : Pawns)
@@ -127,17 +131,21 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 			continue;
 		}
 
-		const float BaseAngle = FMath::Atan2(PawnLocation.Y - Location.Y, PawnLocation.X - Location.X);
+		const FVector2D OutDir2D(PawnLocation.X - Location.X, PawnLocation.Y - Location.Y);
+		const float BaseAngle = OutDir2D.IsNearlyZero() ? 0.f : FMath::Atan2(OutDir2D.Y, OutDir2D.X);
+		const float BaseExitDist = FootprintRadius + Radius + 28.f;
+
 		bool bFound = false;
 		FVector DestinationFeet = Feet;
-		for (float RingRadius = 100.f; RingRadius <= MaxSearchRadius && !bFound; RingRadius += 60.f)
+		for (float DistOffset : DistanceOffsetsCm)
 		{
-			for (int32 Step = 0; Step < 24 && !bFound; ++Step)
+			const float ExitDist = BaseExitDist + DistOffset;
+			for (float AngleOffsetDeg : AngleOffsetsDeg)
 			{
-				const float Angle = BaseAngle + FMath::DegreesToRadians(static_cast<float>(Step) * 15.f);
+				const float Angle = BaseAngle + FMath::DegreesToRadians(AngleOffsetDeg);
 				const FVector Candidate(
-					Feet.X + FMath::Cos(Angle) * RingRadius,
-					Feet.Y + FMath::Sin(Angle) * RingRadius,
+					Location.X + FMath::Cos(Angle) * ExitDist,
+					Location.Y + FMath::Sin(Angle) * ExitDist,
 					Feet.Z);
 				FNavLocation Projected;
 				if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(200.f, 200.f, 350.f)))
@@ -155,25 +163,12 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 				bool bClear = true;
 				if (IsValid(Capsule))
 				{
-					TArray<FOverlapResult> Overlaps;
-					if (World->OverlapMultiByObjectType(
-						Overlaps,
+					bClear = !World->OverlapAnyTestByObjectType(
 						Center,
 						FQuat::Identity,
-						IFCollision::MakePawnObjectQueryParams(),
+						FCollisionObjectQueryParams(ECC_Pawn),
 						Capsule->GetCollisionShape(),
-						QueryParams))
-					{
-						for (const FOverlapResult& Overlap : Overlaps)
-						{
-							const AActor* const HitActor = Overlap.GetActor();
-							if (IsValid(HitActor) && HitActor != Pawn)
-							{
-								bClear = false;
-								break;
-							}
-						}
-					}
+						QueryParams);
 				}
 				if (!bClear)
 				{
@@ -182,6 +177,11 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 
 				DestinationFeet = Projected.Location;
 				bFound = true;
+				break;
+			}
+			if (bFound)
+			{
+				break;
 			}
 		}
 
@@ -230,22 +230,12 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 }
 
 AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
-	UWorld* World,
-	FGenericTeamId TeamId,
-	UIFStructureDataAsset* StructureData,
-	const FVector& Location,
-	float YawDegrees,
-	EIFPlacementInvalidReason& OutInvalidReason,
-	AIFStructure* HostStructure,
-	const FIFSnapResult* PreSolvedSnap,
-	const AActor* GroundActor,
-	const FVector& GroundNormal,
-	const AIFPlacementGhost* PlacementGhost,
-	AActor* PlayerPawn,
-	bool bRequireHeroInTerritory,
-	float MaxPlacementSlopeDegrees)
+	const FIFStructurePlacementRequest& Request,
+	EIFPlacementInvalidReason& OutInvalidReason)
 {
 	OutInvalidReason = EIFPlacementInvalidReason::None;
+	UWorld* const World = Request.World;
+	UIFStructureDataAsset* const StructureData = Request.StructureData;
 	if (!IsValid(World) || !IsValid(StructureData))
 	{
 		OutInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
@@ -253,69 +243,71 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 	}
 
 	FIFSnapResult LocalSnap;
-	const FIFSnapResult* CandidateSnap = PreSolvedSnap;
+	const FIFSnapResult* CandidateSnap = Request.PreSolvedSnap;
 	if (CandidateSnap == nullptr)
 	{
-		LocalSnap.bSnapped = IsValid(HostStructure);
-		LocalSnap.Location = Location;
-		LocalSnap.YawDegrees = YawDegrees;
-		LocalSnap.HostStructure = HostStructure;
+		LocalSnap.bSnapped = IsValid(Request.HostStructure);
+		LocalSnap.Location = Request.Location;
+		LocalSnap.YawDegrees = Request.YawDegrees;
+		LocalSnap.HostStructure = Request.HostStructure;
 		CandidateSnap = &LocalSnap;
 	}
 
-	const AActor* ResolvedGroundActor = GroundActor;
-	FVector ResolvedGroundNormal = GroundNormal;
-	if (!IsValid(ResolvedGroundActor) && !CandidateSnap->bSnapped)
+	AIFTerritory* ValidTerritory = Request.PreValidatedTerritory;
+	if (!IsValid(ValidTerritory))
 	{
-		FCollisionObjectQueryParams GroundParams;
-		GroundParams.AddObjectTypesToQuery(ECC_WorldStatic);
-		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFSharedPlaceGroundCheck), false);
-		if (IsValid(PlacementGhost))
+		const AActor* ResolvedGroundActor = Request.GroundActor;
+		const UPrimitiveComponent* ResolvedGroundComponent = nullptr;
+		FVector ResolvedGroundNormal = Request.GroundNormal;
+		if (!IsValid(ResolvedGroundActor) && !CandidateSnap->bSnapped)
 		{
-			QueryParams.AddIgnoredActor(PlacementGhost);
+			FHitResult GroundHit;
+			if (IFBuildingSnapInternal::TraceBuildGround(
+				World,
+				FVector(CandidateSnap->Location.X, CandidateSnap->Location.Y, CandidateSnap->Location.Z + 250.f),
+				FVector(CandidateSnap->Location.X, CandidateSnap->Location.Y, CandidateSnap->Location.Z - 400.f),
+				FName(TEXT("IFSharedPlaceGroundCheck")),
+				Request.PlacementGhost,
+				nullptr,
+				GroundHit))
+			{
+				ResolvedGroundActor = GroundHit.GetActor();
+				ResolvedGroundComponent = GroundHit.GetComponent();
+				ResolvedGroundNormal = GroundHit.ImpactNormal;
+			}
 		}
 
-		FHitResult GroundHit;
-		const FVector TraceStart(CandidateSnap->Location.X, CandidateSnap->Location.Y, CandidateSnap->Location.Z + 250.f);
-		const FVector TraceEnd(CandidateSnap->Location.X, CandidateSnap->Location.Y, CandidateSnap->Location.Z - 400.f);
-		if (World->LineTraceSingleByObjectType(GroundHit, TraceStart, TraceEnd, GroundParams, QueryParams))
+		FIFSnapSolverScratch Scratch;
+		FIFBuildingSnapSolver::GatherAliveStructures(
+			World,
+			Request.TeamId,
+			nullptr,
+			Scratch.AllAliveStructures,
+			Scratch.FriendlyStructures);
+
+		FIFPlacementValidationContext ValidationCtx;
+		ValidationCtx.World = World;
+		ValidationCtx.Data = StructureData;
+		ValidationCtx.Candidate = CandidateSnap;
+		ValidationCtx.PlayerPawn = Request.PlayerPawn;
+		ValidationCtx.GroundActor = ResolvedGroundActor;
+		ValidationCtx.GroundComponent = ResolvedGroundComponent;
+		ValidationCtx.GroundNormal = ResolvedGroundNormal;
+		ValidationCtx.MaxPlacementSlopeDegrees = Request.MaxPlacementSlopeDegrees;
+		ValidationCtx.BuilderTeamId = Request.TeamId;
+		ValidationCtx.bRequireHeroInTerritory = Request.bRequireHeroInTerritory;
+		ValidationCtx.RelocatingStructure = nullptr;
+		ValidationCtx.PlacementGhost = Request.PlacementGhost;
+
+		if (!FIFBuildingSnapSolver::ValidatePlacement(
+			ValidationCtx,
+			Scratch.AllAliveStructures,
+			Scratch,
+			ValidTerritory,
+			OutInvalidReason))
 		{
-			ResolvedGroundActor = GroundHit.GetActor();
-			ResolvedGroundNormal = GroundHit.ImpactNormal;
+			return nullptr;
 		}
-	}
-
-	FIFSnapSolverScratch Scratch;
-	FIFBuildingSnapSolver::GatherAliveStructures(
-		World,
-		TeamId,
-		nullptr,
-		Scratch.AllAliveStructures,
-		Scratch.FriendlyStructures);
-
-	FIFPlacementValidationContext ValidationCtx;
-	ValidationCtx.World = World;
-	ValidationCtx.Data = StructureData;
-	ValidationCtx.Candidate = CandidateSnap;
-	ValidationCtx.PlayerPawn = PlayerPawn;
-	ValidationCtx.GroundActor = ResolvedGroundActor;
-	ValidationCtx.GroundNormal = ResolvedGroundNormal;
-	ValidationCtx.MaxPlacementSlopeDegrees = MaxPlacementSlopeDegrees;
-	ValidationCtx.BuilderTeamId = TeamId;
-	ValidationCtx.bRequireHeroInTerritory = bRequireHeroInTerritory;
-	ValidationCtx.RelocatingStructure = nullptr;
-	ValidationCtx.PlacementGhost = PlacementGhost;
-
-	AIFTerritory* ValidTerritory = nullptr;
-	if (!FIFBuildingSnapSolver::ValidatePlacement(
-		ValidationCtx,
-		Scratch.AllAliveStructures,
-		Scratch,
-		ValidTerritory,
-		OutInvalidReason)
-		|| !IsValid(ValidTerritory))
-	{
-		return nullptr;
 	}
 
 	UIFEconomySubsystem* const EconomySubsystem = World->GetSubsystem<UIFEconomySubsystem>();
@@ -326,41 +318,15 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 	}
 
 	AIFStructure* SwappedWall = nullptr;
-	FIFResourceBundle NetCost = StructureCost;
-	if (CandidateSnap->bWallToGateSwap && StructureData->StructureType == EIFStructureType::Gate)
-	{
-		const AIFStructure* const SwappedWallConst = CandidateSnap->SwappedWallStructure.Get();
-		if (IsValid(SwappedWallConst) && SwappedWallConst->IsStructureAlive()
-			&& SwappedWallConst->GetStructureType() == EIFStructureType::WallSegment
-			&& SwappedWallConst->GetGenericTeamId() == TeamId)
-		{
-			if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
-			{
-				TArray<AIFStructure*> AllStructures;
-				Registry->GetAllStructures(AllStructures);
-				for (AIFStructure* const Struct : AllStructures)
-				{
-					if (Struct == SwappedWallConst)
-					{
-						SwappedWall = Struct;
-						break;
-					}
-				}
-			}
-			if (IsValid(SwappedWall))
-			{
-				FIFResourceBundle WallCost;
-				if (IsValid(EconomySubsystem))
-				{
-					WallCost = EconomySubsystem->ResolveStructureCost(SwappedWall->GetStructureType(), SwappedWall->GetStructureData());
-				}
-				NetCost.Supplies = FMath::Max(0, StructureCost.Supplies - WallCost.Supplies);
-				NetCost.Power = FMath::Max(0, StructureCost.Power - WallCost.Power);
-			}
-		}
-	}
+	const FIFResourceBundle NetCost = IFBuildingSnapInternal::ComputeWallToGateSwapNetCost(
+		EconomySubsystem,
+		StructureData,
+		*CandidateSnap,
+		Request.TeamId,
+		StructureCost,
+		&SwappedWall);
 
-	if (IsValid(EconomySubsystem) && !EconomySubsystem->CanAffordBundle(TeamId.GetId(), NetCost))
+	if (IsValid(EconomySubsystem) && !EconomySubsystem->CanAffordBundle(Request.TeamId.GetId(), NetCost))
 	{
 		OutInvalidReason = EIFPlacementInvalidReason::InsufficientResources;
 		return nullptr;
@@ -374,7 +340,7 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 
 	if (IsValid(EconomySubsystem) && !NetCost.IsZero())
 	{
-		if (!EconomySubsystem->SpendBundle(TeamId.GetId(), NetCost))
+		if (!EconomySubsystem->SpendBundle(Request.TeamId.GetId(), NetCost))
 		{
 			OutInvalidReason = EIFPlacementInvalidReason::InsufficientResources;
 			return nullptr;
@@ -392,35 +358,34 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 	{
 		if (IsValid(EconomySubsystem) && !NetCost.IsZero())
 		{
-			EconomySubsystem->AddBundle(TeamId.GetId(), NetCost);
+			EconomySubsystem->AddBundle(Request.TeamId.GetId(), NetCost);
 		}
 		OutInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
 		return nullptr;
 	}
 
-	// InitializeStructure and SetHostStructure must run before FinishSpawning because AIFStructure::BeginPlay reads data, team, and territory.
-	NewStructure->InitializeStructure(StructureData, TeamId, ValidTerritory, true);
-	if (IsValid(HostStructure) && !IsValid(SwappedWall))
+	// InitializeStructure and SetHostStructure/SetSupportWall must run before FinishSpawning because AIFStructure::BeginPlay reads data, team, and territory.
+	NewStructure->InitializeStructure(StructureData, Request.TeamId, ValidTerritory, true);
+	AIFStructure* const ResolvedHost = IsValid(Request.HostStructure)
+		? Request.HostStructure
+		: CandidateSnap->HostStructure.Get();
+	if (IsValid(ResolvedHost) && !IsValid(SwappedWall))
 	{
-		NewStructure->SetHostStructure(HostStructure);
+		if (StructureData->StructureType == EIFStructureType::WallStairs)
+		{
+			NewStructure->SetSupportWall(ResolvedHost);
+		}
+		else if (IsValid(Request.HostStructure))
+		{
+			NewStructure->SetHostStructure(Request.HostStructure);
+		}
 	}
-	NudgeFriendlyPawnsOutOfFootprint(World, TeamId, StructureData, CandidateSnap->Location, CandidateSnap->YawDegrees, PlayerPawn);
+	NudgeFriendlyPawnsOutOfFootprint(World, Request.TeamId, StructureData, CandidateSnap->Location, CandidateSnap->YawDegrees, Request.PlayerPawn);
 	NewStructure->FinishSpawning(SpawnTransform);
 
 	if (IsValid(SwappedWall) && SwappedWall->IsStructureAlive())
 	{
-		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
-		{
-			TArray<AIFStructure*> AllStructures;
-			Registry->GetAllStructures(AllStructures);
-			for (AIFStructure* const Struct : AllStructures)
-			{
-				if (IsValid(Struct) && Struct != NewStructure && Struct->GetHostStructure() == SwappedWall)
-				{
-					Struct->SetHostStructure(nullptr);
-				}
-			}
-		}
+		SwappedWall->ClearAttachedDependents();
 		SwappedWall->CollapseStructure(nullptr);
 	}
 	return NewStructure;

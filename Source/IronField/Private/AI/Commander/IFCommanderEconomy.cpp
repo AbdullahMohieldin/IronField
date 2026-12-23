@@ -18,8 +18,9 @@ const TCHAR* FIFCommanderEconomyEvaluator::ResourceTypeToString(EIFResourceType 
 {
 	switch (Type)
 	{
-	case EIFResourceType::Supplies: return TEXT("Supplies");
+	case EIFResourceType::Supplies: return TEXT("Gold");
 	case EIFResourceType::Power:    return TEXT("Power");
+	case EIFResourceType::Food:     return TEXT("Food");
 	default:                        return TEXT("Unknown");
 	}
 }

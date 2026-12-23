@@ -7,19 +7,28 @@
 #include "IFBuildPaletteWidget.generated.h"
 
 class UBorder;
+class UButton;
+class UHorizontalBox;
 class UIFBuildCardWidget;
 class UIFStructureDataAsset;
 class UIFUIStyleDataAsset;
 class UTextBlock;
 class UUniformGridPanel;
 
+UENUM(BlueprintType)
+enum class EIFBuildCategory : uint8
+{
+	Defense,
+	Economy,
+	Siege
+};
+
 DECLARE_DELEGATE_OneParam(FOnIFBuildPaletteStructureSelected, UIFStructureDataAsset*);
 
 /**
- * Dock Index 0: compact bottom-left build shelf.
- * Designers author a 4-column UUniformGridPanel (Row 1: Keep / Wall / Bastion / Gate,
- * Row 2: Guard Tower / Barracks / Supply Bay / Extractor). Cards are instantiated once per
- * buildable-list change and reuse pooled instances so Tab toggles never rebuild the shelf.
+ * Dock Index 0: compact single-row bottom-left build shelf with 3 category tabs
+ * (Defense: Keep/Wall/Bastion/Gate/Tower/Stairs; Economy: Barracks/Gold Mine/Extractor/Farm;
+ * Siege: Battering Ram). Keeps existing BindWidget slots intact for WBP_BuildPalette.
  */
 UCLASS(Abstract)
 class IRONFIELD_API UIFBuildPaletteWidget : public UUserWidget
@@ -33,6 +42,9 @@ public:
 
 	void UpdateActiveStructure(bool bIsPlacementActive, const UIFStructureDataAsset* ActiveData);
 
+	UFUNCTION(BlueprintCallable, Category = "IronField|UI")
+	void SetActiveCategory(EIFBuildCategory Category);
+
 	/** Re-evaluates card affordability against the player's current balances. */
 	void RefreshAffordability();
 
@@ -44,6 +56,8 @@ public:
 	FOnIFBuildPaletteStructureSelected OnStructureSelected;
 
 protected:
+	virtual void NativeDestruct() override;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI")
 	TSubclassOf<UIFBuildCardWidget> BuildCardClass;
 
@@ -63,10 +77,24 @@ protected:
 	TObjectPtr<UTextBlock> VerdictPillText;
 
 private:
+	UFUNCTION()
+	void HandleDefenseTabClicked();
+
+	UFUNCTION()
+	void HandleEconomyTabClicked();
+
+	UFUNCTION()
+	void HandleSiegeTabClicked();
+
 	void HandleCardClicked(UIFStructureDataAsset* StructureData);
 	bool DoesOrderedListMatch(const TArray<TObjectPtr<UIFStructureDataAsset>>& Ordered) const;
 
-	/** Canonical shelf order so the grid rows match the documented layout regardless of asset order. */
+	void EnsureCategoryTabs();
+	void RebuildVisibleCategoryRow();
+	void RefreshCategoryTabVisuals() const;
+	static EIFBuildCategory GetStructureCategory(EIFStructureType StructureType);
+
+	/** Canonical shelf order within each category tab. */
 	static int32 GetDockOrderRank(EIFStructureType StructureType);
 
 	FIFResourceBundle ResolveCardPreviewCost(const UIFStructureDataAsset* Data) const;
@@ -75,6 +103,38 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UIFBuildCardWidget>> SpawnedCards;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> CategoryTabsRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> DefenseTabButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> EconomyTabButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> SiegeTabButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> DefenseTabFrame;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> EconomyTabFrame;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> SiegeTabFrame;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> DefenseTabLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> EconomyTabLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> SiegeTabLabel;
+
 	TArray<TWeakObjectPtr<UIFStructureDataAsset>> PopulatedAssets;
 	TWeakObjectPtr<const UIFUIStyleDataAsset> CachedStyle;
+	EIFBuildCategory ActiveCategory = EIFBuildCategory::Defense;
+	bool bTabsInjected = false;
 };

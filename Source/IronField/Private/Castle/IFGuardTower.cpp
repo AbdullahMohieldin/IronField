@@ -117,7 +117,7 @@ void AIFGuardTower::TryFireAtNearestHostile()
 
 	const FVector Origin = GetActorLocation();
 	TArray<FOverlapResult> Overlaps;
-	const FCollisionObjectQueryParams ObjectParams = IFCollision::MakePawnObjectQueryParams();
+	const FCollisionObjectQueryParams ObjectParams(ECC_Pawn);
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFGuardTowerScan), false);
 	QueryParams.AddIgnoredActor(this);
@@ -171,21 +171,23 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		Registry->GetStructuresForTeam(GetGenericTeamId(), FriendlyStructures);
 	}
 
+	FCollisionQueryParams BaseTraceParams(SCENE_QUERY_STAT(IFGuardTowerLOS), false);
+	BaseTraceParams.AddIgnoredActor(this);
+	for (const AIFStructure* const Struct : FriendlyStructures)
+	{
+		if (IsValid(Struct))
+		{
+			BaseTraceParams.AddIgnoredActor(Struct);
+		}
+	}
+
 	for (const TPair<float, AIFBaseCharacter*>& Pair : Candidates)
 	{
 		AIFBaseCharacter* const Candidate = Pair.Value;
 		const FVector CandidateChest = Candidate->GetActorLocation() + FVector(0.f, 0.f, 55.f);
 
-		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFGuardTowerLOS), false);
-		TraceParams.AddIgnoredActor(this);
+		FCollisionQueryParams TraceParams = BaseTraceParams;
 		TraceParams.AddIgnoredActor(Candidate);
-		for (const AIFStructure* const Struct : FriendlyStructures)
-		{
-			if (IsValid(Struct))
-			{
-				TraceParams.AddIgnoredActor(Struct);
-			}
-		}
 
 		FHitResult Hit;
 		if (!World->SweepSingleByChannel(

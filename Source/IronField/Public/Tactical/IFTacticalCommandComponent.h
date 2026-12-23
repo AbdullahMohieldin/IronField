@@ -13,6 +13,7 @@
 class AActor;
 class AIFBaseCharacter;
 class AIFPlayerController;
+class AIFSiegeEngine;
 class AIFUnitCharacter;
 class AIFStructure;
 class AIFTacticalCameraRig;
@@ -93,6 +94,7 @@ public:
 	void SelectUnitType(EIFUnitRole Role);
 
 	const TArray<TWeakObjectPtr<AIFUnitCharacter>>& GetSelectedUnits() const { return SelectionState.GetSelectedUnits(); }
+	const TArray<TWeakObjectPtr<AIFSiegeEngine>>& GetSelectedSiegeEngines() const { return SelectionState.GetSelectedSiegeEngines(); }
 
 	AActor* GetTacticalCameraRigActor() const;
 	UIFTacticalHUDWidget* GetTacticalHUDWidget() const { return TacticalHUDWidget; }
@@ -199,7 +201,7 @@ protected:
 
 	/** Vertical projection depth for the terrain-hugging firing arc decal (cm). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Tactical|Firing Arc", meta = (ClampMin = "100.0", DisplayName = "Firing Arc Projection Depth (cm)"))
-	float FiringArcProjectionDepthCm = 200.f;
+	float FiringArcProjectionDepthCm = 650.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|VFX")
 	TSoftObjectPtr<UParticleSystem> MoveOrderCascadeVFX;
@@ -262,7 +264,13 @@ private:
 	void HandleSelectedUnitDied(AIFBaseCharacter* DeadCharacter);
 
 	UFUNCTION()
+	void HandleSelectedSiegeDestroyed(AIFSiegeEngine* DestroyedEngine);
+
+	UFUNCTION()
 	void HandleHighlightedHostileDied(AIFBaseCharacter* DeadCharacter);
+
+	UFUNCTION()
+	void HandleHighlightedHostileSiegeDestroyed(AIFSiegeEngine* DestroyedEngine);
 
 	UFUNCTION()
 	void HandleHighlightedStructureDestroyed(AIFStructure* DestroyedStructure, AActor* KillerActor);
@@ -276,15 +284,23 @@ private:
 	void PerformSingleClickSelection();
 	void PerformMarqueeSelection(const FVector2D& StartPos, const FVector2D& EndPos);
 	void SelectVisibleUnitsOfType(AIFUnitCharacter* HitUnit);
+	void SelectVisibleSiegeEnginesOfType(AIFSiegeEngine* HitEngine);
 	void ApplyUnitSelection(const TArray<AIFUnitCharacter*>& Units, bool bAdd);
+	void ApplyMixedSelection(const TArray<AIFUnitCharacter*>& Units, const TArray<AIFSiegeEngine*>& Engines, bool bAdd);
 	void SetHighlightedHostileTarget(AIFUnitCharacter* HostileUnit);
 	void ClearHighlightedHostileTarget();
+	void SetHighlightedHostileSiegeEngine(AIFSiegeEngine* HostileEngine);
+	void ClearHighlightedHostileSiegeEngine();
 	void SetHighlightedHostileStructure(AIFStructure* HostileStructure);
 	void ClearHighlightedHostileStructure();
 	void BindUnitDeath(AIFUnitCharacter* Unit);
 	void UnbindUnitDeath(AIFUnitCharacter* Unit);
+	void BindSiegeDestroyed(AIFSiegeEngine* Engine);
+	void UnbindSiegeDestroyed(AIFSiegeEngine* Engine);
 	void BindHostileDeath(AIFUnitCharacter* Hostile);
 	void UnbindHostileDeath(AIFUnitCharacter* Hostile);
+	void BindHostileSiegeDestroyed(AIFSiegeEngine* Hostile);
+	void UnbindHostileSiegeDestroyed(AIFSiegeEngine* Hostile);
 	void BindStructureDestroyed(AIFStructure* Structure);
 	void UnbindStructureDestroyed(AIFStructure* Structure);
 	void PruneInvalidUnits();
@@ -339,6 +355,7 @@ private:
 	TSet<TObjectKey<UInputAction>> BoundInputActions;
 	FIFTacticalSelectionState SelectionState;
 	TWeakObjectPtr<AIFUnitCharacter> LastClickedUnit;
+	TWeakObjectPtr<AIFSiegeEngine> LastClickedSiegeEngine;
 	double LastUnitClickSeconds = -1.0;
 	mutable TArray<FHitResult> GroundTraceScratchHits;
 

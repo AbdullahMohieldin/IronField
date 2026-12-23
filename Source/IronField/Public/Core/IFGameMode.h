@@ -12,8 +12,8 @@ class UIFCommanderBuildCatalog;
 class UIFEconomyConfig;
 
 /**
- * Central match ruleset for IronField: Victory/Defeat evaluation, symmetric scaling Hero respawn,
- * friendly territory out-of-combat healing, and economy subsystem initialization.
+ * Match referee for IronField: evaluates territory/Keep rules, eliminations, and Hero respawns,
+ * then pushes updated state to AIFGameState.
  */
 UCLASS()
 class IRONFIELD_API AIFGameMode : public AGameModeBase
@@ -24,8 +24,9 @@ public:
 	AIFGameMode();
 
 	void EndMatch(EIFGameResult Result, EIFMatchEndReason Reason = EIFMatchEndReason::AllTerritoriesConquered);
-	void NotifyKeepDestroyed(FGenericTeamId LostKeepTeamId);
-	void EvaluateTerritoryMatchOutcome();
+	void NotifyTerritoryOwnershipChanged();
+	void NotifyKeepDestroyed();
+	void EvaluateTerritoryMatchOutcome(bool bBroadcastStandings = true);
 	void RequestHeroRespawn(AIFBaseCharacter* DeadHero);
 	const UIFCommanderBuildCatalog* GetCommanderBuildCatalog() const;
 	const UIFEconomyConfig* GetEconomyConfigAsset() const;
@@ -39,6 +40,10 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** When true on levels with bIsHomeSpawnCandidate territories, randomly shuffles active factions across home bases on match start. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Match|Spawns")
+	bool bRandomizeHomeTerritoriesOnMatchStart = true;
 
 	/** Economy balance DataAsset passed to UIFEconomySubsystem on BeginPlay. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy")
@@ -93,10 +98,12 @@ private:
 
 	void ExecuteHeroRespawn(TWeakObjectPtr<AIFBaseCharacter> DeadHero);
 	void TickPlayerRespawnCountdown();
-	void ClearPlayerRespawnCountdown();
+	void ClearPlayerRespawnCountdown(bool bBroadcastState = true);
+	void StopMatchSystems(bool bBroadcastRespawnClear);
 	void TickTerritoryHealing();
+	void InitializeRandomizedHomeTerritories();
 	void CancelHeroRespawnForTeam(uint8 TeamId);
-	void EliminateFaction(uint8 TeamId);
+	void EliminateFaction(uint8 TeamId, bool bBroadcastStandings = true);
 	TArray<uint8> ResolveActiveTeamIds() const;
 
 	TMap<uint8, FIFHeroRespawnState> HeroRespawnStates;
@@ -105,4 +112,5 @@ private:
 	int32 PlayerRespawnSecondsRemaining = 0;
 	int32 PlayerRespawnTotalSeconds = 0;
 	TWeakObjectPtr<AIFBaseCharacter> PendingPlayerHero;
+	mutable bool bLoggedMissingActiveTeams = false;
 };

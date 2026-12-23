@@ -7,7 +7,6 @@
 class UIFCommanderPersonalityDataAsset;
 class UIFFortressTemplateDataAsset;
 class UIFPlayerCombatComponent;
-class UIFStaminaComponent;
 class UWidgetComponent;
 
 /**
@@ -31,9 +30,6 @@ public:
 	FOnCommanderRespawned OnCommanderRespawned;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Components")
-	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Components")
 	UIFPlayerCombatComponent* GetCommanderCombatComponent() const;
 
 	/** Faction this Commander belongs to when its pawn team ID is unset (NoTeam). */
@@ -47,6 +43,7 @@ public:
 
 	void UpdateMovementSpeed();
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
+	virtual void HandleSlowTerrainMultiplierChanged() override { UpdateMovementSpeed(); }
 
 protected:
 	/** Owning faction applied by the Commander controller when the pawn has no team ID yet. */
@@ -86,9 +83,6 @@ private:
 	void HandleHealthChanged(float HealthPercent);
 
 	void UpdateOverheadWidgetVisibility();
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Commander|Components", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UIFStaminaComponent> StaminaComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Commander|UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UWidgetComponent> OverheadWidgetComponent;

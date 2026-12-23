@@ -31,7 +31,8 @@ namespace
 void UIFAnimNotifyState_AttackCollision::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*, float, const FAnimNotifyEventReference& EventReference)
 {
 	UIFCombatComponent* const Combat = ResolveCombatComponent(MeshComp);
-	if (Combat && GetAttackCollisionNotifyInstanceID(EventReference) == Combat->GetCurrentMontageInstanceID())
+	const int32 NotifyInstanceID = GetAttackCollisionNotifyInstanceID(EventReference);
+	if (IsValid(Combat) && NotifyInstanceID != INDEX_NONE && NotifyInstanceID == Combat->GetCurrentMontageInstanceID())
 	{
 		Combat->OpenHitWindow();
 	}
@@ -40,7 +41,8 @@ void UIFAnimNotifyState_AttackCollision::NotifyBegin(USkeletalMeshComponent* Mes
 void UIFAnimNotifyState_AttackCollision::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
 	UIFCombatComponent* const Combat = ResolveCombatComponent(MeshComp);
-	if (Combat && GetAttackCollisionNotifyInstanceID(EventReference) == Combat->GetCurrentMontageInstanceID())
+	const int32 NotifyInstanceID = GetAttackCollisionNotifyInstanceID(EventReference);
+	if (IsValid(Combat) && NotifyInstanceID != INDEX_NONE && NotifyInstanceID == Combat->GetCurrentMontageInstanceID())
 	{
 		Combat->UpdateHitWindow(FrameDeltaTime);
 	}
@@ -49,7 +51,8 @@ void UIFAnimNotifyState_AttackCollision::NotifyTick(USkeletalMeshComponent* Mesh
 void UIFAnimNotifyState_AttackCollision::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase*, const FAnimNotifyEventReference& EventReference)
 {
 	UIFCombatComponent* const Combat = ResolveCombatComponent(MeshComp);
-	if (Combat && GetAttackCollisionNotifyInstanceID(EventReference) == Combat->GetCurrentMontageInstanceID())
+	const int32 NotifyInstanceID = GetAttackCollisionNotifyInstanceID(EventReference);
+	if (IsValid(Combat) && NotifyInstanceID != INDEX_NONE && NotifyInstanceID == Combat->GetCurrentMontageInstanceID())
 	{
 		Combat->CloseHitWindow();
 	}

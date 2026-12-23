@@ -4,6 +4,7 @@
 #include "AI/IFCommanderAIController.h"
 #include "Castle/IFGateDoor.h"
 #include "Character/IFUnitCharacter.h"
+#include "Siege/IFSiegeEngine.h"
 #include "Combat/IFCombatComponent.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/BoxComponent.h"
@@ -250,6 +251,24 @@ void AIFUnitAIController::NotifyFriendlyBlocked(AIFBaseCharacter* Traveller)
 		&& GetWorld()->GetTimeSeconds() >= CanYieldAfter)
 	{
 		PendingYieldTo = Traveller;
+	}
+}
+
+void AIFUnitAIController::SuspendForSiegeCrew()
+{
+	StopAllTimers();
+	StopTravel();
+	SetCombatTarget(nullptr);
+	LeaveAttackPosition();
+	bExplicitAttackOrder = false;
+	CurrentState = EIFUnitAIState::Idle;
+}
+
+void AIFUnitAIController::ResumeFromSiegeCrew()
+{
+	if (const AIFUnitCharacter* const Unit = GetUnit(); IsValid(Unit) && Unit->IsAlive())
+	{
+		EnterIdle();
 	}
 }
 
@@ -925,7 +944,7 @@ void AIFUnitAIController::OnCombatTimer()
 				const AIFStructure* ThreatStructure = Cast<AIFStructure>(Threat);
 				if (!Cast<AIFBaseCharacter>(Threat) && !(ThreatStructure && (ThreatStructure->GetStructureType() == EIFStructureType::GuardTower
 					|| (bBarrier && (ThreatStructure->IsKeep() || ThreatStructure->IsBarracks()
-						|| ThreatStructure->GetStructureType() == EIFStructureType::Farm || ThreatStructure->GetStructureType() == EIFStructureType::GoldMine)))))
+						|| ThreatStructure->GetStructureType() == EIFStructureType::GoldMine || ThreatStructure->GetStructureType() == EIFStructureType::PowerExtractor)))))
 				{
 					Threat = nullptr;
 				}
@@ -1027,7 +1046,10 @@ void AIFUnitAIController::AttackFromPosition(AIFUnitCharacter& Unit, AActor& Tar
 		Unit.SetPlantedState(Unit.IsSiegeUnit());
 	}
 	const AIFStructure* Structure = Cast<AIFStructure>(&Target);
-	const FVector Point = Structure ? Structure->GetClosestSurfacePoint(Unit.GetActorLocation()) : Target.GetActorLocation();
+	const AIFSiegeEngine* SiegeTarget = Cast<AIFSiegeEngine>(&Target);
+	const FVector Point = Structure
+		? Structure->GetClosestSurfacePoint(Unit.GetActorLocation())
+		: (SiegeTarget ? SiegeTarget->GetClosestSurfacePoint2D(Unit.GetActorLocation()) : Target.GetActorLocation());
 	const FVector Direction = (Point - Unit.GetActorLocation()).GetSafeNormal2D();
 	if (Direction.IsNearlyZero())
 	{
@@ -1152,7 +1174,10 @@ void AIFUnitAIController::IssueApproachMove(AActor& Target, AIFUnitCharacter& Un
 		return;
 	}
 	const AIFStructure* Structure = Cast<AIFStructure>(&Target);
-	FVector Approach = Structure ? Structure->GetClosestSurfacePoint(Unit.GetActorLocation()) : TargetLocation;
+	const AIFSiegeEngine* SiegeTarget = Cast<AIFSiegeEngine>(&Target);
+	FVector Approach = Structure
+		? Structure->GetClosestSurfacePoint(Unit.GetActorLocation())
+		: (SiegeTarget ? SiegeTarget->GetClosestSurfacePoint2D(Unit.GetActorLocation()) : TargetLocation);
 	if (Unit.IsRangedUnit())
 	{
 		const bool bTooClose = Unit.IsTargetTooCloseForAttack(&Target);

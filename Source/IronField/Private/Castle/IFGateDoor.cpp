@@ -33,9 +33,6 @@ AIFGateDoor::AIFGateDoor()
 	InteractionBox->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionBox->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Overlap);
 	InteractionBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamA, ECR_Overlap);
-	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamB, ECR_Overlap);
-	InteractionBox->SetCollisionResponseToChannel(IFCollision::PawnTeamC, ECR_Overlap);
 	InteractionBox->SetGenerateOverlapEvents(true);
 	InteractionBox->SetCanEverAffectNavigation(false);
 	InteractionBox->bDynamicObstacle = false;
@@ -72,7 +69,8 @@ void AIFGateDoor::BeginPlay()
 	EnsureDoorLeafMeshes();
 	Super::BeginPlay();
 
-	ApplyDoorLeafPose(bIsGateOpen ? 1.f : 0.f);
+	CurrentOpenAlpha = TargetOpenAlpha = bIsGateOpen ? 1.f : 0.f;
+	ApplyDoorLeafPose(CurrentOpenAlpha);
 	ApplyGatePassability(bIsGateOpen);
 	if (UIFUnitCrowdSubsystem* Crowd = GetWorld()->GetSubsystem<UIFUnitCrowdSubsystem>())
 	{
@@ -106,15 +104,6 @@ bool AIFGateDoor::IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) con
 bool AIFGateDoor::IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const
 {
 	return MeshComp == LeftDoorMesh || MeshComp == RightDoorMesh;
-}
-
-void AIFGateDoor::GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const
-{
-	Super::GatherStructureAssetPaths(OutAssetPaths);
-	if (IsValid(DoorLeafMeshHard))
-	{
-		OutAssetPaths.AddUnique(FSoftObjectPath(DoorLeafMeshHard->GetPathName()));
-	}
 }
 
 void AIFGateDoor::EnsureDoorLeafMeshes()
@@ -219,7 +208,7 @@ bool AIFGateDoor::HasBlockingPawnsInDoorway() const
 		return false;
 	}
 
-	const FCollisionObjectQueryParams PawnParams = IFCollision::MakePawnObjectQueryParams();
+	const FCollisionObjectQueryParams PawnParams(ECC_Pawn);
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFGateDoorCloseCheck), false);
 	QueryParams.AddIgnoredActor(this);
 
@@ -252,53 +241,55 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 	const bool bAlive = IsStructureAlive();
 	const bool bShouldBlockDoorway = !bOpen && bAlive;
 
-	auto ConfigureDoorLeafVisual = [](UStaticMeshComponent* LeafMesh)
+	auto ConfigureDoorLeafCollision = [](UStaticMeshComponent* LeafMesh, bool bBlock)
 	{
 		if (!IsValid(LeafMesh))
 		{
 			return;
 		}
-		LeafMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		LeafMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-		LeafMesh->SetGenerateOverlapEvents(false);
-		LeafMesh->SetCanEverAffectNavigation(false);
+		if (!bBlock)
+		{
+			LeafMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			LeafMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+			LeafMesh->SetGenerateOverlapEvents(false);
+			LeafMesh->SetCanEverAffectNavigation(false);
+		}
+		else
+		{
+			LeafMesh->SetCollisionObjectType(IFCollision::Damageable);
+			LeafMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			LeafMesh->SetCollisionResponseToAllChannels(ECR_Block);
+			LeafMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			LeafMesh->SetGenerateOverlapEvents(false);
+			LeafMesh->SetCanEverAffectNavigation(true);
+		}
+		FNavigationSystem::UpdateComponentData(*LeafMesh);
 	};
 
-	auto ConfigureGateBlockerBox = [](UBoxComponent* Box, bool bBlock)
+	auto ConfigureDoorwayNavBox = [](UBoxComponent* Box, bool bBlockNav)
 	{
 		if (!IsValid(Box))
 		{
 			return;
 		}
-		if (!bBlock)
-		{
-			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-			Box->bDynamicObstacle = false;
-			Box->SetAreaClassOverride(nullptr);
-			Box->SetCanEverAffectNavigation(false);
-		}
-		else
-		{
-			Box->SetCollisionObjectType(IFCollision::Damageable);
-			Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-			Box->SetCollisionResponseToAllChannels(ECR_Block);
-			Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-			Box->bDynamicObstacle = true;
-			Box->SetAreaClassOverride(UNavArea_Null::StaticClass());
-			Box->SetCanEverAffectNavigation(true);
-		}
+		// Never block Pawn/WorldStatic movement physics with legacy FootprintBox_*; use purely for NavMesh seal + doorway queries.
+		Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Box->SetGenerateOverlapEvents(false);
+		Box->bDynamicObstacle = bBlockNav;
+		Box->SetAreaClassOverride(bBlockNav ? UNavArea_Null::StaticClass() : nullptr);
+		Box->SetCanEverAffectNavigation(bBlockNav);
+		FNavigationSystem::UpdateComponentData(*Box);
 	};
 
-	// Door leaf meshes stay purely visual so swinging them open never obstructs the archway or NavMesh.
-	ConfigureDoorLeafVisual(LeftDoorMesh);
-	ConfigureDoorLeafVisual(RightDoorMesh);
+	// Door leaf UCX meshes block the gate tunnel when closed and clear completely when open.
+	ConfigureDoorLeafCollision(LeftDoorMesh, bShouldBlockDoorway);
+	ConfigureDoorLeafCollision(RightDoorMesh, bShouldBlockDoorway);
 
 	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
-		// Only toggle the center doorway blocker box; side-pillar boxes stay permanently solid while alive.
-		const bool bBlockBox = IsDoorwayBlockerBox(Box) ? bShouldBlockDoorway : bAlive;
-		ConfigureGateBlockerBox(Box, bBlockBox);
+		const bool bBlockDoorwayNav = IsDoorwayBlockerBox(Box) && bShouldBlockDoorway;
+		ConfigureDoorwayNavBox(Box, bBlockDoorwayNav);
 	}
 
 	FNavigationSystem::UpdateActorAndComponentData(*this);
@@ -357,15 +348,31 @@ void AIFGateDoor::Tick(float DeltaSeconds)
 
 void AIFGateDoor::ApplyDoorLeafPose(float Alpha)
 {
+	if (bUseHingedSwing)
+	{
+		const float SwingYaw = OpenSwingAngleDegrees * Alpha;
+		if (IsValid(LeftDoorPivot))
+		{
+			LeftDoorPivot->SetRelativeLocation(FVector(-DoorHingeOffsetXCm, DoorPivotOffsetYCm, 0.f));
+			LeftDoorPivot->SetRelativeRotation(FRotator(0.f, -SwingYaw, 0.f));
+		}
+		if (IsValid(RightDoorPivot))
+		{
+			RightDoorPivot->SetRelativeLocation(FVector(DoorHingeOffsetXCm, DoorPivotOffsetYCm, 0.f));
+			RightDoorPivot->SetRelativeRotation(FRotator(0.f, SwingYaw, 0.f));
+		}
+		return;
+	}
+
 	const float OffsetX = ClosedDoorOffsetXCm + OpenSlideDistanceCm * Alpha;
 	if (IsValid(LeftDoorPivot))
 	{
-		LeftDoorPivot->SetRelativeLocation(FVector(-OffsetX, 0.f, 0.f));
+		LeftDoorPivot->SetRelativeLocation(FVector(-OffsetX, DoorPivotOffsetYCm, 0.f));
 		LeftDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
 	}
 	if (IsValid(RightDoorPivot))
 	{
-		RightDoorPivot->SetRelativeLocation(FVector(OffsetX, 0.f, 0.f));
+		RightDoorPivot->SetRelativeLocation(FVector(OffsetX, DoorPivotOffsetYCm, 0.f));
 		RightDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
 	}
 }
@@ -394,10 +401,19 @@ void AIFGateDoor::OnStructureDestroyedFeedback()
 	}
 	if (IsValid(LeftDoorMesh))
 	{
+		LeftDoorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		LeftDoorMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		LeftDoorMesh->SetCanEverAffectNavigation(false);
 		LeftDoorMesh->SetVisibility(false, true);
+		FNavigationSystem::UpdateComponentData(*LeftDoorMesh);
 	}
 	if (IsValid(RightDoorMesh))
 	{
+		RightDoorMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		RightDoorMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		RightDoorMesh->SetCanEverAffectNavigation(false);
 		RightDoorMesh->SetVisibility(false, true);
+		FNavigationSystem::UpdateComponentData(*RightDoorMesh);
 	}
+	FNavigationSystem::UpdateActorAndComponentData(*this);
 }

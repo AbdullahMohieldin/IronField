@@ -21,10 +21,10 @@ void UIFHealthComponent::BeginPlay()
 void UIFHealthComponent::InitializeHealth(float NewMaxHealth)
 {
 	MaxHealth = FMath::Max(1.f, NewMaxHealth);
-	ReviveHealth = FMath::Clamp(ReviveHealth, 1.f, MaxHealth);
 	CurrentHealth = MaxHealth;
 	bIsDead = false;
 	bHealthInitialized = true;
+	LastDamageTimeSeconds = -1.f;
 	OnHealthChanged.Broadcast(GetHealthPercent());
 }
 
@@ -57,7 +57,6 @@ float UIFHealthComponent::ApplyDamage(float Amount, AActor* InstigatorActor)
 		{
 			LastDamageTimeSeconds = World->GetTimeSeconds();
 		}
-		OnDamaged.Broadcast(InstigatorActor, ActualDamage);
 	}
 
 	if (bJustDied)
@@ -86,6 +85,7 @@ void UIFHealthComponent::Revive()
 	}
 
 	bIsDead = false;
+	LastDamageTimeSeconds = -1.f;
 	SetHealthClamped(FMath::Clamp(ReviveHealth, 1.f, MaxHealth));
 }
 
@@ -96,6 +96,11 @@ float UIFHealthComponent::GetHealthPercent() const
 
 float UIFHealthComponent::GetTimeSinceLastDamage() const
 {
+	if (LastDamageTimeSeconds < 0.f)
+	{
+		return TNumericLimits<float>::Max();
+	}
+
 	const UWorld* const World = GetWorld();
 	if (!IsValid(World))
 	{

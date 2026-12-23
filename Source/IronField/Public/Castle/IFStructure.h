@@ -18,6 +18,7 @@ class UIFHealthComponent;
 class UIFStructureDataAsset;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UNiagaraSystem;
 class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -25,7 +26,7 @@ class UWidgetComponent;
 struct FStreamableHandle;
 
 /**
- * Base class for tactical RTS structures (Keep, Barracks, Farm, GoldMine, WallSegment, WallCorner, Gate, GuardTower).
+ * Base class for tactical RTS structures (Keep, Barracks, GoldMine, PowerExtractor, WallSegment, WallCorner, Gate, GuardTower).
  * Zero idle tick, event-driven health/destruction, data-driven footprint collision with NavMesh carving,
  * and exact box-surface reach queries.
  */
@@ -64,6 +65,15 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	bool IsUnderConstruction() const { return StructureState == EIFStructureState::UnderConstruction; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
+	bool IsBreachedRubble() const { return bIsBreachedRubble; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Destruction")
+	EIFWallRuinType GetWallRuinType() const { return WallRuinType; }
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Destruction")
+	void RefreshBreachRunTopology();
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	float GetConstructionProgress() const;
@@ -124,6 +134,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure")
 	AIFStructure* GetHostStructure() const { return HostStructure.Get(); }
 
+	void SetSupportWall(AIFStructure* InSupportWall);
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Dependencies")
+	AIFStructure* GetSupportWall() const { return GetHostStructure(); }
+
+	void ClearAttachedDependents();
+	void ApplyRuinVisualForTopology(EIFWallRuinType NewRuinType, int32 MiddleVariantSeed);
+
 	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Tactical")
 	void SetHostileTargetHighlighted(bool bHighlighted);
 
@@ -138,6 +156,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Tactical")
 	void DemolishStructure();
+
+	/** Switches a WallSegment between normal merlon collision and a flush Z=450 walkable assault deck when a Siege Tower docks. */
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Siege")
+	void SetSiegeTowerAssaultDocked(bool bDocked);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Repair")
 	bool IsRepairing() const { return bIsRepairing; }
@@ -156,6 +178,30 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Repair")
 	void CancelRepair();
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Workers")
+	void RegisterActiveWorker(AActor* Worker);
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Workers")
+	void UnregisterActiveWorker(AActor* Worker);
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	int32 GetActiveWorkerCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	float GetEffectiveWorkerSpeedMultiplier() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	bool NeedsWorkerConstruction() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	bool NeedsWorkerRepair() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	bool NeedsAnyWorker() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	FVector GetWorkerStandLocation(const AActor* Worker) const;
 
 	virtual float TakeDamage(
 		float DamageAmount,
@@ -188,17 +234,20 @@ protected:
 	virtual bool IsProtectedQueryPrimitive(const UPrimitiveComponent* Prim) const { return false; }
 	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const { return false; }
 	virtual bool ShouldBlockNavigation() const { return IsStructureAlive(); }
+	virtual bool ShouldUsePassableRuinCollision() const { return false; }
+	static EIFCollisionRole ResolveCollisionBoxRole(const UBoxComponent* Box);
 	virtual bool WantsActorTick() const { return IsUnderConstruction() && IsStructureAlive(); }
 	virtual float GetRangeRingRadiusCm() const { return 0.f; }
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const;
 
 	void SetStructureState(EIFStructureState NewState);
-	void SetStructureCollisionBlocking(bool bBlockPawnsAndNav);
 	void ApplyFootprintConfiguration();
 	void RebuildWorldBoundsCache();
 	void RefreshOverheadWidget();
 	void UpdateOverheadWidgetVisibility();
+	void HideOverheadWidgetImmediately();
 	void RefreshSelectionRingVisual();
+	UStaticMesh* ResolveRuinMeshForState(EIFWallRuinType RuinType, int32 MiddleVariantSeed) const;
 
 	/** Grounded actor root at Z=0. All Blueprint collision boxes, snap connectors, and visuals attach beneath this root. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Components")
@@ -233,7 +282,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Structure|Config")
 	TObjectPtr<UIFStructureDataAsset> StructureData;
 
-	/** Owning faction team ID (0 = Team A / Dawn, 1 = Team B / Dusk, 255 = Neutral). */
+	/** Owning faction team ID (0 = TeamA, 1 = TeamB, 2 = TeamC, 255 = Neutral). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Team")
 	FGenericTeamId TeamID = FGenericTeamId(IFTeamIds::TeamA);
 
@@ -269,12 +318,40 @@ protected:
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
 	TObjectPtr<UMaterialInterface> RangeRingDecalMaterialHard;
 
+	/** Optional translucent Fresnel rim overlay material applied to StructureMesh while selected or targeted. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	TObjectPtr<UMaterialInterface> SelectionOverlayMaterialHard;
+
+	/** Friendly Fresnel rim tint passed to SelectionOverlayMaterialHard. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	FLinearColor FriendlySelectionOverlayColor = FLinearColor(0.28f, 0.82f, 1.0f, 1.0f);
+
+	/** Hostile Fresnel rim tint passed to SelectionOverlayMaterialHard. */
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical")
+	FLinearColor HostileSelectionOverlayColor = FLinearColor(1.0f, 0.16f, 0.12f, 1.0f);
+
 	/** Optional Chaos Geometry Collection spawned and shattered when this structure is demolished or destroyed. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
 	TObjectPtr<UGeometryCollection> FracturedGeometryCollection;
 
+	/** Optional breached rubble mesh swapped in on destruction (keeps actor as a walkable breach instead of destroying). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
+	TObjectPtr<UStaticMesh> BreachedMeshHard;
+
+	/** Optional support wall assigned on level-placed dependent structures (e.g. WallStairs attached to a WallSegment). */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|Dependencies")
+	TObjectPtr<AIFStructure> InitialSupportWall;
+
+	/** When true and BreachedMeshHard is assigned, friendly builders/commanders can repair the breached rubble back to active. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
+	bool bAllowBreachedRepair = false;
+
+	/** Optional Niagara dust/smoke burst spawned at the collapse base to mask the intact-to-ruin swap. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction")
+	TObjectPtr<UNiagaraSystem> DestructionDustNiagara;
+
 	/** Lifetime in seconds for the fractured debris actor before cleanup. */
-	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Destruction", meta = (ClampMin = "0.5", DisplayName = "Debris Lifespan (s)"))
+	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Destruction", meta = (ClampMin = "1.0", DisplayName = "Debris Lifespan (s)"))
 	float DestructionDebrisLifespanSeconds = 4.5f;
 
 	/** Radius (cm) for the outward crumble impulse applied when the structure fractures. */
@@ -307,7 +384,13 @@ private:
 	void HandleStructureAssetsLoaded();
 	void ApplyTeamMaterialPalette();
 	void EnforceCameraIgnoreOnVisuals();
+	void DisplaceUnitsOnCollapsingDeck(AActor* KillerActor) const;
+	void EnterBreachedRubbleState();
+	void RestoreFromBreachedRubble();
 	void SpawnFracturedDestructionDebris(AActor* KillerActor) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> IntactMeshCached;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SelectionOutlineMID;
@@ -315,24 +398,40 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> RangeRingMID;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SelectionOverlayMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBoxComponent> SiegeAssaultDeckCollision;
+
 	TWeakObjectPtr<UMaterialInterface> LastSelectionOutlineSourceMat;
 	TWeakObjectPtr<UMaterialInterface> LastRangeRingSourceMat;
+	TWeakObjectPtr<UMaterialInterface> LastSelectionOverlaySourceMat;
 	TArray<FIFWorldCollisionBox> CachedWorldBoxes;
 	TArray<FIFWorldConnector> CachedWorldConnectors;
 
 	TWeakObjectPtr<AIFTerritory> OwningTerritory;
 	TWeakObjectPtr<AIFStructure> HostStructure;
+	TArray<TWeakObjectPtr<AIFStructure>> DependentAttachedStructures;
 	TWeakObjectPtr<AActor> LastDamageInstigator;
 	TSharedPtr<FStreamableHandle> StructureAssetsLoadHandle;
-	FTimerHandle HostCollapseTimerHandle;
 	FTimerHandle RepairTimerHandle;
-	FTimerHandle ConstructionTimerHandle;
 
 	void TickRepairStep();
+	void PruneActiveWorkers() const;
+	void ScheduleStartingWorkersIfNeeded();
+	void SpawnStartingWorkersForKeep();
 	bool HasStandingFriendlyKeep() const;
+
+	mutable TArray<TWeakObjectPtr<AActor>> ActiveWorkers;
+	FTimerHandle StartingWorkersTimerHandle;
+	bool bStartingWorkersSpawned = false;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|State", meta = (AllowPrivateAccess = "true"))
 	EIFStructureState StructureState = EIFStructureState::Active;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction", meta = (AllowPrivateAccess = "true"))
+	EIFWallRuinType WallRuinType = EIFWallRuinType::Isolated;
 
 	float RepairElapsedSeconds = 0.f;
 	float RepairHealRatePerSec = 0.f;
@@ -346,4 +445,6 @@ private:
 	bool bFriendlySelected = false;
 	bool bHostileRingHighlighted = false;
 	bool bReceivedCombatDamage = false;
+	bool bIsBreachedRubble = false;
+	bool bSiegeTowerAssaultDocked = false;
 };

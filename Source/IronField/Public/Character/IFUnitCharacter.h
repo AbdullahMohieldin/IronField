@@ -7,10 +7,13 @@
 
 class AActor;
 class AIFProjectile;
+class AIFSiegeRamAIController;
+class AIFSiegeTowerAIController;
 class AIFUnitAIController;
+class AIFWorkerAIController;
+class UIFSiegeCrewComponent;
 class UAnimMontage;
 class UDecalComponent;
-class UIFStaminaComponent;
 class UMaterialInterface;
 class UParticleSystem;
 class UWidgetComponent;
@@ -22,12 +25,15 @@ enum class EIFUnitRole : uint8
 	Melee      UMETA(DisplayName = "Melee (Soldier)"),
 	HeavyMelee UMETA(DisplayName = "Heavy Melee (Brute)"),
 	Ranged     UMETA(DisplayName = "Ranged (Marksman)"),
-	Siege      UMETA(DisplayName = "Siege (Artillery)")
+	Siege        UMETA(DisplayName = "Siege (Artillery)"),
+	Worker       UMETA(DisplayName = "Worker"),
+	BatteringRam UMETA(DisplayName = "Battering Ram"),
+	SiegeTower   UMETA(DisplayName = "Siege Tower")
 };
 
 /**
  * Per-unit-type AI tuning previously hardcoded in IFUnitAIController.cpp.
- * Header defaults preserve the exact pre-Phase-2a values; Blueprint bases may override per role.
+ * Header defaults preserve the baseline values; Blueprint bases may override per role.
  */
 USTRUCT(BlueprintType)
 struct IRONFIELD_API FIFUnitAITuningConfig
@@ -166,11 +172,24 @@ class IRONFIELD_API AIFUnitCharacter : public AIFBaseCharacter
 public:
 	AIFUnitCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Components")
-	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
-
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
 	AIFUnitAIController* GetUnitController() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
+	AIFWorkerAIController* GetWorkerController() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
+	AIFSiegeRamAIController* GetSiegeRamController() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
+	AIFSiegeTowerAIController* GetSiegeTowerController() const;
+
+	UIFSiegeCrewComponent* GetAssignedSiegeCrew() const { return AssignedSiegeCrew.Get(); }
+	void SetAssignedSiegeCrew(UIFSiegeCrewComponent* CrewComp);
+	void DetachFromSiegeCrew();
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
+	bool IsWorkerUnit() const { return UnitRole == EIFUnitRole::Worker; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
 	EIFUnitRole GetUnitRole() const { return UnitRole; }
@@ -209,6 +228,7 @@ public:
 	void SetCohesiveMarchSpeedOverride(float SpeedCmPerSec);
 	void ClearCohesiveMarchSpeedOverride();
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
+	virtual void HandleSlowTerrainMultiplierChanged() override { SetDesiredMoveSpeed(UnscaledDesiredMoveSpeed); }
 	float GetDefaultMoveSpeed() const { return DefaultMoveSpeed; }
 	float GetFollowCatchupMaxSpeed() const { return FollowCatchupMaxSpeed; }
 
@@ -256,7 +276,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
 	FIFRangedAttackConfig RangedAttackConfig;
 
-	/** Per-unit AI radii, leashes, acceptances, and scan/combat timer intervals (defaults = pre-Phase-2a constants). */
+	/** Per-unit AI radii, leashes, acceptances, and scan/combat timer intervals. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI")
 	FIFUnitAITuningConfig AITuningConfig;
 
@@ -318,9 +338,6 @@ protected:
 	float SelectionRingRadiusCm = 65.f;
 
 private:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Unit|Components", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UIFStaminaComponent> StaminaComponent;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Unit|UI", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UWidgetComponent> OverheadWidgetComponent;
 
@@ -352,6 +369,7 @@ private:
 	FTimerHandle RangedReleaseTimerHandle;
 
 	TWeakObjectPtr<AActor> PendingRangedTarget;
+	TWeakObjectPtr<UIFSiegeCrewComponent> AssignedSiegeCrew;
 	double NextRangedFireAllowedTime = 0.0;
 	int32 NextFireMontageIndex = 0;
 	float CohesiveMarchSpeedOverride = 0.f;

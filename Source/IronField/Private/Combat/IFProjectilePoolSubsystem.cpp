@@ -15,7 +15,7 @@ bool UIFProjectilePoolSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 void UIFProjectilePoolSubsystem::Deinitialize()
 {
-	for (TPair<TObjectPtr<UClass>, FClassPool>& Pair : PoolsByClass)
+	for (TPair<TWeakObjectPtr<UClass>, FClassPool>& Pair : PoolsByClass)
 	{
 		for (const TWeakObjectPtr<AIFProjectile>& Entry : Pair.Value.FreeList)
 		{
@@ -63,7 +63,7 @@ AIFProjectile* UIFProjectilePoolSubsystem::AcquireProjectile(
 	while (!Pool.FreeList.IsEmpty())
 	{
 		AIFProjectile* const Candidate = Pool.FreeList.Pop(EAllowShrinking::No).Get();
-		if (IsValid(Candidate) && !Candidate->IsActorBeingDestroyed())
+		if (IsValid(Candidate) && !Candidate->IsActorBeingDestroyed() && Candidate->IsInPool())
 		{
 			Projectile = Candidate;
 			++TotalPoolHitCount;
@@ -85,20 +85,29 @@ AIFProjectile* UIFProjectilePoolSubsystem::AcquireProjectile(
 	++ActiveProjectileCount;
 	Projectile->SetPoolManaged(true);
 	Projectile->ActivateFromPool(SpawnTransform, Params);
+	if (Projectile->IsInPool() || Projectile->IsActorBeingDestroyed())
+	{
+		return nullptr;
+	}
 	return Projectile;
 }
 
 void UIFProjectilePoolSubsystem::ReturnProjectile(AIFProjectile* Projectile)
 {
-	if (!IsValid(Projectile) || Projectile->IsActorBeingDestroyed())
+	if (!IsValid(Projectile) || Projectile->IsActorBeingDestroyed() || !Projectile->IsPoolManaged())
+	{
+		return;
+	}
+
+	UClass* const ClassPtr = Projectile->GetClass();
+	FClassPool& Pool = PoolsByClass.FindOrAdd(ClassPtr);
+	if (Pool.FreeList.Contains(Projectile))
 	{
 		return;
 	}
 
 	ActiveProjectileCount = FMath::Max(0, ActiveProjectileCount - 1);
 
-	UClass* const ClassPtr = Projectile->GetClass();
-	FClassPool& Pool = PoolsByClass.FindOrAdd(ClassPtr);
 	if (Pool.FreeList.Num() >= MaxPoolSizePerClass)
 	{
 		Projectile->SetPoolManaged(false);

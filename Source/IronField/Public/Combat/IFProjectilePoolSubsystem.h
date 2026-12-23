@@ -46,7 +46,7 @@ private:
 
 	AIFProjectile* SpawnNewPooledProjectile(UClass* ProjectileClass, const FTransform& SpawnTransform);
 
-	TMap<TObjectPtr<UClass>, FClassPool> PoolsByClass;
+	TMap<TWeakObjectPtr<UClass>, FClassPool> PoolsByClass;
 	int32 TotalAcquiredCount = 0;
 	int32 TotalPoolHitCount = 0;
 	int32 ActiveProjectileCount = 0;

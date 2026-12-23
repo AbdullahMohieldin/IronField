@@ -2,8 +2,12 @@
 
 #include "AI/Commander/IFArmyFormationTemplateDataAsset.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFSiegeRamAIController.h"
+#include "AI/IFSiegeTowerAIController.h"
 #include "AI/IFUnitAIController.h"
+#include "AI/IFWorkerAIController.h"
 #include "Algo/Sort.h"
+#include "Castle/IFStructure.h"
 #include "Character/IFUnitCharacter.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
@@ -31,7 +35,7 @@ namespace
 
 	int32 GetRoleBand(EIFUnitRole Role)
 	{
-		return Role == EIFUnitRole::Siege ? 2 : (Role == EIFUnitRole::Ranged ? 1 : 0);
+		return (Role == EIFUnitRole::Siege || Role == EIFUnitRole::BatteringRam || Role == EIFUnitRole::SiegeTower) ? 2 : (Role == EIFUnitRole::Ranged ? 1 : 0);
 	}
 
 	FVector GetRight(const FVector& Forward)
@@ -371,7 +375,8 @@ FVector UIFSquadCommandSubsystem::SnapshotFormationMembers(
 	FVector Centroid = FVector::ZeroVector;
 	for (AIFUnitCharacter* Unit : Units)
 	{
-		if (!IsValid(Unit) || !Unit->IsAlive() || Unit->GetGenericTeamId() != TeamId || !IsValid(Unit->GetUnitController())
+		if (!IsValid(Unit) || !Unit->IsAlive() || Unit->GetGenericTeamId() != TeamId
+			|| (!IsValid(Unit->GetUnitController()) && !IsValid(Unit->GetWorkerController()))
 			|| Seen.Contains(Unit))
 		{
 			continue;
@@ -526,10 +531,16 @@ bool UIFSquadCommandSubsystem::CommitFormationPlan(FGenericTeamId TeamId, const 
 		AIFUnitCharacter* Unit = Plan.Members[Index].Unit.Get();
 		if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId() == TeamId)
 		{
+			Unit->DetachFromSiegeCrew();
+			const FIFFormationSlot& Slot = Plan.Slots[Index];
 			if (AIFUnitAIController* Controller = Unit->GetUnitController(); IsValid(Controller))
 			{
-				const FIFFormationSlot& Slot = Plan.Slots[Index];
 				Controller->ExecuteMoveOrder(Slot.Location, Slot.FacingYaw, Plan.MarchSpeed, true);
+				bIssued = true;
+			}
+			else if (AIFWorkerAIController* WorkerAI = Unit->GetWorkerController(); IsValid(WorkerAI))
+			{
+				WorkerAI->OrderMoveToLocation(Slot.Location);
 				bIssued = true;
 			}
 		}
@@ -620,9 +631,13 @@ bool UIFSquadCommandSubsystem::IssueFollowOrder(
 	}
 	for (const FLayoutSlot& Slot : Layout)
 	{
-		const FVector Delta = Slot.Pose.Location - Anchor;
-		const FVector LocalOffset((Delta | Forward) - FrontOffset - Clearance * 1.8, Delta | Right, 0.0);
-		Slot.Member->Unit->GetUnitController()->ExecuteFollowOrder(TargetActor, LocalOffset);
+		if (AIFUnitAIController* UnitAI = Slot.Member->Unit->GetUnitController(); IsValid(UnitAI))
+		{
+			Slot.Member->Unit->DetachFromSiegeCrew();
+			const FVector Delta = Slot.Pose.Location - Anchor;
+			const FVector LocalOffset((Delta | Forward) - FrontOffset - Clearance * 1.8, Delta | Right, 0.0);
+			UnitAI->ExecuteFollowOrder(TargetActor, LocalOffset);
+		}
 	}
 	return true;
 }
@@ -633,6 +648,22 @@ bool UIFSquadCommandSubsystem::IssueAttackTargetOrder(
 	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(TeamId, TargetActor))
 	{
 		return false;
+	}
+
+	if (AIFStructure* const TargetStructure = Cast<AIFStructure>(TargetActor))
+	{
+		TArray<AIFUnitCharacter*> ValidUnits;
+		GatherValidTeamUnits(TeamId, Units, ValidUnits);
+		if (ValidUnits.IsEmpty())
+		{
+			return false;
+		}
+		for (AIFUnitCharacter* Unit : ValidUnits)
+		{
+			Unit->DetachFromSiegeCrew();
+			Unit->GetUnitController()->ExecuteAttackTargetOrder(TargetActor);
+		}
+		return true;
 	}
 
 	TArray<AIFUnitCharacter*> ValidUnits;
@@ -672,6 +703,7 @@ bool UIFSquadCommandSubsystem::IssueAttackTargetOrder(
 			++TargetLoad[BestIndex];
 			AssignedTarget = Cluster[BestIndex];
 		}
+		Unit->DetachFromSiegeCrew();
 		Unit->GetUnitController()->ExecuteAttackTargetOrder(AssignedTarget);
 	}
 	return true;

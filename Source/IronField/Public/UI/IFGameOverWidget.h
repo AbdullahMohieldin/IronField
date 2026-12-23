@@ -84,25 +84,13 @@ protected:
 	FText VictoryTitle = NSLOCTEXT("IronField", "VictoryTitle", "VICTORY");
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
-	FText VictoryKeepDestroyedSubtitle = NSLOCTEXT("IronField", "VictoryKeepDestroyedSubtitle", "Enemy Keep Destroyed");
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
 	FText VictorySubtitle = NSLOCTEXT("IronField", "VictorySubtitle", "All enemy territories conquered");
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
-	FText VictoryCommanderSlainSubtitle = NSLOCTEXT("IronField", "VictoryCommanderSlainSubtitle", "Enemy Keep Destroyed");
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
 	FText DefeatTitle = NSLOCTEXT("IronField", "DefeatTitle", "DEFEAT");
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
-	FText DefeatKeepDestroyedSubtitle = NSLOCTEXT("IronField", "DefeatKeepDestroyedSubtitle", "Your Keep Was Destroyed");
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
 	FText DefeatSubtitle = NSLOCTEXT("IronField", "DefeatSubtitle", "All allied territories lost");
-
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI")
-	FText DefeatHeroSlainSubtitle = NSLOCTEXT("IronField", "DefeatHeroSlainSubtitle", "Your Keep Was Destroyed");
 
 private:
 	UFUNCTION()

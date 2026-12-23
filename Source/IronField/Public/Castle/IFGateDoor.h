@@ -55,7 +55,6 @@ protected:
 	virtual bool IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshComp) const override;
 	virtual bool ShouldBlockNavigation() const override { return IsStructureAlive(); }
 	virtual bool WantsActorTick() const override { return Super::WantsActorTick() || !FMath::IsNearlyEqual(CurrentOpenAlpha, TargetOpenAlpha, 0.001f); }
-	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
 	TObjectPtr<UBoxComponent> InteractionBox;
@@ -76,16 +75,32 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Visuals")
 	TObjectPtr<UStaticMesh> DoorLeafMeshHard;
 
-	/** Half-width horizontal offset from gate center to each door leaf pivot when closed (cm). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.0", DisplayName = "Closed Leaf Offset X (cm)"))
+	/** Use 90-degree inward-hinged double doors. Disable only for legacy sliding-door Blueprints. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion")
+	bool bUseHingedSwing = true;
+
+	/** Half-width horizontal offset from gate center to each door hinge pivot (cm; 180 cm for a 360 cm opening). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.0", EditCondition = "bUseHingedSwing", DisplayName = "Door Hinge Offset X (cm)"))
+	float DoorHingeOffsetXCm = 180.f;
+
+	/** Forward/backward Y offset from gate center to each door hinge pivot (cm; +Y shifts toward the outer portal face). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (DisplayName = "Door Pivot Offset Y (cm)"))
+	float DoorPivotOffsetYCm = 0.f;
+
+	/** Inward swing angle applied to each door leaf when fully open (degrees). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "10.0", ClampMax = "135.0", EditCondition = "bUseHingedSwing", DisplayName = "Open Swing Angle (deg)"))
+	float OpenSwingAngleDegrees = 90.f;
+
+	/** Legacy sliding mode: half-width horizontal offset from gate center to each door leaf pivot when closed (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.0", EditCondition = "!bUseHingedSwing", DisplayName = "Closed Leaf Offset X (cm)"))
 	float ClosedDoorOffsetXCm = 90.f;
 
-	/** Horizontal travel distance each door leaf slides outward when opening (cm). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "10.0", DisplayName = "Open Slide Distance (cm)"))
+	/** Legacy sliding mode: horizontal travel distance each door leaf slides outward when opening (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "10.0", EditCondition = "!bUseHingedSwing", DisplayName = "Open Slide Distance (cm)"))
 	float OpenSlideDistanceCm = 80.f;
 
-	/** Time for the blast doors to slide fully open or closed (seconds). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.05", DisplayName = "Slide Duration (s)"))
+	/** Time for the gate doors to swing or slide fully open/closed (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.05", DisplayName = "Open/Close Duration (s)"))
 	float SlideDurationSeconds = 0.35f;
 
 private:
@@ -98,7 +113,7 @@ private:
 
 	FTimerHandle CloseRetryTimerHandle;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|GateDoor|State", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "IronField|GateDoor|State", meta = (AllowPrivateAccess = "true"))
 	bool bIsGateOpen = false;
 
 	float CurrentOpenAlpha = 0.f;

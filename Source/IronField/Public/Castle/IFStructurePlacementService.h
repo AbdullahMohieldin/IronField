@@ -7,8 +7,28 @@
 class AActor;
 class AIFPlacementGhost;
 class AIFStructure;
+class AIFTerritory;
 class UIFStructureDataAsset;
 class UWorld;
+
+struct IRONFIELD_API FIFStructurePlacementRequest
+{
+	UWorld* World = nullptr;
+	FGenericTeamId TeamId = FGenericTeamId::NoTeam;
+	UIFStructureDataAsset* StructureData = nullptr;
+	FVector Location = FVector::ZeroVector;
+	float YawDegrees = 0.f;
+	AIFStructure* HostStructure = nullptr;
+	const FIFSnapResult* PreSolvedSnap = nullptr;
+	const AActor* GroundActor = nullptr;
+	FVector GroundNormal = FVector::UpVector;
+	const AIFPlacementGhost* PlacementGhost = nullptr;
+	AActor* PlayerPawn = nullptr;
+	bool bRequireHeroInTerritory = false;
+	float MaxPlacementSlopeDegrees = 25.f;
+	// Optional pre-validated territory from UIFBuildingComponent::UpdatePlacementPreview to skip redundant validation.
+	AIFTerritory* PreValidatedTerritory = nullptr;
+};
 
 /**
  * Shared team-agnostic structure placement helper called by both player building and AI builders
@@ -19,20 +39,8 @@ class IRONFIELD_API FIFStructurePlacementService
 {
 public:
 	static AIFStructure* TryPlaceStructureForTeam(
-		UWorld* World,
-		FGenericTeamId TeamId,
-		UIFStructureDataAsset* StructureData,
-		const FVector& Location,
-		float YawDegrees,
-		EIFPlacementInvalidReason& OutInvalidReason,
-		AIFStructure* HostStructure = nullptr,
-		const FIFSnapResult* PreSolvedSnap = nullptr,
-		const AActor* GroundActor = nullptr,
-		const FVector& GroundNormal = FVector::UpVector,
-		const AIFPlacementGhost* PlacementGhost = nullptr,
-		AActor* PlayerPawn = nullptr,
-		bool bRequireHeroInTerritory = false,
-		float MaxPlacementSlopeDegrees = 25.f);
+		const FIFStructurePlacementRequest& Request,
+		EIFPlacementInvalidReason& OutInvalidReason);
 
 	static void NudgeFriendlyPawnsOutOfFootprint(
 		UWorld* World,

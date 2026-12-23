@@ -593,8 +593,8 @@ namespace
 		}
 
 		const bool bIsPerimeterPiece = (StructureData->StructureType != EIFStructureType::Barracks
-			&& StructureData->StructureType != EIFStructureType::Farm
 			&& StructureData->StructureType != EIFStructureType::GoldMine
+			&& StructureData->StructureType != EIFStructureType::PowerExtractor
 			&& StructureData->StructureType != EIFStructureType::Keep);
 
 		if (bEnforceKeepOutAfterSnap && IsInsideKeepOrBarracksKeepOut(World, BuilderTeamId, Snap.Location, bCheckBarracksRallyCorridor, bIsPerimeterPiece))
@@ -603,19 +603,19 @@ namespace
 			return nullptr;
 		}
 
-		AIFStructure* const HostStruct = const_cast<AIFStructure*>(Snap.HostStructure.Get());
 		OutInvalidReason = EIFPlacementInvalidReason::None;
-		AIFStructure* const Built = FIFStructurePlacementService::TryPlaceStructureForTeam(
-			World,
-			BuilderTeamId,
-			StructureData,
-			Snap.Location,
-			Snap.YawDegrees,
-			OutInvalidReason,
-			HostStruct,
-			&Snap,
-			GroundActor,
-			GroundNormal);
+		FIFStructurePlacementRequest Request;
+		Request.World = World;
+		Request.TeamId = BuilderTeamId;
+		Request.StructureData = StructureData;
+		Request.Location = Snap.Location;
+		Request.YawDegrees = Snap.YawDegrees;
+		Request.HostStructure = Snap.HostStructure.Get();
+		Request.PreSolvedSnap = &Snap;
+		Request.GroundActor = GroundActor;
+		Request.GroundNormal = GroundNormal;
+
+		AIFStructure* const Built = FIFStructurePlacementService::TryPlaceStructureForTeam(Request, OutInvalidReason);
 
 		if (IsValid(Built))
 		{
@@ -958,9 +958,10 @@ const TCHAR* FIFCommanderBaseBuilder::StructureTypeToLabel(EIFStructureType Stru
 	{
 	case EIFStructureType::Keep:        return TEXT("Keep");
 	case EIFStructureType::Barracks:    return TEXT("Barracks");
-	case EIFStructureType::Farm:        return TEXT("SupplyBay");
-	case EIFStructureType::GoldMine:    return TEXT("PowerExtractor");
+	case EIFStructureType::GoldMine:       return TEXT("GoldMine");
+	case EIFStructureType::PowerExtractor: return TEXT("PowerExtractor");
 	case EIFStructureType::GuardTower:  return TEXT("GuardTower");
+	case EIFStructureType::WallStairs:  return TEXT("WallStairs");
 	case EIFStructureType::WallSegment: return TEXT("WallSegment");
 	case EIFStructureType::WallCorner:  return TEXT("WallCorner");
 	case EIFStructureType::Gate:        return TEXT("Gate");
@@ -1374,9 +1375,9 @@ AIFStructure* FIFCommanderBaseBuilder::TryExecuteExpand(
 		|| (Snapshot.NetSuppliesPerCycle <= Snapshot.NetPowerPerCycle)
 		|| (Snapshot.FriendlySupplyBayCount <= Snapshot.FriendlyPowerExtractorCount);
 
-	const EIFStructureType FirstType = bPreferSupplies ? EIFStructureType::Farm : EIFStructureType::GoldMine;
+	const EIFStructureType FirstType = bPreferSupplies ? EIFStructureType::GoldMine : EIFStructureType::PowerExtractor;
 	const EIFResourceType FirstRes = bPreferSupplies ? EIFResourceType::Supplies : EIFResourceType::Power;
-	const EIFStructureType SecondType = bPreferSupplies ? EIFStructureType::GoldMine : EIFStructureType::Farm;
+	const EIFStructureType SecondType = bPreferSupplies ? EIFStructureType::PowerExtractor : EIFStructureType::GoldMine;
 	const EIFResourceType SecondRes = bPreferSupplies ? EIFResourceType::Power : EIFResourceType::Supplies;
 
 	const int32 PadReserveS = bNeedSuppliesUrgently ? 0 : ((TotalEcoStructures >= 2) ? (Config.SuppliesReserve / 2) : 0);

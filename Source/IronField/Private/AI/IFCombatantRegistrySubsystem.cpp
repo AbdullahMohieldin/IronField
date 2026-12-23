@@ -11,6 +11,7 @@
 #include "Combat/IFTeamTypes.h"
 #include "Engine/World.h"
 #include "NavigationSystem.h"
+#include "Siege/IFSiegeEngine.h"
 
 namespace
 {
@@ -30,6 +31,10 @@ namespace
 		{
 			return bPreferStructures ? 650.f : 0.f;
 		}
+		if (Cast<AIFSiegeEngine>(Candidate) != nullptr)
+		{
+			return bPreferStructures ? 20.f : 60.f;
+		}
 		if (const AIFStructure* const Struct = Cast<AIFStructure>(Candidate))
 		{
 			if (bPreferStructures)
@@ -40,10 +45,11 @@ namespace
 				case EIFStructureType::Gate:        return 60.f;
 				case EIFStructureType::WallSegment:
 				case EIFStructureType::WallCorner:  return 110.f;
+				case EIFStructureType::WallStairs:  return 125.f;
 				case EIFStructureType::Keep:        return 40.f;
 				case EIFStructureType::Barracks:    return 80.f;
-				case EIFStructureType::Farm:
 				case EIFStructureType::GoldMine:
+				case EIFStructureType::PowerExtractor:
 				default:                            return 160.f;
 				}
 			}
@@ -52,8 +58,8 @@ namespace
 			case EIFStructureType::GuardTower:  return 140.f;
 			case EIFStructureType::Keep:        return 260.f;
 			case EIFStructureType::Barracks:    return 300.f;
-			case EIFStructureType::Farm:
-			case EIFStructureType::GoldMine:    return 340.f;
+			case EIFStructureType::GoldMine:
+			case EIFStructureType::PowerExtractor: return 340.f;
 			case EIFStructureType::Gate:        return 750.f;
 			case EIFStructureType::WallSegment:
 			case EIFStructureType::WallCorner:
@@ -106,6 +112,36 @@ void UIFCombatantRegistrySubsystem::UnregisterCharacter(AIFBaseCharacter* Charac
 	}
 }
 
+void UIFCombatantRegistrySubsystem::RegisterSiegeEngine(AIFSiegeEngine* SiegeEngine)
+{
+	if (!IsValid(SiegeEngine) || SiegeEngine->IsDead())
+	{
+		return;
+	}
+
+	for (TPair<uint8, TArray<TWeakObjectPtr<AIFSiegeEngine>>>& Pair : SiegeEnginesByTeam)
+	{
+		Pair.Value.RemoveAllSwap([SiegeEngine](const TWeakObjectPtr<AIFSiegeEngine>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == SiegeEngine;
+		}, EAllowShrinking::No);
+	}
+
+	const uint8 TeamId = SiegeEngine->GetGenericTeamId().GetId();
+	SiegeEnginesByTeam.FindOrAdd(TeamId).AddUnique(SiegeEngine);
+}
+
+void UIFCombatantRegistrySubsystem::UnregisterSiegeEngine(AIFSiegeEngine* SiegeEngine)
+{
+	for (TPair<uint8, TArray<TWeakObjectPtr<AIFSiegeEngine>>>& Pair : SiegeEnginesByTeam)
+	{
+		Pair.Value.RemoveAllSwap([SiegeEngine](const TWeakObjectPtr<AIFSiegeEngine>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == SiegeEngine;
+		}, EAllowShrinking::No);
+	}
+}
+
 void UIFCombatantRegistrySubsystem::RegisterStructure(AIFStructure* Structure)
 {
 	if (!IsValid(Structure) || !Structure->IsStructureAlive())
@@ -128,6 +164,29 @@ void UIFCombatantRegistrySubsystem::RegisterStructure(AIFStructure* Structure)
 void UIFCombatantRegistrySubsystem::UnregisterStructure(AIFStructure* Structure)
 {
 	for (TPair<uint8, TArray<TWeakObjectPtr<AIFStructure>>>& Pair : StructuresByTeam)
+	{
+		Pair.Value.RemoveAllSwap([Structure](const TWeakObjectPtr<AIFStructure>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == Structure;
+		}, EAllowShrinking::No);
+	}
+}
+
+void UIFCombatantRegistrySubsystem::RegisterBreachedStructure(AIFStructure* Structure)
+{
+	if (!IsValid(Structure) || !Structure->IsBreachedRubble())
+	{
+		return;
+	}
+
+	UnregisterBreachedStructure(Structure);
+	const uint8 TeamId = Structure->GetGenericTeamId().GetId();
+	BreachedStructuresByTeam.FindOrAdd(TeamId).AddUnique(Structure);
+}
+
+void UIFCombatantRegistrySubsystem::UnregisterBreachedStructure(AIFStructure* Structure)
+{
+	for (TPair<uint8, TArray<TWeakObjectPtr<AIFStructure>>>& Pair : BreachedStructuresByTeam)
 	{
 		Pair.Value.RemoveAllSwap([Structure](const TWeakObjectPtr<AIFStructure>& Ptr)
 		{
@@ -198,7 +257,12 @@ bool UIFCombatantRegistrySubsystem::IsValidHostileTarget(FGenericTeamId SourceTe
 
 	if (const AIFBaseCharacter* const CharTarget = Cast<AIFBaseCharacter>(Candidate))
 	{
-		return CharTarget->IsAlive();
+		return CharTarget->IsAlive() && !CharTarget->IsHiddenFromTeam(SourceTeamId);
+	}
+
+	if (const AIFSiegeEngine* const SiegeTarget = Cast<AIFSiegeEngine>(Candidate))
+	{
+		return SiegeTarget->IsAlive();
 	}
 
 	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Candidate))
@@ -297,7 +361,7 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileForRole(
 		for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : Pair.Value)
 		{
 			AIFBaseCharacter* const Char = Ptr.Get();
-			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive())
+			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive() || Char->IsHiddenFromTeam(SourceTeamId))
 			{
 				continue;
 			}
@@ -319,6 +383,41 @@ bool UIFCombatantRegistrySubsystem::FindNearestHostileForRole(
 				const float PriorityDist = IsValid(Shooter) ? DistSq
 					: FMath::Square(FMath::Sqrt(DistSq) + GetHostilePriorityOffsetCm(Char, bPreferStructures));
 				Candidates.Add(FHostileCandidate{ Char, PriorityDist });
+			}
+		}
+	}
+
+	for (const TPair<uint8, TArray<TWeakObjectPtr<AIFSiegeEngine>>>& Pair : SiegeEnginesByTeam)
+	{
+		if (IFTeamUtils::SolveAttitude(SourceTeamId, FGenericTeamId(Pair.Key)) != ETeamAttitude::Hostile)
+		{
+			continue;
+		}
+
+		for (const TWeakObjectPtr<AIFSiegeEngine>& Ptr : Pair.Value)
+		{
+			AIFSiegeEngine* const Engine = Ptr.Get();
+			if (!IsValid(Engine) || Engine == IgnoreActor || !Engine->IsAlive())
+			{
+				continue;
+			}
+
+			const FVector Loc = Engine->GetActorLocation();
+			if (FMath::Abs(Loc.Z - Origin.Z) > MaxVerticalHostileDeltaCm)
+			{
+				continue;
+			}
+
+			if (bUseAnchorBound && Engine->GetHorizontalSurfaceDistance(AnchorLocation) > MaxDistFromAnchor)
+			{
+				continue;
+			}
+
+			const float Dist = Engine->GetHorizontalSurfaceDistance(Origin);
+			if (Dist <= MaxRadius && Dist >= MinRadius)
+			{
+				const float EffDist = Dist + (IsValid(Shooter) ? 0.f : GetHostilePriorityOffsetCm(Engine, bPreferStructures));
+				Candidates.Add(FHostileCandidate{ Engine, FMath::Square(EffDist) });
 			}
 		}
 	}
@@ -419,6 +518,25 @@ void UIFCombatantRegistrySubsystem::GetStructuresForTeam(FGenericTeamId TeamId, 
 	}
 }
 
+void UIFCombatantRegistrySubsystem::GetBreachedStructuresForTeam(FGenericTeamId TeamId, TArray<AIFStructure*>& OutStructures) const
+{
+	OutStructures.Reset();
+	const TArray<TWeakObjectPtr<AIFStructure>>* const TeamList = BreachedStructuresByTeam.Find(TeamId.GetId());
+	if (!TeamList)
+	{
+		return;
+	}
+
+	OutStructures.Reserve(TeamList->Num());
+	for (const TWeakObjectPtr<AIFStructure>& Ptr : *TeamList)
+	{
+		if (AIFStructure* const Struct = Ptr.Get(); IsValid(Struct) && Struct->IsBreachedRubble())
+		{
+			OutStructures.Add(Struct);
+		}
+	}
+}
+
 void UIFCombatantRegistrySubsystem::GetAllStructures(TArray<AIFStructure*>& OutStructures) const
 {
 	OutStructures.Reset();
@@ -507,7 +625,7 @@ void UIFCombatantRegistrySubsystem::FindHostileCharactersInRadius(
 		for (const TWeakObjectPtr<AIFBaseCharacter>& Ptr : Pair.Value)
 		{
 			AIFBaseCharacter* const Char = Ptr.Get();
-			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive())
+			if (!IsValid(Char) || Char == IgnoreActor || !Char->IsAlive() || Char->IsHiddenFromTeam(SourceTeamId))
 			{
 				continue;
 			}
@@ -541,6 +659,10 @@ bool UIFCombatantRegistrySubsystem::HasVisibilityOrNavReach(
 	if (const AIFStructure* const Struct = Cast<AIFStructure>(Candidate))
 	{
 		TargetPoint = Struct->GetClosestSurfacePoint(Origin);
+	}
+	else if (const AIFSiegeEngine* const Engine = Cast<AIFSiegeEngine>(Candidate))
+	{
+		TargetPoint = Engine->GetClosestSurfacePoint2D(Origin);
 	}
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(CombatantRegistryLOS), false);

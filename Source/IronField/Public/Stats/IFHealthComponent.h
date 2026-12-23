@@ -8,7 +8,6 @@ class AActor;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnHealthChanged, float, Percent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDeath, AActor*, DeadActor);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDamaged, AActor*, InstigatorActor, float, Damage);
 
 UCLASS(ClassGroup = (IronField), meta = (BlueprintSpawnableComponent))
 class IRONFIELD_API UIFHealthComponent : public UActorComponent
@@ -23,9 +22,6 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Health|Events")
 	FOnDeath OnDeath;
-
-	UPROPERTY(BlueprintAssignable, Category = "IronField|Health|Events")
-	FOnDamaged OnDamaged;
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Health")
 	void InitializeHealth(float NewMaxHealth);
@@ -66,12 +62,12 @@ protected:
 private:
 	void SetHealthClamped(float NewHealth);
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Health", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Health", meta = (AllowPrivateAccess = "true"))
 	float CurrentHealth = 150.f;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Health", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Health", meta = (AllowPrivateAccess = "true"))
 	bool bIsDead = false;
 
 	bool bHealthInitialized = false;
-	float LastDamageTimeSeconds = -1000.f;
+	float LastDamageTimeSeconds = -1.f;
 };

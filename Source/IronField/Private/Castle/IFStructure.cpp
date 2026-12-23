@@ -1,7 +1,6 @@
 #include "Castle/IFStructure.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
-
 #include "AI/NavigationSystemBase.h"
 #include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
@@ -21,43 +20,50 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/Controller.h"
-#include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
-#include "GeometryCollection/GeometryCollectionActor.h"
-#include "GeometryCollection/GeometryCollectionComponent.h"
-#include "GeometryCollection/GeometryCollectionObject.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInterface.h"
-#include "NavAreas/NavArea_Default.h"
-#include "NavAreas/NavArea_Null.h"
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
 #include "Perception/AISense_Sight.h"
-#include "PhysicsEngine/BodySetup.h"
 #include "Stats/IFHealthComponent.h"
 #include "TimerManager.h"
 #include "UI/IFVitalBarsWidget.h"
 
 #if WITH_EDITOR
-#include "Engine/BlueprintGeneratedClass.h"
-#include "Engine/SCS_Node.h"
-#include "Engine/SimpleConstructionScript.h"
 #include "Misc/DataValidation.h"
 #endif
 
 namespace
 {
 	const FName TagStructureGateDoorway(TEXT("GateDoorway"));
+	const FName TagStructureWalkableDeck(TEXT("WalkableDeck"));
+	const FName TagStructureWalkableRamp(TEXT("WalkableRamp"));
 
-	EIFCollisionRole ResolveBoxRole(const UBoxComponent* Box)
+	bool IsWalkableDecalStructure(EIFStructureType Type)
 	{
-		if (IsValid(Box) && Box->ComponentHasTag(TagStructureGateDoorway))
-		{
-			return EIFCollisionRole::GateDoorway;
-		}
+		return Type == EIFStructureType::WallSegment
+			|| Type == EIFStructureType::Gate
+			|| Type == EIFStructureType::WallStairs;
+	}
+}
+
+EIFCollisionRole AIFStructure::ResolveCollisionBoxRole(const UBoxComponent* Box)
+{
+	if (!IsValid(Box))
+	{
 		return EIFCollisionRole::SolidUnwalkable;
 	}
+	if (Box->ComponentHasTag(TagStructureGateDoorway))
+	{
+		return EIFCollisionRole::GateDoorway;
+	}
+	if (Box->ComponentHasTag(TagStructureWalkableDeck))
+	{
+		return EIFCollisionRole::WalkableDeck;
+	}
+	if (Box->ComponentHasTag(TagStructureWalkableRamp))
+	{
+		return EIFCollisionRole::WalkableRamp;
+	}
+	return EIFCollisionRole::SolidUnwalkable;
 }
 
 AIFStructure::AIFStructure()
@@ -138,112 +144,11 @@ void AIFStructure::InitializeStructure(
 			HealthComponent->ApplyDamage(StructureData->MaxHealth * 0.75f, nullptr);
 		}
 	}
-}
 
-float AIFStructure::GetConstructionProgress() const
-{
-	if (!IsUnderConstruction() || ConstructionDurationSeconds <= KINDA_SMALL_NUMBER)
+	if (IsValid(StructureMesh))
 	{
-		return 1.f;
+		StructureMesh->SetReceivesDecals(IsWalkableDecalStructure(GetStructureType()));
 	}
-	return FMath::Clamp(ConstructionElapsedSeconds / ConstructionDurationSeconds, 0.f, 1.f);
-}
-
-void AIFStructure::StartConstructionRamp()
-{
-	if (!IsUnderConstruction())
-	{
-		return;
-	}
-	if (IsValid(VisualRoot) && !bConstructionVisualCaptured)
-	{
-		ConstructionBaseVisualZ = VisualRoot->GetRelativeLocation().Z;
-		bConstructionVisualCaptured = true;
-	}
-	ApplyConstructionVisualProgress(0.f);
-	UpdateOverheadWidgetVisibility();
-	SetActorTickEnabled(true);
-}
-
-void AIFStructure::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-
-	if (IsUnderConstruction() && IsStructureAlive())
-	{
-		TickConstructionStep(DeltaSeconds);
-	}
-	else if (!WantsActorTick())
-	{
-		SetActorTickEnabled(false);
-	}
-}
-
-void AIFStructure::TickConstructionStep(float DeltaSeconds)
-{
-	if (!IsUnderConstruction() || !IsStructureAlive() || !IsValid(HealthComponent))
-	{
-		if (!WantsActorTick())
-		{
-			SetActorTickEnabled(false);
-		}
-		return;
-	}
-
-	ConstructionElapsedSeconds += FMath::Max(0.f, DeltaSeconds);
-	const float Progress = GetConstructionProgress();
-	ApplyConstructionVisualProgress(Progress);
-
-	const float MaxHealth = HealthComponent->GetMaxHealth();
-	const float TargetHealth = MaxHealth * (0.25f + 0.75f * Progress);
-	if (HealthComponent->GetCurrentHealth() < TargetHealth)
-	{
-		HealthComponent->ApplyHealing(TargetHealth - HealthComponent->GetCurrentHealth());
-	}
-
-	if (ConstructionElapsedSeconds >= ConstructionDurationSeconds)
-	{
-		CompleteConstruction();
-	}
-}
-
-void AIFStructure::CompleteConstruction()
-{
-	if (UWorld* const World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(ConstructionTimerHandle);
-	}
-	ConstructionElapsedSeconds = ConstructionDurationSeconds;
-	ApplyConstructionVisualProgress(1.f);
-	if (IsValid(HealthComponent) && HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - KINDA_SMALL_NUMBER)
-	{
-		bReceivedCombatDamage = false;
-	}
-	SetStructureState(EIFStructureState::Active);
-	if (!WantsActorTick())
-	{
-		SetActorTickEnabled(false);
-	}
-	UpdateOverheadWidgetVisibility();
-	OnStructureActivated();
-}
-
-void AIFStructure::ApplyConstructionVisualProgress(float Progress)
-{
-	if (!IsValid(VisualRoot))
-	{
-		return;
-	}
-	if (!bConstructionVisualCaptured)
-	{
-		ConstructionBaseVisualZ = VisualRoot->GetRelativeLocation().Z;
-		bConstructionVisualCaptured = true;
-	}
-	const float TotalHeightCm = FMath::Max(50.f, GetFootprintExtent().Z * 2.f);
-	const float SinkCm = TotalHeightCm * 0.8f * (1.f - FMath::Clamp(Progress, 0.f, 1.f));
-	FVector VisualLocation = VisualRoot->GetRelativeLocation();
-	VisualLocation.Z = ConstructionBaseVisualZ - SinkCm;
-	VisualRoot->SetRelativeLocation(VisualLocation);
 }
 
 void AIFStructure::OnConstruction(const FTransform& Transform)
@@ -251,29 +156,26 @@ void AIFStructure::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 
 	ApplyTeamMaterialPalette();
+
+	if (IsValid(StructureMesh))
+	{
+		StructureMesh->SetReceivesDecals(IsWalkableDecalStructure(GetStructureType()));
+	}
 }
 
 void AIFStructure::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (IsValid(StructureMesh) && !IsValid(IntactMeshCached))
+	{
+		IntactMeshCached = StructureMesh->GetStaticMesh();
+	}
+
 	ApplyTeamMaterialPalette();
 	ApplyFootprintConfiguration();
 	EnforceCameraIgnoreOnVisuals();
 	RebuildWorldBoundsCache();
-
-	// Ground selection/range decals must never bleed onto building visuals (BP-added meshes included).
-	{
-		TArray<UMeshComponent*> MeshComponents;
-		GetComponents<UMeshComponent>(MeshComponents);
-		for (UMeshComponent* const MeshComponent : MeshComponents)
-		{
-			if (IsValid(MeshComponent))
-			{
-				MeshComponent->SetReceivesDecals(false);
-			}
-		}
-	}
 
 	if (IsValid(HealthComponent))
 	{
@@ -292,10 +194,7 @@ void AIFStructure::BeginPlay()
 		{
 			if (const AIFGameState* const GS = World->GetGameState<AIFGameState>())
 			{
-				if (AIFTerritory* const EnclosingTerritory = GS->FindTerritoryAtLocation(GetActorLocation()))
-				{
-					OwningTerritory = EnclosingTerritory;
-				}
+				OwningTerritory = GS->FindTerritoryAtLocation(GetActorLocation());
 			}
 		}
 	}
@@ -308,6 +207,11 @@ void AIFStructure::BeginPlay()
 	RequestStructureAssets();
 	RefreshOverheadWidget();
 
+	if (IsValid(InitialSupportWall) && InitialSupportWall != this)
+	{
+		SetSupportWall(InitialSupportWall);
+	}
+
 	if (IsUnderConstruction())
 	{
 		StartConstructionRamp();
@@ -316,6 +220,7 @@ void AIFStructure::BeginPlay()
 	if (IsStructureActive())
 	{
 		OnStructureActivated();
+		ScheduleStartingWorkersIfNeeded();
 	}
 
 	if (IsStructureAlive())
@@ -333,21 +238,24 @@ void AIFStructure::BeginPlay()
 void AIFStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	CancelRepair();
+	ActiveWorkers.Reset();
 	if (UWorld* const World = GetWorld())
 	{
-		World->GetTimerManager().ClearTimer(ConstructionTimerHandle);
-		World->GetTimerManager().ClearTimer(HostCollapseTimerHandle);
+		World->GetTimerManager().ClearTimer(StartingWorkersTimerHandle);
 		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
 			Registry->UnregisterStructure(this);
+			Registry->UnregisterBreachedStructure(this);
 		}
 	}
 
 	if (AIFStructure* const Host = HostStructure.Get(); IsValid(Host))
 	{
 		Host->OnStructureDestroyed.RemoveDynamic(this, &AIFStructure::HandleHostStructureDestroyed);
+		Host->DependentAttachedStructures.Remove(this);
 	}
 	HostStructure.Reset();
+	DependentAttachedStructures.Reset();
 
 	if (StructureAssetsLoadHandle.IsValid())
 	{
@@ -378,6 +286,20 @@ void AIFStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AIFStructure::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (IsUnderConstruction() && IsStructureAlive())
+	{
+		TickConstructionStep(DeltaSeconds);
+	}
+	else if (!WantsActorTick())
+	{
+		SetActorTickEnabled(false);
+	}
+}
+
 EIFStructureType AIFStructure::GetStructureType() const
 {
 	return IsValid(StructureData) ? StructureData->StructureType : GetDefaultStructureType();
@@ -388,6 +310,7 @@ EIFProductionCapability AIFStructure::GetProductionCapability() const
 	switch (GetStructureType())
 	{
 	case EIFStructureType::Barracks: return EIFProductionCapability::Military;
+	case EIFStructureType::Keep:     return EIFProductionCapability::Worker;
 	default:                         return EIFProductionCapability::None;
 	}
 }
@@ -411,14 +334,13 @@ FVector AIFStructure::GetClosestSurfacePoint2D(const FVector& FromLocation) cons
 
 FVector AIFStructure::GetClosestSurfacePoint(const FVector& FromLocation) const
 {
-	return IFStructureBounds::FindClosestSurfacePoint(FootprintCollisionBoxes, nullptr, GetActorLocation(), FromLocation);
+	return IFStructureBounds::FindClosestSurfacePoint(FootprintCollisionBoxes, GetActorLocation(), FromLocation);
 }
 
 FVector AIFStructure::GetSpreadCombatApproachPoint(const FVector& FromLocation, float CapsuleRadius, float LateralOffset) const
 {
 	return IFStructureBounds::ComputeSpreadCombatApproachPoint(
 		FootprintCollisionBoxes,
-		nullptr,
 		GetActorLocation(),
 		GetFootprintExtent(),
 		FromLocation,
@@ -516,16 +438,40 @@ void AIFStructure::SetHostStructure(AIFStructure* InHost)
 	if (AIFStructure* const OldHost = HostStructure.Get(); IsValid(OldHost))
 	{
 		OldHost->OnStructureDestroyed.RemoveDynamic(this, &AIFStructure::HandleHostStructureDestroyed);
+		OldHost->DependentAttachedStructures.Remove(this);
 	}
 
 	if (IsValid(InHost) && InHost != this && InHost->IsStructureAlive())
 	{
 		HostStructure = InHost;
+		InHost->DependentAttachedStructures.AddUnique(this);
 		InHost->OnStructureDestroyed.AddUniqueDynamic(this, &AIFStructure::HandleHostStructureDestroyed);
 	}
 	else
 	{
 		HostStructure.Reset();
+	}
+}
+
+void AIFStructure::SetSupportWall(AIFStructure* InSupportWall)
+{
+	SetHostStructure(InSupportWall);
+}
+
+void AIFStructure::ClearAttachedDependents()
+{
+	TArray<TWeakObjectPtr<AIFStructure>> DependentsCopy = MoveTemp(DependentAttachedStructures);
+	DependentAttachedStructures.Reset();
+
+	for (const TWeakObjectPtr<AIFStructure>& DepWeak : DependentsCopy)
+	{
+		if (AIFStructure* const Dep = DepWeak.Get(); IsValid(Dep))
+		{
+			if (Dep->HostStructure.Get() == this)
+			{
+				Dep->SetHostStructure(nullptr);
+			}
+		}
 	}
 }
 
@@ -536,31 +482,8 @@ void AIFStructure::HandleHostStructureDestroyed(AIFStructure*, AActor* KillerAct
 		return;
 	}
 
-	UWorld* const World = GetWorld();
-	if (!IsValid(World))
-	{
-		CollapseStructure(KillerActor);
-		return;
-	}
-
-	if (World->GetTimerManager().IsTimerActive(HostCollapseTimerHandle))
-	{
-		return;
-	}
-
-	TWeakObjectPtr<AIFStructure> WeakThis(this);
-	TWeakObjectPtr<AActor> WeakKiller(KillerActor);
-	World->GetTimerManager().SetTimer(
-		HostCollapseTimerHandle,
-		FTimerDelegate::CreateLambda([WeakThis, WeakKiller]()
-		{
-			if (AIFStructure* const Self = WeakThis.Get(); IsValid(Self) && Self->IsStructureAlive())
-			{
-				Self->CollapseStructure(WeakKiller.Get());
-			}
-		}),
-		0.05f,
-		false);
+	// Collapse synchronously so dependent WallStairs never float in mid-air after SupportWall destruction.
+	CollapseStructure(KillerActor);
 }
 
 void AIFStructure::SetHostileTargetHighlighted(bool bHighlighted)
@@ -569,7 +492,6 @@ void AIFStructure::SetHostileTargetHighlighted(bool bHighlighted)
 	{
 		bHighlighted = false;
 	}
-
 	if (bHostileRingHighlighted == bHighlighted)
 	{
 		return;
@@ -586,7 +508,6 @@ void AIFStructure::SetFriendlySelected(bool bSelected)
 	{
 		bSelected = false;
 	}
-
 	if (bFriendlySelected == bSelected)
 	{
 		return;
@@ -604,27 +525,11 @@ void AIFStructure::RelocateStructure(const FVector& NewLocation, float NewYaw, A
 		return;
 	}
 
-	auto SetBoxesNavEnabled = [](const TArray<TObjectPtr<UBoxComponent>>& Boxes, UBoxComponent* FallbackBox, bool bEnableNav)
+	if (IsValid(StructureMesh))
 	{
-		if (!Boxes.IsEmpty())
-		{
-			for (UBoxComponent* const Box : Boxes)
-			{
-				if (IsValid(Box))
-				{
-					Box->SetCanEverAffectNavigation(bEnableNav);
-					FNavigationSystem::UpdateComponentData(*Box);
-				}
-			}
-		}
-		else if (IsValid(FallbackBox))
-		{
-			FallbackBox->SetCanEverAffectNavigation(bEnableNav);
-			FNavigationSystem::UpdateComponentData(*FallbackBox);
-		}
-	};
-
-	SetBoxesNavEnabled(FootprintCollisionBoxes, nullptr, false);
+		StructureMesh->SetCanEverAffectNavigation(false);
+		FNavigationSystem::UpdateComponentData(*StructureMesh);
+	}
 
 	SetActorLocationAndRotation(
 		NewLocation,
@@ -633,17 +538,29 @@ void AIFStructure::RelocateStructure(const FVector& NewLocation, float NewYaw, A
 		nullptr,
 		ETeleportType::TeleportPhysics);
 
-	if (IsValid(NewTerritory) && NewTerritory != OwningTerritory.Get())
+	if (NewTerritory != OwningTerritory.Get())
 	{
 		if (AIFTerritory* const OldTerritory = OwningTerritory.Get())
 		{
 			OldTerritory->UnregisterStructure(this);
 		}
-		NewTerritory->RegisterStructure(this);
+		if (IsValid(NewTerritory))
+		{
+			NewTerritory->RegisterStructure(this);
+		}
+		else
+		{
+			OwningTerritory.Reset();
+		}
 	}
 
 	RebuildWorldBoundsCache();
-	SetBoxesNavEnabled(FootprintCollisionBoxes, nullptr, ShouldBlockNavigation());
+	if (IsValid(StructureMesh))
+	{
+		StructureMesh->SetCanEverAffectNavigation(ShouldBlockNavigation());
+		FNavigationSystem::UpdateComponentData(*StructureMesh);
+	}
+	FNavigationSystem::UpdateActorAndComponentData(*this);
 	OnStructureRelocated();
 }
 
@@ -669,161 +586,69 @@ void AIFStructure::DemolishStructure()
 	HandleStructureDestroyedInternal(nullptr);
 }
 
-float AIFStructure::GetRepairProgress() const
+void AIFStructure::SetSiegeTowerAssaultDocked(bool bDocked)
 {
-	if (!bIsRepairing || RepairDurationSeconds <= KINDA_SMALL_NUMBER)
+	if (GetStructureType() != EIFStructureType::WallSegment || bSiegeTowerAssaultDocked == bDocked)
 	{
-		return 0.f;
-	}
-	return FMath::Clamp(RepairElapsedSeconds / RepairDurationSeconds, 0.f, 1.f);
-}
-
-bool AIFStructure::HasStandingFriendlyKeep() const
-{
-	const UWorld* const World = GetWorld();
-	if (!IsValid(World))
-	{
-		return false;
-	}
-	if (IsKeep() && IsStructureAlive())
-	{
-		return true;
-	}
-	const uint8 MyTeam = TeamID.GetId();
-	for (TActorIterator<AIFStructure> It(World); It; ++It)
-	{
-		const AIFStructure* const Struct = *It;
-		if (IsValid(Struct)
-			&& Struct->IsStructureAlive()
-			&& Struct->IsKeep()
-			&& Struct->GetGenericTeamId().GetId() == MyTeam)
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-FIFResourceBundle AIFStructure::ComputeRepairCost() const
-{
-	FIFResourceBundle OutCost;
-	if (!IsStructureAlive() || !IsValid(HealthComponent))
-	{
-		return OutCost;
-	}
-	const float MissingRatio = FMath::Clamp(1.f - HealthComponent->GetHealthPercent(), 0.f, 1.f);
-	if (MissingRatio <= 0.005f)
-	{
-		return OutCost;
-	}
-
-	FIFResourceBundle BaseCost;
-	if (const UWorld* const World = GetWorld())
-	{
-		if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
-		{
-			BaseCost = Economy->ResolveStructureCost(GetStructureType(), StructureData);
-		}
-	}
-	// BaseCost comes solely from DA_Structure_*.BuildCost via ResolveStructureCost (single source of truth).
-
-	const float Scale = 0.50f * MissingRatio;
-	if (BaseCost.Supplies > 0)
-	{
-		OutCost.Supplies = FMath::Max(1, FMath::CeilToInt(static_cast<float>(BaseCost.Supplies) * Scale));
-	}
-	if (BaseCost.Power > 0)
-	{
-		OutCost.Power = FMath::CeilToInt(static_cast<float>(BaseCost.Power) * Scale);
-	}
-	return OutCost;
-}
-
-bool AIFStructure::CanStartRepair() const
-{
-	if (!IsStructureAlive() || IsUnderConstruction() || bIsRepairing || !IsValid(HealthComponent))
-	{
-		return false;
-	}
-	if (HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 1.f)
-	{
-		return false;
-	}
-	if (!HasStandingFriendlyKeep())
-	{
-		return false;
-	}
-	const UWorld* const World = GetWorld();
-	const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
-	if (!IsValid(Economy))
-	{
-		return false;
-	}
-	return Economy->CanAffordBundle(TeamID.GetId(), ComputeRepairCost());
-}
-
-bool AIFStructure::StartRepair()
-{
-	if (!CanStartRepair())
-	{
-		return false;
-	}
-	UWorld* const World = GetWorld();
-	UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
-	if (!IsValid(Economy))
-	{
-		return false;
-	}
-	const FIFResourceBundle Cost = ComputeRepairCost();
-	if (!Cost.IsZero() && !Economy->SpendBundle(TeamID.GetId(), Cost))
-	{
-		return false;
-	}
-
-	const float MissingHP = FMath::Max(0.f, HealthComponent->GetMaxHealth() - HealthComponent->GetCurrentHealth());
-	const float Duration = FMath::Max(1.f, RepairDurationSeconds);
-	RepairElapsedSeconds = 0.f;
-	RepairHealRatePerSec = MissingHP / Duration;
-	bIsRepairing = true;
-
-	World->GetTimerManager().SetTimer(
-		RepairTimerHandle,
-		this,
-		&AIFStructure::TickRepairStep,
-		0.25f,
-		true,
-		0.25f);
-	return true;
-}
-
-void AIFStructure::CancelRepair()
-{
-	bIsRepairing = false;
-	RepairElapsedSeconds = 0.f;
-	RepairHealRatePerSec = 0.f;
-	if (UWorld* const World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(RepairTimerHandle);
-	}
-}
-
-void AIFStructure::TickRepairStep()
-{
-	if (!bIsRepairing || !IsStructureAlive() || !IsValid(HealthComponent))
-	{
-		CancelRepair();
 		return;
 	}
 
-	constexpr float StepSeconds = 0.25f;
-	RepairElapsedSeconds += StepSeconds;
-	HealthComponent->ApplyHealing(RepairHealRatePerSec * StepSeconds);
+	bSiegeTowerAssaultDocked = bDocked;
 
-	if (HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 0.5f
-		|| RepairElapsedSeconds >= RepairDurationSeconds)
+	if (bDocked && IsStructureAlive())
 	{
-		CancelRepair();
+		// Remove merlon/sill pawn obstruction while keeping Visibility/Damageable/WorldDynamic intact.
+		if (IsValid(StructureMesh))
+		{
+			StructureMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			FNavigationSystem::UpdateComponentData(*StructureMesh);
+		}
+
+		if (!IsValid(SiegeAssaultDeckCollision))
+		{
+			SiegeAssaultDeckCollision = NewObject<UBoxComponent>(this, TEXT("SiegeAssaultDeckCollision"));
+			SiegeAssaultDeckCollision->SetupAttachment(StructureRoot);
+			SiegeAssaultDeckCollision->SetRelativeLocation(FVector(0.f, 0.f, 225.f));
+			SiegeAssaultDeckCollision->InitBoxExtent(FVector(300.f, 200.f, 225.f));
+			SiegeAssaultDeckCollision->SetCollisionObjectType(ECC_WorldStatic);
+			SiegeAssaultDeckCollision->SetCollisionResponseToAllChannels(ECR_Block);
+			SiegeAssaultDeckCollision->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			SiegeAssaultDeckCollision->SetGenerateOverlapEvents(false);
+			SiegeAssaultDeckCollision->CanCharacterStepUpOn = ECB_Yes;
+			SiegeAssaultDeckCollision->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Default, 0.f));
+			SiegeAssaultDeckCollision->SetCanEverAffectNavigation(true);
+			SiegeAssaultDeckCollision->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			SiegeAssaultDeckCollision->RegisterComponent();
+		}
+		else
+		{
+			SiegeAssaultDeckCollision->SetCollisionObjectType(ECC_WorldStatic);
+			SiegeAssaultDeckCollision->SetCollisionResponseToAllChannels(ECR_Block);
+			SiegeAssaultDeckCollision->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			SiegeAssaultDeckCollision->CanCharacterStepUpOn = ECB_Yes;
+			SiegeAssaultDeckCollision->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Default, 0.f));
+			SiegeAssaultDeckCollision->SetCanEverAffectNavigation(true);
+			SiegeAssaultDeckCollision->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
+		FNavigationSystem::UpdateComponentData(*SiegeAssaultDeckCollision);
 	}
+	else
+	{
+		if (IsValid(SiegeAssaultDeckCollision))
+		{
+			SiegeAssaultDeckCollision->SetCanEverAffectNavigation(false);
+			SiegeAssaultDeckCollision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			SiegeAssaultDeckCollision->SetCollisionResponseToAllChannels(ECR_Ignore);
+			FNavigationSystem::UpdateComponentData(*SiegeAssaultDeckCollision);
+		}
+		if (IsValid(StructureMesh) && IsStructureAlive())
+		{
+			StructureMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+			FNavigationSystem::UpdateComponentData(*StructureMesh);
+		}
+	}
+
+	FNavigationSystem::UpdateActorAndComponentData(*this);
 }
 
 float AIFStructure::TakeDamage(
@@ -845,7 +670,6 @@ float AIFStructure::TakeDamage(
 	{
 		return 0.f;
 	}
-
 	if (!IsValid(HealthComponent))
 	{
 		return 0.f;
@@ -922,32 +746,6 @@ void AIFStructure::SetStructureState(EIFStructureState NewState)
 	UpdateOverheadWidgetVisibility();
 }
 
-void AIFStructure::SetStructureCollisionBlocking(bool bBlockPawnsAndNav)
-{
-	const bool bAlive = IsStructureAlive();
-	const bool bShouldBlock = bBlockPawnsAndNav && bAlive;
-
-	auto UpdateBox = [bShouldBlock](UBoxComponent* Box)
-	{
-		if (!IsValid(Box))
-		{
-			return;
-		}
-		const ECollisionResponse PawnResponse = bShouldBlock ? ECR_Block : ECR_Ignore;
-		Box->SetCollisionResponseToChannel(ECC_Pawn, PawnResponse);
-		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamA, PawnResponse);
-		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamB, PawnResponse);
-		Box->SetCollisionResponseToChannel(IFCollision::PawnTeamC, PawnResponse);
-		Box->SetCanEverAffectNavigation(bShouldBlock);
-		FNavigationSystem::UpdateComponentData(*Box);
-	};
-
-	for (UBoxComponent* const Box : FootprintCollisionBoxes)
-	{
-		UpdateBox(Box);
-	}
-}
-
 bool AIFStructure::IsFootprintColliderBox(const UBoxComponent* Box) const
 {
 	return IsValid(Box);
@@ -976,370 +774,97 @@ void AIFStructure::ApplyFootprintConfiguration()
 		}
 	}
 
-	auto ConfigureBoxComponent = [bAlive, bBlockNav](UBoxComponent* Box, EIFCollisionRole)
+	// Retire blocking FootprintBox_* physics: keep them strictly as non-blocking Query/Placement/CombatApproach metadata.
+	for (UBoxComponent* const Box : FootprintCollisionBoxes)
 	{
 		if (!IsValid(Box))
 		{
-			return;
+			continue;
 		}
 		Box->SetCollisionObjectType(IFCollision::Damageable);
-		Box->SetCollisionEnabled(bAlive ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
-		Box->SetCollisionResponseToAllChannels(ECR_Block);
-		Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Box->SetCollisionResponseToAllChannels(ECR_Ignore);
 		Box->SetGenerateOverlapEvents(false);
-
-		Box->CanCharacterStepUpOn = ECB_No;
-		const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Unwalkable, 0.f);
-		Box->SetWalkableSlopeOverride(SlopeOverride);
-		if (UBodySetup* const BodySetup = Box->GetBodySetup())
-		{
-			BodySetup->WalkableSlopeOverride = SlopeOverride;
-		}
-		// Dynamic obstacle exports a filled NavArea_Null prism, preventing hollow NavMesh islands inside structures.
-		Box->bDynamicObstacle = true;
-		Box->SetAreaClassOverride(bBlockNav ? UNavArea_Null::StaticClass() : UNavArea_Default::StaticClass());
-		Box->SetCanEverAffectNavigation(bAlive);
-
+		Box->bDynamicObstacle = false;
+		Box->SetAreaClassOverride(nullptr);
+		Box->SetCanEverAffectNavigation(false);
 		FNavigationSystem::UpdateComponentData(*Box);
-	};
-
-	for (UBoxComponent* const Box : FootprintCollisionBoxes)
-	{
-		ConfigureBoxComponent(Box, ResolveBoxRole(Box));
 	}
+
+	// Activate native authored UCX_* collision directly on StructureMesh.
+	if (IsValid(StructureMesh))
+	{
+		if (bAlive)
+		{
+			StructureMesh->SetCollisionObjectType(IFCollision::Damageable);
+			StructureMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			StructureMesh->SetCollisionResponseToAllChannels(ECR_Block);
+			StructureMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			StructureMesh->SetGenerateOverlapEvents(false);
+			StructureMesh->CanCharacterStepUpOn = ECB_Yes;
+			const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Default, 0.f);
+			StructureMesh->SetWalkableSlopeOverride(SlopeOverride);
+			StructureMesh->SetCanEverAffectNavigation(bBlockNav);
+		}
+		else
+		{
+			StructureMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			StructureMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+			StructureMesh->SetCanEverAffectNavigation(false);
+		}
+		FNavigationSystem::UpdateComponentData(*StructureMesh);
+	}
+
+	FNavigationSystem::UpdateActorAndComponentData(*this);
 
 	if (IsValid(SelectionRingComponent))
 	{
+		FVector2D LocalMin = FVector2D::ZeroVector;
+		FVector2D LocalMax = FVector2D::ZeroVector;
+		IFStructureBounds::ComputeLocalFootprintBoundsXY(FootprintCollisionBoxes, StructureMesh, Extent, LocalMin, LocalMax);
+
 		// Local +X projects down (pitch -90): DecalSize is a half-extent = (depth, world-Y half, world-X half).
-		const float HalfX = Extent.X + SelectionOutlineMarginCm;
-		const float HalfY = Extent.Y + SelectionOutlineMarginCm;
-		SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
+		const FVector2D CenterXY = (LocalMin + LocalMax) * 0.5f;
+		const float HalfX = (LocalMax.X - LocalMin.X) * 0.5f + SelectionOutlineMarginCm;
+		const float HalfY = (LocalMax.Y - LocalMin.Y) * 0.5f + SelectionOutlineMarginCm;
+		SelectionRingComponent->SetRelativeLocation(FVector(CenterXY.X, CenterXY.Y, 60.f));
 		SelectionRingComponent->DecalSize = FVector(120.f, FMath::Max(20.f, HalfY), FMath::Max(20.f, HalfX));
 	}
 }
 
-void AIFStructure::RefreshOverheadWidget()
+void AIFStructure::EnforceCameraIgnoreOnVisuals()
 {
-	if (!IsValid(OverheadWidgetComponent))
-	{
-		return;
-	}
+	const bool bReceiveWalkableDecals = IsWalkableDecalStructure(GetStructureType());
 
-	if (UIFVitalBarsWidget* const OverheadWidget = Cast<UIFVitalBarsWidget>(OverheadWidgetComponent->GetUserWidgetObject()))
+	// Single component pass: enforce ECC_Camera ignore, non-collider cleanup, and walkable-only decal receiving.
+	TInlineComponentArray<UPrimitiveComponent*> Primitives;
+	GetComponents(Primitives);
+	for (UPrimitiveComponent* const Prim : Primitives)
 	{
-		OverheadWidget->BindToVitalComponents(HealthComponent, nullptr);
-
-		FLinearColor BarColor = NeutralHealthBarColor;
-		const uint8 RawTeamId = TeamID.GetId();
-		if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld()))
+		if (!IsValid(Prim))
 		{
-			BarColor = Registry->GetFactionConfig(RawTeamId).HealthBarColor;
-		}
-		else if (RawTeamId == IFTeamIds::TeamA)
-		{
-			BarColor = TeamAHealthBarColor;
-		}
-		else if (RawTeamId == IFTeamIds::TeamB)
-		{
-			BarColor = TeamBHealthBarColor;
-		}
-		OverheadWidget->SetHealthBarColor(BarColor);
-	}
-	UpdateOverheadWidgetVisibility();
-}
-
-void AIFStructure::UpdateOverheadWidgetVisibility()
-{
-	if (!IsValid(OverheadWidgetComponent))
-	{
-		return;
-	}
-
-	if (!IsStructureAlive())
-	{
-		OverheadWidgetComponent->SetVisibility(false);
-		OverheadWidgetComponent->SetComponentTickEnabled(false);
-		return;
-	}
-
-	const bool bDamaged = IsValid(HealthComponent)
-		&& (HealthComponent->GetCurrentHealth() < HealthComponent->GetMaxHealth() - KINDA_SMALL_NUMBER);
-	if (!bDamaged)
-	{
-		bReceivedCombatDamage = false;
-	}
-
-	bool bShouldShow = false;
-	if (IsUnderConstruction())
-	{
-		FGenericTeamId LocalPlayerTeam(IFTeamIds::TeamA);
-		if (const UWorld* const World = GetWorld())
-		{
-			if (const APlayerController* const LocalPC = World->GetFirstPlayerController())
-			{
-				const FGenericTeamId ResolvedTeam = IFTeamUtils::GetActorTeamId(LocalPC);
-				if (ResolvedTeam != FGenericTeamId::NoTeam)
-				{
-					LocalPlayerTeam = ResolvedTeam;
-				}
-			}
-		}
-		const bool bIsFriendlyToLocalPlayer = (TeamID == LocalPlayerTeam);
-		bShouldShow = bIsFriendlyToLocalPlayer || bReceivedCombatDamage || bHostileRingHighlighted;
-	}
-	else
-	{
-		bShouldShow = bDamaged || bFriendlySelected || bHostileRingHighlighted;
-	}
-
-	// Toggle inner Slate visibility while keeping the Screen UWidgetComponent active so UE 5.8
-	// never triggers RemoveWidgetFromScreen -> NativeDestruct on full-HP structures.
-	OverheadWidgetComponent->SetVisibility(true);
-	OverheadWidgetComponent->SetComponentTickEnabled(bShouldShow);
-	if (UUserWidget* const OverheadWidget = OverheadWidgetComponent->GetUserWidgetObject())
-	{
-		OverheadWidget->SetVisibility(bShouldShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
-}
-
-void AIFStructure::HandleHealthChanged(float)
-{
-	UpdateOverheadWidgetVisibility();
-}
-
-void AIFStructure::RefreshSelectionRingVisual()
-{
-	if (!IsValid(SelectionRingComponent))
-	{
-		return;
-	}
-
-	if (!IsStructureAlive() || (!bHostileRingHighlighted && !bFriendlySelected))
-	{
-		SelectionRingComponent->SetVisibility(false);
-		if (IsValid(RangeRingComponent))
-		{
-			RangeRingComponent->SetVisibility(false);
-		}
-		return;
-	}
-
-	if (IsValid(RangeRingComponent))
-	{
-		const float RangeRadiusCm = GetRangeRingRadiusCm();
-		if (bFriendlySelected && RangeRadiusCm > 0.f && IsValid(RangeRingDecalMaterialHard))
-		{
-			// DecalSize is a half-extent (radius), not full diameter; rim sits at 0.985 of the decal (M_IF_FiringArc).
-			const float HalfExtentCm = RangeRadiusCm / 0.985f;
-			RangeRingComponent->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
-			RangeRingComponent->DecalSize = FVector(220.f, HalfExtentCm, HalfExtentCm);
-			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != RangeRingDecalMaterialHard.Get())
-			{
-				RangeRingMID = UMaterialInstanceDynamic::Create(RangeRingDecalMaterialHard, this);
-				LastRangeRingSourceMat = RangeRingDecalMaterialHard;
-			}
-			if (IsValid(RangeRingMID))
-			{
-				RangeRingMID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), 3.14159f);
-				RangeRingMID->SetScalarParameterValue(TEXT("InnerRangeRatio"), 0.f);
-				RangeRingComponent->SetDecalMaterial(RangeRingMID);
-			}
-			else
-			{
-				RangeRingComponent->SetDecalMaterial(RangeRingDecalMaterialHard);
-			}
-			RangeRingComponent->SetVisibility(true);
-		}
-		else
-		{
-			RangeRingComponent->SetVisibility(false);
-		}
-	}
-
-	UMaterialInterface* SourceMat = nullptr;
-	if (bHostileRingHighlighted)
-	{
-		SourceMat = HostileSelectionDecalMaterialHard.Get();
-	}
-	else if (bFriendlySelected)
-	{
-		SourceMat = FriendlySelectionDecalMaterialHard.Get();
-	}
-
-	if (IsValid(SourceMat))
-	{
-		if (!IsValid(SelectionOutlineMID) || LastSelectionOutlineSourceMat.Get() != SourceMat)
-		{
-			SelectionOutlineMID = UMaterialInstanceDynamic::Create(SourceMat, this);
-			LastSelectionOutlineSourceMat = SourceMat;
-		}
-		SelectionRingComponent->SetDecalMaterial(IsValid(SelectionOutlineMID) ? SelectionOutlineMID : SourceMat);
-	}
-	SelectionRingComponent->SetVisibility(true);
-}
-
-void AIFStructure::HandleHealthDepleted(AActor*)
-{
-	HandleStructureDestroyedInternal(LastDamageInstigator.Get());
-}
-
-void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
-{
-	if (!IsStructureAlive())
-	{
-		return;
-	}
-
-	CancelRepair();
-	if (UWorld* const World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(ConstructionTimerHandle);
-		World->GetTimerManager().ClearTimer(HostCollapseTimerHandle);
-	}
-	if (AIFStructure* const Host = HostStructure.Get(); IsValid(Host))
-	{
-		Host->OnStructureDestroyed.RemoveDynamic(this, &AIFStructure::HandleHostStructureDestroyed);
-	}
-	HostStructure.Reset();
-
-	// Mark Destroyed and tear down collision/NavMesh BEFORE broadcasting so Keep collapse,
-	// host collapse chains, and AI retargeting observe consistent dead state synchronously.
-	SetStructureState(EIFStructureState::Destroyed);
-	SetActorTickEnabled(false);
-	if (IsValid(HealthComponent) && !HealthComponent->IsDead())
-	{
-		HealthComponent->ApplyDamage(HealthComponent->GetCurrentHealth(), KillerActor);
-	}
-
-	OnStructureDeactivated();
-
-	if (UWorld* const World = GetWorld())
-	{
-		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
-		{
-			Registry->UnregisterStructure(this);
-		}
-	}
-
-	bHostileRingHighlighted = false;
-	bFriendlySelected = false;
-	RefreshSelectionRingVisual();
-
-	if (IsValid(PerceptionStimuliSource))
-	{
-		PerceptionStimuliSource->UnregisterFromPerceptionSystem();
-	}
-
-	for (UBoxComponent* const Box : FootprintCollisionBoxes)
-	{
-		if (IsValid(Box))
-		{
-			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-			Box->SetCanEverAffectNavigation(false);
-			FNavigationSystem::UpdateComponentData(*Box);
-		}
-	}
-
-	RefreshOverheadWidget();
-
-	if (IsValid(VisualRoot))
-	{
-		VisualRoot->SetVisibility(false, true);
-	}
-
-	SpawnFracturedDestructionDebris(KillerActor);
-	OnStructureDestroyedFeedback();
-	OnStructureDestroyed.Broadcast(this, KillerActor);
-	Destroy();
-}
-
-void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
-{
-	if (!IsValid(FracturedGeometryCollection) || !IsValid(StructureMesh))
-	{
-		return;
-	}
-
-	UWorld* const World = GetWorld();
-	if (!IsValid(World) || !World->IsGameWorld())
-	{
-		return;
-	}
-
-	const FTransform SpawnTransform = StructureMesh->GetComponentTransform();
-	AGeometryCollectionActor* const DebrisActor = World->SpawnActorDeferred<AGeometryCollectionActor>(
-		AGeometryCollectionActor::StaticClass(),
-		SpawnTransform,
-		nullptr,
-		nullptr,
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-	if (!IsValid(DebrisActor))
-	{
-		return;
-	}
-
-	UGeometryCollectionComponent* const GCComp = DebrisActor->GetGeometryCollectionComponent();
-	if (IsValid(GCComp))
-	{
-		GCComp->SetRestCollection(FracturedGeometryCollection, true);
-
-		const int32 SourceMatCount = StructureMesh->GetNumMaterials();
-		const int32 DestMatCount = GCComp->GetNumMaterials();
-		const int32 CopyCount = FMath::Min(SourceMatCount, DestMatCount);
-		for (int32 SlotIdx = 0; SlotIdx < CopyCount; ++SlotIdx)
-		{
-			if (UMaterialInterface* const Mat = StructureMesh->GetMaterial(SlotIdx); IsValid(Mat))
-			{
-				GCComp->SetMaterial(SlotIdx, Mat);
-			}
+			continue;
 		}
 
-		GCComp->SetCanEverAffectNavigation(false);
-		GCComp->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
-		GCComp->SetCollisionObjectType(ECC_PhysicsBody);
-		GCComp->SetCollisionResponseToAllChannels(ECR_Ignore);
-		GCComp->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
-		GCComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
-		GCComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
-		GCComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-		GCComp->SetSimulatePhysics(true);
-		GCComp->SetEnableGravity(true);
-		GCComp->SetLinearDamping(0.45f);
-		GCComp->SetAngularDamping(0.85f);
-		GCComp->SetNotifyRigidBodyCollision(false);
-	}
+		Prim->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
-	DebrisActor->FinishSpawning(SpawnTransform);
-
-	if (IsValid(GCComp))
-	{
-		GCComp->RemoveAllAnchors();
-		GCComp->CrumbleActiveClusters();
-
-		// Heavy architectural collapse: buckle the base outward gently and drive upper mass downward
-		// instead of blasting chunks outward like a light explosion.
-		const FVector BaseOrigin = SpawnTransform.GetLocation() + FVector(0.f, 0.f, 55.f);
-		FVector ImpulseOrigin = BaseOrigin;
-		FVector ToppleVelocity(0.f, 0.f, -240.f);
-		if (IsValid(KillerActor))
+		if (UMeshComponent* const MeshComp = Cast<UMeshComponent>(Prim))
 		{
-			const FVector AwayFromKiller = (BaseOrigin - KillerActor->GetActorLocation()).GetSafeNormal2D();
-			ImpulseOrigin -= AwayFromKiller * 50.f;
-			ToppleVelocity += AwayFromKiller * 110.f;
+			const bool bAllowDecals = bReceiveWalkableDecals && (MeshComp == StructureMesh);
+			MeshComp->SetReceivesDecals(bAllowDecals);
 		}
 
-		GCComp->ApplyExternalStrain(GCComp->GetRootIndex(), ImpulseOrigin, DestructionImpulseRadiusCm * 2.f, 3, 1.f, 1000000.f);
-		GCComp->AddRadialImpulse(
-			ImpulseOrigin,
-			DestructionImpulseRadiusCm,
-			DestructionImpulseVelocity * 0.32f,
-			ERadialImpulseFalloff::RIF_Linear,
-			true);
-		GCComp->AddImpulse(ToppleVelocity, NAME_None, true);
+		const UStaticMeshComponent* const AsMesh = Cast<UStaticMeshComponent>(Prim);
+		const bool bIsStructureCollider = (Prim == StructureMesh.Get())
+			|| (IsValid(AsMesh) && IsAuxiliaryVisualComponent(AsMesh));
+		if (!bIsStructureCollider && !IsProtectedQueryPrimitive(Prim))
+		{
+			Prim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Prim->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Prim->SetCanEverAffectNavigation(false);
+			Prim->SetGenerateOverlapEvents(false);
+		}
 	}
-
-	DebrisActor->SetLifeSpan(FMath::Max(12.0f, DestructionDebrisLifespanSeconds));
 }
 
 void AIFStructure::GatherStructureAssetPaths(TArray<FSoftObjectPath>& AssetPaths) const
@@ -1366,7 +891,6 @@ void AIFStructure::RequestStructureAssets()
 void AIFStructure::HandleStructureAssetsLoaded()
 {
 	StructureAssetsLoadHandle.Reset();
-	RefreshSelectionRingVisual();
 }
 
 void AIFStructure::ApplyTeamMaterialPalette()
@@ -1406,31 +930,6 @@ void AIFStructure::ApplyTeamMaterialPalette()
 			{
 				MeshComp->SetMaterial(SlotIdx, *FoundMat);
 			}
-		}
-	}
-}
-
-void AIFStructure::EnforceCameraIgnoreOnVisuals()
-{
-	TArray<UPrimitiveComponent*> Primitives;
-	GetComponents<UPrimitiveComponent>(Primitives);
-	for (UPrimitiveComponent* const Prim : Primitives)
-	{
-		if (!IsValid(Prim))
-		{
-			continue;
-		}
-
-		Prim->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-
-		const UBoxComponent* const AsBox = Cast<UBoxComponent>(Prim);
-		if (!(IsValid(AsBox) && FootprintCollisionBoxes.Contains(AsBox))
-			&& !IsProtectedQueryPrimitive(Prim))
-		{
-			Prim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Prim->SetCollisionResponseToAllChannels(ECR_Ignore);
-			Prim->SetCanEverAffectNavigation(false);
-			Prim->SetGenerateOverlapEvents(false);
 		}
 	}
 }

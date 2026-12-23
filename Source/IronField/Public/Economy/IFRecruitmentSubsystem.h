@@ -157,6 +157,9 @@ public:
 	void FindValidProducersForTeam(uint8 TeamId, EIFProductionCapability Capability, TArray<AIFStructure*>& OutProducers) const;
 	AIFStructure* FindBestProducerForTeam(uint8 TeamId, EIFProductionCapability Capability) const;
 
+	// Spawns configured starting builder Workers outside a pre-placed active faction Keep.
+	int32 SpawnStartingWorkersForKeep(AIFStructure* KeepStructure);
+
 	static constexpr int32 MaxQueueSizePerProducer = 20;
 
 private:
@@ -167,7 +170,7 @@ private:
 	void StopProductionTimer();
 	void TickProduction();
 
-	UClass* ResolveUnitClass(uint8 TeamId, const FIFUnitProductionDefinition& Def) const;
+	TSubclassOf<AIFBaseCharacter> ResolveUnitClass(uint8 TeamId, const FIFUnitProductionDefinition& Def) const;
 	bool IsValidProducerForCapability(const AIFStructure* Producer, uint8 TeamId, EIFProductionCapability Capability) const;
 	AIFStructure* ResolveProducerForRequest(uint8 TeamId, EIFProductionCapability Capability, AIFStructure* OptionalProducer) const;
 	bool ComputeSafeSpawnTransform(const AIFStructure& Producer, const FIFUnitProductionDefinition& Def,

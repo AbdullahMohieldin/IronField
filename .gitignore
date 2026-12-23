@@ -96,3 +96,16 @@ ehthumbs.db
 Content/ThirdParty/
 Content/Paragon*/
 Content/MedievalAssets/
+Content/Megaplant_Library/
+
+# Chaos Geometry Collections (local-only; keep outside Git LFS)
+Content/IronField/Structures/Destruction/GC_*.uasset
+
+# Raw DCC & Art Source Files (stored outside the repo; *.obj excluded above)
+*.blend
+*.blend1
+*.fbx
+*.psd
+*.spp
+*.exr
+*.hdr

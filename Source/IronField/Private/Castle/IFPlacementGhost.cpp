@@ -31,6 +31,7 @@ AIFPlacementGhost::AIFPlacementGhost()
 	// Translucent ghost materials bypass Nanite rasterization, so force fallback meshes on Nanite castle assets.
 	PrimaryPreviewMesh->bDisallowNanite = true;
 	PrimaryPreviewMesh->bReceivesDecals = false;
+	PrimaryPreviewMesh->SetTranslucentSortPriority(10);
 	PrimaryPreviewMesh->SetVisibility(false);
 
 	RangeRingPreviewDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("RangeRingPreviewDecal"));
@@ -80,11 +81,13 @@ void AIFPlacementGhost::BeginPreview(
 			}
 		}
 
+		constexpr float GhostGroundZBiasCm = 1.5f;
 		FTransform MeshRelativeTransform = FTransform::Identity;
 		UStaticMesh* const CustomPreviewMesh = IFStructureBounds::GetPrimaryMesh(InStructureData, &MeshRelativeTransform);
 
 		if (IsValid(CustomPreviewMesh))
 		{
+			MeshRelativeTransform.AddToTranslation(FVector(0.f, 0.f, GhostGroundZBiasCm));
 			PrimaryPreviewMesh->SetStaticMesh(CustomPreviewMesh);
 			PrimaryPreviewMesh->SetRelativeTransform(MeshRelativeTransform);
 		}
@@ -101,7 +104,7 @@ void AIFPlacementGhost::BeginPreview(
 				FMath::Max(0.1f, (CurrentFootprintExtent.Y * 2.f) / 100.f),
 				FMath::Max(0.1f, (CurrentFootprintExtent.Z * 2.f) / 100.f));
 			PrimaryPreviewMesh->SetRelativeTransform(
-				FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, CurrentFootprintExtent.Z), MeshScale));
+				FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, CurrentFootprintExtent.Z + GhostGroundZBiasCm), MeshScale));
 		}
 
 		PrimaryPreviewMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -111,36 +114,13 @@ void AIFPlacementGhost::BeginPreview(
 	}
 
 	RangeRingRadiusCm = InRangeRingRadiusCm;
-	if (IsValid(RangeRingPreviewDecal))
-	{
-		if (RangeRingRadiusCm > 0.f && IsValid(InRangeRingMaterial))
-		{
-			// DecalSize is a half-extent (radius), not full diameter; rim sits at 0.985 of the decal (M_IF_FiringArc).
-			const float HalfExtentCm = RangeRingRadiusCm / 0.985f;
-			RangeRingPreviewDecal->DecalSize = FVector(220.f, HalfExtentCm, HalfExtentCm);
-			RangeRingPreviewDecal->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
-			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != InRangeRingMaterial)
-			{
-				RangeRingMID = UMaterialInstanceDynamic::Create(InRangeRingMaterial, this);
-				LastRangeRingSourceMat = InRangeRingMaterial;
-			}
-			if (IsValid(RangeRingMID))
-			{
-				RangeRingMID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), 3.14159f);
-				RangeRingMID->SetScalarParameterValue(TEXT("InnerRangeRatio"), 0.f);
-				RangeRingPreviewDecal->SetDecalMaterial(RangeRingMID);
-			}
-			else
-			{
-				RangeRingPreviewDecal->SetDecalMaterial(InRangeRingMaterial);
-			}
-			RangeRingPreviewDecal->SetVisibility(true);
-		}
-		else
-		{
-			RangeRingPreviewDecal->SetVisibility(false);
-		}
-	}
+	IFStructureBounds::ApplyRangeRingDecalVisual(
+		this,
+		RangeRingPreviewDecal,
+		RangeRingRadiusCm,
+		InRangeRingMaterial,
+		RangeRingMID,
+		LastRangeRingSourceMat);
 
 	bPreviewActive = true;
 	SetActorHiddenInGame(false);

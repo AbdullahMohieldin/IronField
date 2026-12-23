@@ -13,6 +13,7 @@
 class AIFBaseCharacter;
 class UAnimInstance;
 class UAnimMontage;
+class UParticleSystemComponent;
 class UIFStaminaComponent;
 class UWorld;
 struct FStreamableHandle;
@@ -123,7 +124,7 @@ protected:
 	int32 HitReactMontageInstanceID = INDEX_NONE;
 	int32 CurrentStepIndex = INDEX_NONE;
 	int32 NextIdleAttackStep = 0;
-	TWeakObjectPtr<class UParticleSystemComponent> ActiveAttackTrail;
+	TWeakObjectPtr<UParticleSystemComponent> ActiveAttackTrail;
 	int32 LastFinishedStepIndex = INDEX_NONE;
 	bool bCombatReady = false;
 
@@ -144,7 +145,7 @@ private:
 	void EnableAttackAnimTickOption();
 	void RestoreAnimTickOption();
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Combat", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Combat", meta = (AllowPrivateAccess = "true"))
 	EIFCombatState CombatState = EIFCombatState::Idle;
 
 	TSharedPtr<FStreamableHandle> DataLoadHandle;

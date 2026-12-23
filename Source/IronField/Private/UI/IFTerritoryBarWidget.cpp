@@ -161,7 +161,7 @@ void UIFTerritoryBarWidget::ApplySnapshot(const FIFTerritoryStandingsSnapshot& S
 		{
 			Config = Entry.bIsNeutral ? &Registry->NeutralConfig : Registry->FindFactionConfig(Entry.TeamId);
 		}
-		// Energy accent (Dawn cyan, Dusk crimson, Verdant emerald, Neutral slate) reads far stronger than PrimaryColor armor tones.
+		// Energy accent per faction (TeamA/TeamB/TeamC/Neutral) reads far stronger than muted armor tones.
 		const FLinearColor Tint = Config ? Config->EnergyAccentColor : FLinearColor::White;
 		const FLinearColor EmblemTint = Tint;
 		UTexture2D* const Emblem = (Config && IsValid(Config->FactionEmblem)) ? Config->FactionEmblem : nullptr;

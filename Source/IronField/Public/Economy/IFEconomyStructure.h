@@ -62,7 +62,7 @@ public:
 	AIFFarmStructure();
 
 protected:
-	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::Farm; }
+	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::GoldMine; }
 };
 
 UCLASS()
@@ -74,5 +74,5 @@ public:
 	AIFGoldMineStructure();
 
 protected:
-	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::GoldMine; }
+	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::PowerExtractor; }
 };

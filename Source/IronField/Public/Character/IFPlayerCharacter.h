@@ -11,7 +11,6 @@ class UInputAction;
 class UInputMappingContext;
 class USphereComponent;
 class USpringArmComponent;
-class UIFStaminaComponent;
 
 UCLASS()
 class IRONFIELD_API AIFPlayerCharacter : public AIFBaseCharacter
@@ -20,9 +19,6 @@ class IRONFIELD_API AIFPlayerCharacter : public AIFBaseCharacter
 
 public:
 	AIFPlayerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Player|Components")
-	UIFStaminaComponent* GetStaminaComponent() const { return StaminaComponent; }
 
 	virtual bool IsCommanderHero() const override { return true; }
 
@@ -51,6 +47,7 @@ public:
 
 	virtual void Jump() override;
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override { UpdateMovementSpeed(); }
+	virtual void HandleSlowTerrainMultiplierChanged() override { UpdateMovementSpeed(); }
 
 protected:
 	virtual void BeginPlay() override;
@@ -125,18 +122,15 @@ private:
 	TObjectPtr<UCameraComponent> FollowCamera;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Player|Components", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UIFStaminaComponent> StaminaComponent;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Player|Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USphereComponent> InteractionSphere;
 
-	UPROPERTY(VisibleInstanceOnly, Category = "IronField|Player|Movement")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "IronField|Player|Movement")
 	bool bIsSprinting = false;
 
 	bool bSprintRequested = false;
 	bool bIsInTacticalStandby = false;
 
-	UPROPERTY(VisibleInstanceOnly, Category = "IronField|Player|Movement")
+	UPROPERTY(Transient, VisibleInstanceOnly, Category = "IronField|Player|Movement")
 	FVector2D CachedMovementInput = FVector2D::ZeroVector;
 
 	TArray<TWeakObjectPtr<AActor>> NearbyInteractables;

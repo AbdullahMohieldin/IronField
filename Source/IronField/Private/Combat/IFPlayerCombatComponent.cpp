@@ -8,14 +8,13 @@
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "CascadeFunctionLibrary.h"
-#include "Kismet/GameplayStatics.h"
 #include "Particles/ParticleSystem.h"
 #include "Stats/IFStaminaComponent.h"
 #include "TimerManager.h"
 
 void UIFPlayerCombatComponent::RequestAttack()
 {
-	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	const AIFBaseCharacter* const OwnerChar = OwnerCharacter.Get();
 	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || IsStunned() || IsInHitReact())
 	{
 		return;
@@ -51,7 +50,7 @@ void UIFPlayerCombatComponent::StartBlock()
 {
 	bBlockInputHeld = true;
 
-	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	const AIFBaseCharacter* const OwnerChar = OwnerCharacter.Get();
 	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || !IsIdle())
 	{
 		UE_LOG(LogIronField, Verbose, TEXT("[IF-Combat] StartBlock ignored (state=%d)."), static_cast<int32>(GetCombatState()));
@@ -101,7 +100,7 @@ bool UIFPlayerCombatComponent::TryBlockIncomingDamage(float DamageAmount, AActor
 		return false;
 	}
 
-	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	const AIFBaseCharacter* const OwnerChar = OwnerCharacter.Get();
 	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || !IsValid(LoadedCombatData))
 	{
 		return false;
@@ -192,6 +191,13 @@ bool UIFPlayerCombatComponent::PlayGuardAttack()
 
 void UIFPlayerCombatComponent::TriggerGuardBreak()
 {
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(GuardBreakTimerHandle);
+		World->GetTimerManager().ClearTimer(ComboResetTimerHandle);
+		World->GetTimerManager().ClearTimer(HitReactTimerHandle);
+	}
+
 	InvalidateMontageExecution();
 	GuardBreakMontageInstanceID = INDEX_NONE;
 	bAttackBuffered = false;
@@ -254,7 +260,7 @@ void UIFPlayerCombatComponent::HandleGuardBreakEnded()
 		World->GetTimerManager().ClearTimer(GuardBreakTimerHandle);
 	}
 
-	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	const AIFBaseCharacter* const OwnerChar = OwnerCharacter.Get();
 	if (IsValid(OwnerChar) && OwnerChar->IsDead())
 	{
 		return;
@@ -269,7 +275,7 @@ void UIFPlayerCombatComponent::HandleGuardBreakEnded()
 
 bool UIFPlayerCombatComponent::RequestLeapSlam()
 {
-	AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	AIFBaseCharacter* const OwnerChar = OwnerCharacter.Get();
 	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || IsStunned() || IsInHitReact())
 	{
 		UE_LOG(LogIronField, Verbose, TEXT("[IF-Combat] LeapSlam ignored: owner invalid, dead, stunned, or in hit react."));
@@ -343,7 +349,7 @@ void UIFPlayerCombatComponent::CloseComboWindow()
 
 void UIFPlayerCombatComponent::SnapOwnerYawToController()
 {
-	AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	AIFBaseCharacter* const OwnerChar = OwnerCharacter.Get();
 	if (!IsValid(OwnerChar))
 	{
 		return;
@@ -433,47 +439,47 @@ void UIFPlayerCombatComponent::GatherRequiredAssetPaths(TArray<FSoftObjectPath>&
 
 	if (!LoadedCombatData->BlockCascadeVFX.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->BlockCascadeVFX.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->BlockCascadeVFX.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->ShieldBlock.DeflectMontage.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->ShieldBlock.DeflectMontage.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->ShieldBlock.DeflectMontage.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->ShieldBlock.GuardBreakMontage.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->ShieldBlock.GuardBreakMontage.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->ShieldBlock.GuardBreakMontage.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->ShieldBlock.GuardAttack.Montage.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->ShieldBlock.GuardAttack.Montage.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->ShieldBlock.GuardAttack.Montage.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->ShieldBlock.GuardAttack.HitVFX.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->ShieldBlock.GuardAttack.HitVFX.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->ShieldBlock.GuardAttack.HitVFX.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->ShieldBlock.GuardAttack.HitCascadeVFX.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->ShieldBlock.GuardAttack.HitCascadeVFX.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->ShieldBlock.GuardAttack.HitCascadeVFX.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->ShieldBlock.GuardAttack.HitSound.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->ShieldBlock.GuardAttack.HitSound.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->ShieldBlock.GuardAttack.HitSound.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->LeapSlam.Attack.Montage.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->LeapSlam.Attack.Montage.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->LeapSlam.Attack.Montage.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->LeapSlam.Attack.HitVFX.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->LeapSlam.Attack.HitVFX.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->LeapSlam.Attack.HitVFX.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->LeapSlam.Attack.HitCascadeVFX.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->LeapSlam.Attack.HitCascadeVFX.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->LeapSlam.Attack.HitCascadeVFX.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->LeapSlam.Attack.HitSound.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->LeapSlam.Attack.HitSound.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->LeapSlam.Attack.HitSound.ToSoftObjectPath());
 	}
 }
 
@@ -540,7 +546,7 @@ void UIFPlayerCombatComponent::HandleMontageBlendingOut(UAnimMontage* Montage, b
 
 void UIFPlayerCombatComponent::PlayDirectionalHitReact(AActor* DamageCauser, AController* EventInstigator, bool bIsHeavyStagger)
 {
-	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	const AIFBaseCharacter* const OwnerChar = OwnerCharacter.Get();
 	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || IsStunned())
 	{
 		return;
@@ -571,7 +577,7 @@ void UIFPlayerCombatComponent::OnHitReactFinished()
 
 void UIFPlayerCombatComponent::TryResumeBlock()
 {
-	const AIFBaseCharacter* const OwnerChar = Cast<AIFBaseCharacter>(GetOwner());
+	const AIFBaseCharacter* const OwnerChar = OwnerCharacter.Get();
 	if (!IsValid(OwnerChar) || OwnerChar->IsDead() || !IsIdle() || !bBlockInputHeld || !IsValid(LoadedCombatData))
 	{
 		return;

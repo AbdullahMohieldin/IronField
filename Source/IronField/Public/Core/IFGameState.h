@@ -9,8 +9,6 @@
 class AIFTerritory;
 class UIFFactionRegistryDataAsset;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnTerritoryCountsChanged, int32, TeamACount, int32, TeamBCount, int32, TeamCCount, int32, NeutralCount);
-
 /** Per-faction territory ownership row in a standings snapshot. */
 USTRUCT(BlueprintType)
 struct FIFTerritoryFactionStanding
@@ -66,6 +64,10 @@ struct FIFPlayerRespawnState
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerRespawnStateChanged, FIFPlayerRespawnState, State);
 
+/**
+ * Pure match scoreboard and HUD broadcast hub. Holds FactionRegistry, registered territories,
+ * and match standings without calling back into AIFGameMode.
+ */
 UCLASS()
 class IRONFIELD_API AIFGameState : public AGameStateBase
 {
@@ -77,9 +79,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Match")
 	EIFMatchEndReason GetMatchEndReason() const { return MatchEndReason; }
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Match")
-	int32 GetPlayerRespawnCountdownSeconds() const { return PlayerRespawnCountdownSeconds; }
 
 	/** Full respawn telemetry (remaining/total seconds plus Keep-vs-Flag destination). */
 	UFUNCTION(BlueprintPure, Category = "IronField|Match")
@@ -96,19 +95,12 @@ public:
 	FOnGameResultChanged OnGameResultChanged;
 
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Match")
-	FOnTerritoryCountsChanged OnTerritoryCountsChanged;
-
-	UPROPERTY(BlueprintAssignable, Category = "IronField|Match")
-	FOnPlayerRespawnCountdownChanged OnPlayerRespawnCountdownChanged;
-
-	UPROPERTY(BlueprintAssignable, Category = "IronField|Match")
 	FOnTerritoryStandingsChanged OnTerritoryStandingsChanged;
 
 	UPROPERTY(BlueprintAssignable, Category = "IronField|Match")
 	FOnPlayerRespawnStateChanged OnPlayerRespawnStateChanged;
 
 	void ApplyMatchResult(EIFGameResult NewResult, EIFMatchEndReason NewReason = EIFMatchEndReason::AllTerritoriesConquered);
-	void SetPlayerRespawnCountdownSeconds(int32 RemainingSeconds);
 
 	/** GameMode-facing: sets countdown, total, and destination atomically; broadcasts only on change. */
 	void SetPlayerRespawnState(int32 RemainingSeconds, int32 TotalSeconds, bool bRespawnAtKeep);
@@ -129,7 +121,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Match")
 	bool IsFactionEliminated(uint8 TeamId) const { return EliminatedTeams.Contains(TeamId); }
-	void MarkFactionEliminated(uint8 TeamId);
+	void MarkFactionEliminated(uint8 TeamId, bool bBroadcast = true);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
 	const UIFFactionRegistryDataAsset* GetFactionRegistry() const { return FactionRegistry; }
@@ -141,22 +133,17 @@ protected:
 	TObjectPtr<UIFFactionRegistryDataAsset> FactionRegistry;
 
 private:
-	UFUNCTION()
-	void HandleTerritoryOwnershipChanged(AIFTerritory* Territory, uint8 PreviousTeamId, uint8 NewTeamId);
-	void BroadcastTerritoryCounts();
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
 	EIFGameResult MatchResult = EIFGameResult::None;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
 	EIFMatchEndReason MatchEndReason = EIFMatchEndReason::None;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
-	int32 PlayerRespawnCountdownSeconds = 0;
-
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Match", meta = (AllowPrivateAccess = "true"))
 	FIFPlayerRespawnState PlayerRespawnState;
 
 	TArray<TWeakObjectPtr<AIFTerritory>> RegisteredTerritories;
 	TSet<uint8> EliminatedTeams;
 	bool bMatchInitialized = false;
+	mutable bool bLoggedMissingFactionRegistry = false;
 };

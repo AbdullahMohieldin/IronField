@@ -3,12 +3,15 @@
 #include "Tactical/IFTacticalCameraBoundsVolume.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Misc/App.h"
 
 AIFTacticalCameraRig::AIFTacticalCameraRig()
@@ -95,6 +98,7 @@ void AIFTacticalCameraRig::ActivateTacticalCamera(const APawn* CommanderPawn, fl
 
 	TargetTimeDilation = FMath::Clamp(InTargetTimeDilation, 0.1f, 1.f);
 	CurrentTimeDilation = UGameplayStatics::GetGlobalTimeDilation(this);
+	TargetTacticalFadeAlpha = 1.f;
 
 	if (InRampDurationSeconds > 0.f)
 	{
@@ -116,6 +120,7 @@ void AIFTacticalCameraRig::DeactivateTacticalCamera(float InRampDurationSeconds)
 	ClearControlInputs();
 	CurrentPanVelocity = FVector::ZeroVector;
 	CurrentYawVelocity = 0.f;
+	TargetTacticalFadeAlpha = 0.f;
 
 	if (InRampDurationSeconds <= 0.f)
 	{
@@ -127,7 +132,8 @@ void AIFTacticalCameraRig::DeactivateTacticalCamera(float InRampDurationSeconds)
 	CurrentTimeDilation = UGameplayStatics::GetGlobalTimeDilation(this);
 	TimeDilationRampRate = FMath::Abs(TargetTimeDilation - CurrentTimeDilation) / InRampDurationSeconds;
 
-	if (FMath::IsNearlyEqual(CurrentTimeDilation, 1.f, 0.001f))
+	if (FMath::IsNearlyEqual(CurrentTimeDilation, 1.f, 0.001f)
+		&& FMath::IsNearlyZero(CurrentTacticalFadeAlpha, 0.005f))
 	{
 		ForceResetTimeDilation();
 		return;
@@ -145,6 +151,9 @@ void AIFTacticalCameraRig::ForceResetTimeDilation()
 	CurrentTimeDilation = 1.f;
 	TargetTimeDilation = 1.f;
 	TimeDilationRampRate = 0.f;
+	CurrentTacticalFadeAlpha = 0.f;
+	TargetTacticalFadeAlpha = 0.f;
+	WriteTacticalFadeAlphaToMPC(0.f);
 
 	if (IsValid(GetWorld()))
 	{
@@ -189,10 +198,12 @@ void AIFTacticalCameraRig::Tick(float DeltaSeconds)
 	const float RealDeltaSeconds = FMath::Clamp(static_cast<float>(FApp::GetDeltaTime()), 0.f, 0.05f);
 
 	UpdateTimeDilationRamp(RealDeltaSeconds);
+	UpdateTacticalOcclusionMPC(RealDeltaSeconds);
 
 	if (!bIsTacticalActive)
 	{
-		if (FMath::IsNearlyEqual(CurrentTimeDilation, 1.f, 0.001f))
+		if (FMath::IsNearlyEqual(CurrentTimeDilation, 1.f, 0.001f)
+			&& FMath::IsNearlyZero(CurrentTacticalFadeAlpha, 0.005f))
 		{
 			ForceResetTimeDilation();
 		}
@@ -270,6 +281,31 @@ void AIFTacticalCameraRig::UpdateTimeDilationRamp(float RealDeltaSeconds)
 	UGameplayStatics::SetGlobalTimeDilation(this, CurrentTimeDilation);
 }
 
+void AIFTacticalCameraRig::UpdateTacticalOcclusionMPC(float RealDeltaSeconds)
+{
+	if (FMath::IsNearlyEqual(CurrentTacticalFadeAlpha, TargetTacticalFadeAlpha, 0.002f))
+	{
+		if (CurrentTacticalFadeAlpha != TargetTacticalFadeAlpha)
+		{
+			CurrentTacticalFadeAlpha = TargetTacticalFadeAlpha;
+			WriteTacticalFadeAlphaToMPC(CurrentTacticalFadeAlpha);
+		}
+		return;
+	}
+
+	CurrentTacticalFadeAlpha = FMath::FInterpTo(CurrentTacticalFadeAlpha, TargetTacticalFadeAlpha, RealDeltaSeconds, TacticalFadeInterpSpeed);
+	WriteTacticalFadeAlphaToMPC(CurrentTacticalFadeAlpha);
+}
+
+void AIFTacticalCameraRig::WriteTacticalFadeAlphaToMPC(float Alpha)
+{
+	UWorld* const World = GetWorld();
+	if (IsValid(World) && IsValid(TacticalOcclusionMPC))
+	{
+		UKismetMaterialLibrary::SetScalarParameterValue(World, TacticalOcclusionMPC, TEXT("TacticalFadeAlpha"), FMath::Clamp(Alpha, 0.f, 1.f));
+	}
+}
+
 void AIFTacticalCameraRig::ApplyCameraZoomAndPitch()
 {
 	if (!IsValid(CameraBoom))
@@ -311,15 +347,24 @@ void AIFTacticalCameraRig::UpdateTerrainFollowZ(float XYLocationX, float XYLocat
 	FCollisionObjectQueryParams GroundObjectParams;
 	GroundObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
 
-	FHitResult Hit;
-	if (World->LineTraceSingleByObjectType(Hit, TraceStart, TraceEnd, GroundObjectParams, QueryParams))
+	TArray<FHitResult> Hits;
+	if (World->LineTraceMultiByObjectType(Hits, TraceStart, TraceEnd, GroundObjectParams, QueryParams))
 	{
-		if (!Hit.bStartPenetrating
-			&& Hit.bBlockingHit
-			&& Hit.ImpactNormal.Z >= MinWalkableNormalZ
-			&& FMath::Abs(Hit.ImpactPoint.Z - CurrentGroundZ) <= MaxGroundStepHeightDelta)
+		for (const FHitResult& Hit : Hits)
 		{
-			TargetGroundZ = Hit.ImpactPoint.Z;
+			const UPrimitiveComponent* const HitComp = Hit.GetComponent();
+			if (IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough")))
+			{
+				continue;
+			}
+			if (!Hit.bStartPenetrating
+				&& Hit.bBlockingHit
+				&& Hit.ImpactNormal.Z >= MinWalkableNormalZ
+				&& FMath::Abs(Hit.ImpactPoint.Z - CurrentGroundZ) <= MaxGroundStepHeightDelta)
+			{
+				TargetGroundZ = Hit.ImpactPoint.Z;
+			}
+			break;
 		}
 	}
 
@@ -330,7 +375,7 @@ FVector AIFTacticalCameraRig::ClampLocationToBounds(const FVector& DesiredLocati
 {
 	FVector Clamped = DesiredLocation;
 
-	if (MaxPanRadiusFromCommander > 0.f)
+	if (!bHasCameraBoundsVolume && MaxPanRadiusFromCommander > 0.f)
 	{
 		const APawn* const Commander = TrackedCommander.Get();
 		const FVector Anchor = IsValid(Commander) ? Commander->GetActorLocation() : ActivationOrigin;

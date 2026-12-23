@@ -46,8 +46,11 @@ void UIFRoleChipWidget::SetupChip(EIFUnitRole InRole, const UIFUIStyleDataAsset*
 		case EIFUnitRole::Melee:      Label = NSLOCTEXT("IronFieldTactical", "RoleSoldier", "Soldier"); break;
 		case EIFUnitRole::Ranged:     Label = NSLOCTEXT("IronFieldTactical", "RoleMarksman", "Marksman"); break;
 		case EIFUnitRole::HeavyMelee: Label = NSLOCTEXT("IronFieldTactical", "RoleBrute", "Brute"); break;
-		case EIFUnitRole::Siege:      Label = NSLOCTEXT("IronFieldTactical", "RoleSiege", "Siege"); break;
-		default:                      Label = FText::GetEmpty(); break;
+		case EIFUnitRole::Siege:        Label = NSLOCTEXT("IronFieldTactical", "RoleSiege", "Siege"); break;
+		case EIFUnitRole::Worker:       Label = NSLOCTEXT("IronFieldTactical", "RoleWorker", "Worker"); break;
+		case EIFUnitRole::BatteringRam: Label = NSLOCTEXT("IronFieldTactical", "RoleBatteringRam", "Ram"); break;
+		case EIFUnitRole::SiegeTower:   Label = NSLOCTEXT("IronFieldTactical", "RoleSiegeTower", "Siege Ramp"); break;
+		default:                        Label = FText::GetEmpty(); break;
 		}
 		RoleLabel->SetText(Label);
 		if (IsValid(InStyle))

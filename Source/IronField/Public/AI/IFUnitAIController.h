@@ -50,6 +50,8 @@ public:
 	void ExecuteAttackTargetOrder(AActor* TargetActor);
 	void NotifyDamagedBy(AActor* InstigatorActor);
 	void NotifyFriendlyBlocked(AIFBaseCharacter* Traveller);
+	void SuspendForSiegeCrew();
+	void ResumeFromSiegeCrew();
 	void HandleUnitDied();
 
 	virtual ETeamAttitude::Type GetTeamAttitudeTowards(const AActor& Other) const override;

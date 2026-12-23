@@ -19,7 +19,7 @@ struct FIFCommanderBuildFailure
 };
 
 /**
- * Stage 3b base-building & spatial-scoring executor for Commander AI (any faction).
+ * Base-building & spatial-scoring executor for Commander AI (any faction).
  * Loads visual UIFFortressTemplateDataAsset layouts anchored at Territory Center (+X toward enemy),
  * prioritizes sectors reactively from live combat threat heat, reserves unbuilt template slots
  * during standalone Barracks/Keep/Economy spatial scoring, and obeys all shared validator rules.

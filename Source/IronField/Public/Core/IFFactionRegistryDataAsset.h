@@ -1,13 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Combat/IFTeamTypes.h"
-#include "Economy/IFEconomyConfig.h"
 #include "Engine/DataAsset.h"
 #include "GenericTeamAgentInterface.h"
 #include "IFFactionRegistryDataAsset.generated.h"
 
 class AIFBaseCharacter;
+class AIFSiegeEngine;
 class UMaterialInterface;
 class UNiagaraSystem;
 class UParticleSystem;
@@ -27,13 +26,6 @@ struct IRONFIELD_API FIFFactionConfig
 	/** Faction's actual WarBanner emblem texture (UI-group copy preferred for crisp Slate tinting). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
 	TObjectPtr<UTexture2D> FactionEmblem;
-
-	/** Stable pattern identifier for this faction's heraldry (e.g. "DawnSun", "DuskClaw", "VerdantLeaf", "NeutralBlock"). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Identity")
-	FName FactionPatternTag;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors")
-	FLinearColor PrimaryColor = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors")
 	FLinearColor EnergyAccentColor = FLinearColor(0.75f, 0.78f, 0.82f, 1.0f);
@@ -73,18 +65,18 @@ struct IRONFIELD_API FIFFactionConfig
 	TObjectPtr<UMaterialInterface> MeleeTrailMaterial;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
-	TMap<EIFRecruitUnitType, TSubclassOf<AIFBaseCharacter>> UnitClassesByRole;
+	TMap<FName, TSubclassOf<AIFBaseCharacter>> UnitClasses;
 
-	/** Per-unit-definition class overrides keyed by FIFUnitProductionDefinition.UnitId (checked before UnitClassesByRole). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
-	TMap<FName, TSubclassOf<AIFBaseCharacter>> UnitClassesById;
+	TMap<FName, TSubclassOf<AIFSiegeEngine>> SiegeEngineClasses;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
 	TSubclassOf<AIFBaseCharacter> CommanderClass;
 };
 
 /**
- * Single DataAsset registry mapping TeamIds (Dawn, Dusk, Verdant) and Neutral to visuals and unit classes.
+ * A Faction is a competing team (TeamId mapped to visuals and unit roster).
+ * NeutralConfig is the non-competing default used for unowned map objects.
  */
 UCLASS(BlueprintType)
 class IRONFIELD_API UIFFactionRegistryDataAsset : public UPrimaryDataAsset
@@ -106,7 +98,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
 	void GetActiveTeamIds(TArray<uint8>& OutTeamIds) const;
 
-	/** Unit class for a team/role (ById override wins over ByRole); nullptr when unregistered. */
+	/** Unit class for a team and UnitId; nullptr when unregistered. */
 	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
-	UClass* ResolveUnitClass(uint8 TeamId, EIFRecruitUnitType UnitType, FName UnitId = NAME_None) const;
+	TSubclassOf<AIFBaseCharacter> ResolveUnitClass(uint8 TeamId, FName UnitId) const;
+
+	/** Siege engine class for a team and SiegeId; nullptr when unregistered. */
+	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
+	TSubclassOf<AIFSiegeEngine> ResolveSiegeEngineClass(uint8 TeamId, FName SiegeId) const;
 };

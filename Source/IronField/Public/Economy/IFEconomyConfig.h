@@ -17,6 +17,7 @@ enum class EIFRecruitUnitType : uint8
 	RangedUnit     UMETA(DisplayName = "Marksman (Ranged)"),
 	HeavyMeleeUnit UMETA(DisplayName = "Brute (Heavy Melee)"),
 	SiegeUnit      UMETA(DisplayName = "Siege (Artillery)"),
+	WorkerUnit     UMETA(DisplayName = "Worker"),
 	Custom         UMETA(DisplayName = "Custom Unit")
 };
 
@@ -89,6 +90,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting Resources", meta = (ClampMin = "0"))
 	int32 StartingPower = 50;
 
+	/** Starting Food granted equally to every active faction at match start. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Starting Resources", meta = (ClampMin = "0"))
+	int32 StartingFood = 150;
+
 	/** Interval between economy income and unit upkeep ticks (seconds). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1.0", DisplayName = "Economy Cycle Interval (s)"))
 	float EconomyCycleIntervalSeconds = 5.f;
@@ -101,9 +106,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "0"))
 	int32 KeepBasePowerPerCycle = 5;
 
+	/** Passive Food generated each cycle by a standing Keep. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "0"))
+	int32 KeepBaseFoodPerCycle = 18;
+
 	/** Passive Supplies generated each cycle per owned territory. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "0"))
 	int32 TerritorySuppliesPerCycle = 10;
+
+	/** Passive Food generated each cycle per owned territory. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "0"))
+	int32 TerritoryFoodPerCycle = 6;
 
 	/** Base Supplies generated each cycle by a Supply Bay before any Bonus Pad multiplier. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1"))
@@ -112,6 +125,10 @@ public:
 	/** Base Power generated each cycle by a Power Extractor before any Bonus Pad multiplier. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1"))
 	int32 PowerExtractorBasePowerPerCycle = 12;
+
+	/** Base Food generated each cycle by a Farm before any Bonus Pad multiplier. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1"))
+	int32 FarmBaseFoodPerCycle = 18;
 
 	/** Default yield multiplier applied when an economy structure sits on a matching Bonus Pad (e.g., 1.75 = +75%). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1.0", DisplayName = "Default Bonus Pad Multiplier"))
@@ -124,6 +141,14 @@ public:
 	/** Single source of truth for all recruitable units, their costs, training times, and team Blueprints. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment")
 	TArray<FIFUnitProductionDefinition> UnitProductionDefinitions;
+
+	/** Number of builder Workers spawned around each active pre-placed faction Keep at match start. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "0", DisplayName = "Starting Workers Per Keep"))
+	int32 StartingWorkersPerKeep = 2;
+
+	/** High background safety ceiling per team for 3-team FFA performance protection (not a UI Army Capacity cap). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Recruitment", meta = (ClampMin = "10"))
+	int32 MaxUnitsPerTeamSafetyCap = 70;
 
 	/** Supplies consumed per economy cycle by each living combat soldier. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Upkeep & Starvation", meta = (ClampMin = "0"))

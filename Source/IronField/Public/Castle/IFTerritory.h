@@ -19,9 +19,8 @@ class UStaticMeshComponent;
 struct FStreamableHandle;
 
 /**
- * Square battlefield Territory zone supporting free structure placement,
- * Zero-Idle-Tick Peaceful Flag Capture (Method A — preserves structures),
- * and Violent Keep Destruction (Method B — scorched-earth collapse).
+ * Physical map zone controlled by a Faction (TeamID) that reports ownership and Keep changes
+ * to AIFGameMode. Supports peaceful flag capture (preserves structures) and Keep destruction.
  */
 UCLASS()
 class IRONFIELD_API AIFTerritory : public AActor, public IGenericTeamAgentInterface
@@ -74,6 +73,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Territory")
 	bool IsInitiallyNeutralTerritory() const { return InitialTeamID.GetId() == IFTeamIds::Neutral; }
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Territory|Identity")
+	FText GetTerritoryName() const { return TerritoryName; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Territory|Identity")
+	bool IsHomeSpawnCandidate() const { return bIsHomeSpawnCandidate; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Territory|Visuals")
+	bool ShouldShowSquareBorderBars() const { return bShowSquareBorderBars; }
+
+	// Assigns initial match-start team ownership (updates InitialTeamID so home bases are not treated as initially neutral).
+	void AssignMatchStartOwner(FGenericTeamId NewTeamID);
+
 	/** Returns true when CheckTeamId currently has an alive Hero or unit standing inside this territory. */
 	bool HasFriendlyBuildPresence(FGenericTeamId CheckTeamId, const AActor* OptionalExplicitHero = nullptr) const;
 
@@ -123,6 +134,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Components")
 	TObjectPtr<UStaticMeshComponent> FlagZoneRingMesh;
 
+	/** Display name for this territory landmark (e.g., Ironcrest Plateau, Sunken Hollow). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Identity")
+	FText TerritoryName;
+
+	/** When true, AIFGameMode can randomly assign a faction Home spawn to this territory on match start. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Identity")
+	bool bIsHomeSpawnCandidate = false;
+
+	/** When false, hides the rigid square perimeter border bars so territories read as natural landmarks. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Visuals")
+	bool bShowSquareBorderBars = true;
+
 	/** Half-width and half-length of this square territory zone from its center (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout", meta = (DisplayName = "Territory Half-Extent (cm)"))
 	FVector2D TerritoryHalfExtent = FVector2D(1500.f, 1500.f);
@@ -139,7 +162,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "IronField|Territory|Layout", meta = (DisplayName = "Hero Respawn Offset (cm)"))
 	FVector HeroRespawnLocalOffset = FVector(-400.f, 0.f, 105.f);
 
-	/** Starting owner team ID (0 = Team A / Dawn, 1 = Team B / Dusk, 255 = Neutral). */
+	/** Starting owner team ID (0 = TeamA, 1 = TeamB, 2 = TeamC, 255 = Neutral). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Team")
 	FGenericTeamId TeamID = FGenericTeamId(IFTeamIds::Neutral);
 

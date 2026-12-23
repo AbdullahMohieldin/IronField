@@ -4,7 +4,10 @@
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Components/BoxComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
@@ -17,6 +20,8 @@ namespace IFStructureBounds
 	namespace
 	{
 		const FName TagGateDoorway(TEXT("GateDoorway"));
+		const FName TagWalkableDeck(TEXT("WalkableDeck"));
+		const FName TagWalkableRamp(TEXT("WalkableRamp"));
 		const FName NameInteractionBox(TEXT("InteractionBox"));
 		const FName NameSelectionRing(TEXT("SelectionRing"));
 
@@ -72,9 +77,22 @@ namespace IFStructureBounds
 			Entry.LocalCenter = Box->GetRelativeLocation();
 			Entry.HalfExtent = Box->GetUnscaledBoxExtent();
 			Entry.LocalRotation = Box->GetRelativeRotation();
-			Entry.Role = Box->ComponentHasTag(TagGateDoorway)
-				? EIFCollisionRole::GateDoorway
-				: EIFCollisionRole::SolidUnwalkable;
+			if (Box->ComponentHasTag(TagGateDoorway))
+			{
+				Entry.Role = EIFCollisionRole::GateDoorway;
+			}
+			else if (Box->ComponentHasTag(TagWalkableDeck))
+			{
+				Entry.Role = EIFCollisionRole::WalkableDeck;
+			}
+			else if (Box->ComponentHasTag(TagWalkableRamp))
+			{
+				Entry.Role = EIFCollisionRole::WalkableRamp;
+			}
+			else
+			{
+				Entry.Role = EIFCollisionRole::SolidUnwalkable;
+			}
 			OutLayout.LocalCollisionBoxes.Add(Entry);
 		}
 
@@ -214,6 +232,51 @@ namespace IFStructureBounds
 
 			return Layout;
 		}
+
+		const UBoxComponent* FindClosestGroundReachableBox(
+			const TArray<TObjectPtr<UBoxComponent>>& FootprintBoxes,
+			const FVector& FromLocation,
+			FVector* OutClosestSurfacePoint = nullptr)
+		{
+			auto FindBest = [&](bool bGroundReachableOnly) -> const UBoxComponent*
+			{
+				const UBoxComponent* Closest = nullptr;
+				float BestDistSq = MAX_flt;
+				FVector BestPoint = FVector::ZeroVector;
+				for (const UBoxComponent* const Box : FootprintBoxes)
+				{
+					if (!IsValid(Box))
+					{
+						continue;
+					}
+					const FVector Extent = Box->GetUnscaledBoxExtent();
+					if (bGroundReachableOnly && (Box->GetRelativeLocation().Z - Extent.Z) >= 180.f)
+					{
+						continue;
+					}
+
+					const FVector WorldSurface = ProjectOntoBox3D(Box, FromLocation);
+					const float DistSq = FVector::DistSquared(FromLocation, WorldSurface);
+					if (!Closest || DistSq < BestDistSq)
+					{
+						BestDistSq = DistSq;
+						Closest = Box;
+						BestPoint = WorldSurface;
+					}
+				}
+				if (Closest && OutClosestSurfacePoint)
+				{
+					*OutClosestSurfacePoint = BestPoint;
+				}
+				return Closest;
+			};
+
+			if (const UBoxComponent* const GroundBox = FindBest(true))
+			{
+				return GroundBox;
+			}
+			return FindBest(false);
+		}
 	}
 
 	void InvalidateBlueprintLayoutCache()
@@ -276,11 +339,6 @@ namespace IFStructureBounds
 	bool HasSnapConnectors(const UIFStructureDataAsset* Data)
 	{
 		return GetConnectorCount(Data) > 0;
-	}
-
-	bool SupportsConnectorFlip(const UIFStructureDataAsset* Data)
-	{
-		return GetConnectorCount(Data) >= 2;
 	}
 
 	void ComputeWorldCollisionBoxes(
@@ -369,7 +427,6 @@ namespace IFStructureBounds
 			const FVector2D Dir = LocalConn.LocalOutwardNormal.GetSafeNormal();
 			WorldConn.WorldOutwardNormal.X = Dir.X * CosA - Dir.Y * SinA;
 			WorldConn.WorldOutwardNormal.Y = Dir.X * SinA + Dir.Y * CosA;
-			WorldConn.WorldOutwardNormal = WorldConn.WorldOutwardNormal.GetSafeNormal();
 
 			OutWorldConnectors.Add(WorldConn);
 		}
@@ -394,106 +451,26 @@ namespace IFStructureBounds
 
 	FVector FindClosestSurfacePoint(
 		const TArray<TObjectPtr<UBoxComponent>>& FootprintBoxes,
-		const UBoxComponent* FallbackBox,
 		const FVector& ActorLocation,
 		const FVector& FromLocation)
 	{
-		if (!FootprintBoxes.IsEmpty())
+		FVector BestPoint = ActorLocation;
+		if (FindClosestGroundReachableBox(FootprintBoxes, FromLocation, &BestPoint))
 		{
-			auto FindClosestAmong = [&](bool bGroundReachableOnly, FVector& OutPoint) -> bool
-			{
-				bool bHasAny = false;
-				float BestDistSq = MAX_flt;
-				for (const UBoxComponent* const Box : FootprintBoxes)
-				{
-					if (!IsValid(Box))
-					{
-						continue;
-					}
-					const FVector Extent = Box->GetUnscaledBoxExtent();
-					if (bGroundReachableOnly && (Box->GetRelativeLocation().Z - Extent.Z) >= 180.f)
-					{
-						continue;
-					}
-
-					const FVector WorldSurface = ProjectOntoBox3D(Box, FromLocation);
-					const float DistSq = FVector::DistSquared(FromLocation, WorldSurface);
-					if (!bHasAny || DistSq < BestDistSq)
-					{
-						bHasAny = true;
-						BestDistSq = DistSq;
-						OutPoint = WorldSurface;
-					}
-				}
-				return bHasAny;
-			};
-
-			FVector BestPoint = ActorLocation;
-			if (FindClosestAmong(true, BestPoint) || FindClosestAmong(false, BestPoint))
-			{
-				return BestPoint;
-			}
+			return BestPoint;
 		}
-
-		if (!IsValid(FallbackBox))
-		{
-			return ActorLocation;
-		}
-
-		return ProjectOntoBox3D(FallbackBox, FromLocation);
+		return ActorLocation;
 	}
 
 	FVector ComputeSpreadCombatApproachPoint(
 		const TArray<TObjectPtr<UBoxComponent>>& FootprintBoxes,
-		const UBoxComponent* FallbackBox,
 		const FVector& ActorLocation,
 		const FVector& FootprintExtent,
 		const FVector& FromLocation,
 		float CapsuleRadius,
 		float LateralOffset)
 	{
-		const UBoxComponent* BestBox = nullptr;
-		if (!FootprintBoxes.IsEmpty())
-		{
-			auto FindBestBox = [&](bool bGroundReachableOnly) -> const UBoxComponent*
-			{
-				const UBoxComponent* Closest = nullptr;
-				float BestDistSq = MAX_flt;
-				for (const UBoxComponent* const Box : FootprintBoxes)
-				{
-					if (!IsValid(Box))
-					{
-						continue;
-					}
-					const FVector Extent = Box->GetUnscaledBoxExtent();
-					if (bGroundReachableOnly && (Box->GetRelativeLocation().Z - Extent.Z) >= 180.f)
-					{
-						continue;
-					}
-
-					const FVector WorldSurface = ProjectOntoBox3D(Box, FromLocation);
-					const float DistSq = FVector::DistSquared(FromLocation, WorldSurface);
-					if (!Closest || DistSq < BestDistSq)
-					{
-						BestDistSq = DistSq;
-						Closest = Box;
-					}
-				}
-				return Closest;
-			};
-
-			BestBox = FindBestBox(true);
-			if (!BestBox)
-			{
-				BestBox = FindBestBox(false);
-			}
-		}
-
-		if (!BestBox)
-		{
-			BestBox = FallbackBox;
-		}
-
+		const UBoxComponent* const BestBox = FindClosestGroundReachableBox(FootprintBoxes, FromLocation);
 		if (!IsValid(BestBox))
 		{
 			return ActorLocation;
@@ -548,5 +525,97 @@ namespace IFStructureBounds
 			return SurfacePoint;
 		}
 		return SurfacePoint + OutwardDir * (CapsuleRadius + 10.f);
+	}
+
+	void ComputeLocalFootprintBoundsXY(
+		const TArray<TObjectPtr<UBoxComponent>>& FootprintBoxes,
+		const UStaticMeshComponent* StructureMesh,
+		const FVector& FallbackExtent,
+		FVector2D& OutMinXY,
+		FVector2D& OutMaxXY)
+	{
+		OutMinXY = FVector2D(MAX_flt, MAX_flt);
+		OutMaxXY = FVector2D(-MAX_flt, -MAX_flt);
+		bool bHasLocalBounds = false;
+
+		for (const UBoxComponent* const Box : FootprintBoxes)
+		{
+			if (!IsValid(Box))
+			{
+				continue;
+			}
+			const FVector RelCenter = Box->GetRelativeLocation();
+			const FVector BoxExt = Box->GetUnscaledBoxExtent();
+			const FMatrix RotMat = FRotationMatrix(Box->GetRelativeRotation());
+			const float HalfX =
+				FMath::Abs(RotMat.GetScaledAxis(EAxis::X).X) * BoxExt.X +
+				FMath::Abs(RotMat.GetScaledAxis(EAxis::Y).X) * BoxExt.Y +
+				FMath::Abs(RotMat.GetScaledAxis(EAxis::Z).X) * BoxExt.Z;
+			const float HalfY =
+				FMath::Abs(RotMat.GetScaledAxis(EAxis::X).Y) * BoxExt.X +
+				FMath::Abs(RotMat.GetScaledAxis(EAxis::Y).Y) * BoxExt.Y +
+				FMath::Abs(RotMat.GetScaledAxis(EAxis::Z).Y) * BoxExt.Z;
+
+			OutMinXY.X = FMath::Min(OutMinXY.X, RelCenter.X - HalfX);
+			OutMinXY.Y = FMath::Min(OutMinXY.Y, RelCenter.Y - HalfY);
+			OutMaxXY.X = FMath::Max(OutMaxXY.X, RelCenter.X + HalfX);
+			OutMaxXY.Y = FMath::Max(OutMaxXY.Y, RelCenter.Y + HalfY);
+			bHasLocalBounds = true;
+		}
+
+		if (!bHasLocalBounds && IsValid(StructureMesh) && IsValid(StructureMesh->GetStaticMesh()))
+		{
+			const FBoxSphereBounds MeshBounds = StructureMesh->GetStaticMesh()->GetBounds();
+			const FVector RelCenter = StructureMesh->GetRelativeLocation() + MeshBounds.Origin;
+			OutMinXY = FVector2D(RelCenter.X - MeshBounds.BoxExtent.X, RelCenter.Y - MeshBounds.BoxExtent.Y);
+			OutMaxXY = FVector2D(RelCenter.X + MeshBounds.BoxExtent.X, RelCenter.Y + MeshBounds.BoxExtent.Y);
+			bHasLocalBounds = true;
+		}
+
+		if (!bHasLocalBounds)
+		{
+			OutMinXY = FVector2D(-FallbackExtent.X, -FallbackExtent.Y);
+			OutMaxXY = FVector2D(FallbackExtent.X, FallbackExtent.Y);
+		}
+	}
+
+	void ApplyRangeRingDecalVisual(
+		UObject* Outer,
+		UDecalComponent* DecalComp,
+		float RangeRadiusCm,
+		UMaterialInterface* SourceMat,
+		TObjectPtr<UMaterialInstanceDynamic>& InOutMID,
+		TWeakObjectPtr<UMaterialInterface>& InOutLastSourceMat)
+	{
+		if (!IsValid(DecalComp))
+		{
+			return;
+		}
+		if (RangeRadiusCm <= 0.f || !IsValid(SourceMat))
+		{
+			DecalComp->SetVisibility(false);
+			return;
+		}
+
+		// DecalSize is a half-extent (radius), not full diameter; rim sits at 0.985 of the decal (M_IF_FiringArc).
+		const float HalfExtentCm = RangeRadiusCm / 0.985f;
+		DecalComp->SetRelativeLocation(FVector::ZeroVector);
+		DecalComp->DecalSize = FVector(220.f, HalfExtentCm, HalfExtentCm);
+		if (!IsValid(InOutMID) || InOutLastSourceMat.Get() != SourceMat)
+		{
+			InOutMID = UMaterialInstanceDynamic::Create(SourceMat, Outer);
+			InOutLastSourceMat = SourceMat;
+		}
+		if (IsValid(InOutMID))
+		{
+			InOutMID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), UE_PI);
+			InOutMID->SetScalarParameterValue(TEXT("InnerRangeRatio"), 0.f);
+			DecalComp->SetDecalMaterial(InOutMID);
+		}
+		else
+		{
+			DecalComp->SetDecalMaterial(SourceMat);
+		}
+		DecalComp->SetVisibility(true);
 	}
 }

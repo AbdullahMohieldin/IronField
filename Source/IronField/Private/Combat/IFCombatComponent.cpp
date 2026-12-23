@@ -47,7 +47,7 @@ void UIFCombatComponent::BeginPlay()
 		{
 			CachedAnimInstance = MeshComp->GetAnimInstance();
 		}
-		Stamina = OwnerCharacter->FindComponentByClass<UIFStaminaComponent>();
+		Stamina = OwnerCharacter->GetStaminaComponent();
 	}
 
 	if (!CombatData.IsNull())
@@ -56,7 +56,7 @@ void UIFCombatComponent::BeginPlay()
 			CombatData.ToSoftObjectPath(),
 			FStreamableDelegate::CreateUObject(this, &UIFCombatComponent::HandleCombatDataLoaded));
 	}
-	else
+	else if (!OwnerCharacter.IsValid() || !OwnerCharacter->IsSiegeEngine())
 	{
 		UE_LOG(LogIronField, Warning, TEXT("[IF-Combat] %s: CombatData is not assigned."), *GetNameSafe(GetOwner()));
 	}
@@ -102,48 +102,41 @@ void UIFCombatComponent::GatherRequiredAssetPaths(TArray<FSoftObjectPath>& OutAs
 	{
 		if (!Step.Montage.IsNull())
 		{
-			OutAssetPaths.Add(Step.Montage.ToSoftObjectPath());
+			OutAssetPaths.AddUnique(Step.Montage.ToSoftObjectPath());
 		}
 		if (!Step.HitVFX.IsNull())
 		{
-			OutAssetPaths.Add(Step.HitVFX.ToSoftObjectPath());
+			OutAssetPaths.AddUnique(Step.HitVFX.ToSoftObjectPath());
 		}
 		if (!Step.HitCascadeVFX.IsNull())
 		{
-			OutAssetPaths.Add(Step.HitCascadeVFX.ToSoftObjectPath());
+			OutAssetPaths.AddUnique(Step.HitCascadeVFX.ToSoftObjectPath());
 		}
 		if (!Step.HitSound.IsNull())
 		{
-			OutAssetPaths.Add(Step.HitSound.ToSoftObjectPath());
+			OutAssetPaths.AddUnique(Step.HitSound.ToSoftObjectPath());
 		}
 	}
-	for (const TSoftObjectPtr<UParticleSystem>& Trail : { LoadedCombatData->AttackTrail, LoadedCombatData->AttackTrailTeamB, LoadedCombatData->AttackTrailTeamC })
+	if (!LoadedCombatData->AttackTrail.IsNull())
 	{
-		if (!Trail.IsNull())
-		{
-			OutAssetPaths.AddUnique(Trail.ToSoftObjectPath());
-		}
-	}
-	if (!LoadedCombatData->AttackTrailMaterialTeamC.IsNull())
-	{
-		OutAssetPaths.AddUnique(LoadedCombatData->AttackTrailMaterialTeamC.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->AttackTrail.ToSoftObjectPath());
 	}
 
 	if (!LoadedCombatData->DirectionalHitReacts.HitReactFront.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->DirectionalHitReacts.HitReactFront.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->DirectionalHitReacts.HitReactFront.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->DirectionalHitReacts.HitReactBack.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->DirectionalHitReacts.HitReactBack.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->DirectionalHitReacts.HitReactBack.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->DirectionalHitReacts.HitReactLeft.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->DirectionalHitReacts.HitReactLeft.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->DirectionalHitReacts.HitReactLeft.ToSoftObjectPath());
 	}
 	if (!LoadedCombatData->DirectionalHitReacts.HitReactRight.IsNull())
 	{
-		OutAssetPaths.Add(LoadedCombatData->DirectionalHitReacts.HitReactRight.ToSoftObjectPath());
+		OutAssetPaths.AddUnique(LoadedCombatData->DirectionalHitReacts.HitReactRight.ToSoftObjectPath());
 	}
 }
 
@@ -374,7 +367,15 @@ bool UIFCombatComponent::PlayStep(int32 StepIndex)
 		return false;
 	}
 
-	return ExecuteAttackStep(LoadedCombatData->ComboSteps[StepIndex], StepIndex);
+	if (!ExecuteAttackStep(LoadedCombatData->ComboSteps[StepIndex], StepIndex))
+	{
+		return false;
+	}
+	if (OwnerCharacter.IsValid())
+	{
+		OwnerCharacter->NotifyCombatReveal();
+	}
+	return true;
 }
 
 void UIFCombatComponent::HandleOwnedMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 InstanceID)
@@ -524,6 +525,7 @@ void UIFCombatComponent::PlayDirectionalHitReact(AActor* DamageCauser, AControll
 	if (UWorld* const MutableWorld = GetWorld())
 	{
 		MutableWorld->GetTimerManager().ClearTimer(ComboResetTimerHandle);
+		MutableWorld->GetTimerManager().ClearTimer(HitReactTimerHandle);
 	}
 
 	HitReactMontageInstanceID = INDEX_NONE;
@@ -691,6 +693,7 @@ void UIFCombatComponent::HandleOwnerRevived()
 	HitReactMontageInstanceID = INDEX_NONE;
 	CurrentStepIndex = INDEX_NONE;
 	LastFinishedStepIndex = INDEX_NONE;
+	NextIdleAttackStep = 0;
 	NextHitReactAllowedTime = 0.f;
 	NextAdditiveFlinchAllowedTime = 0.f;
 
@@ -809,28 +812,13 @@ void UIFCombatComponent::OpenHitWindow()
 		ActiveAttackTrail.Reset();
 
 		const uint8 RawTeam = OwnerCharacter->GetGenericTeamId().GetId();
-		UParticleSystem* Trail = LoadedCombatData->AttackTrail.Get();
+		UParticleSystem* const Trail = LoadedCombatData->AttackTrail.Get();
 		UMaterialInterface* TrailMatOverride = nullptr;
 		if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(World))
 		{
 			if (const FIFFactionConfig* const Config = Registry->FindFactionConfig(RawTeam))
 			{
 				TrailMatOverride = Config->MeleeTrailMaterial;
-			}
-		}
-		if (!IsValid(TrailMatOverride))
-		{
-			if (RawTeam == IFTeamIds::TeamB && !LoadedCombatData->AttackTrailTeamB.IsNull())
-			{
-				Trail = LoadedCombatData->AttackTrailTeamB.Get();
-			}
-			else if (RawTeam == IFTeamIds::TeamC)
-			{
-				if (!LoadedCombatData->AttackTrailTeamC.IsNull())
-				{
-					Trail = LoadedCombatData->AttackTrailTeamC.Get();
-				}
-				TrailMatOverride = LoadedCombatData->AttackTrailMaterialTeamC.Get();
 			}
 		}
 		const FName StartSocket = LoadedCombatData->TrailStartSocket.IsNone() ? Step->HitStartSocket : LoadedCombatData->TrailStartSocket;
@@ -856,7 +844,7 @@ void UIFCombatComponent::OpenHitWindow()
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFMeleeOverlap), false);
 	QueryParams.AddIgnoredActor(GetOwner());
 
-	FCollisionObjectQueryParams ObjectParams = IFCollision::MakePawnObjectQueryParams();
+	FCollisionObjectQueryParams ObjectParams(ECC_Pawn);
 	ObjectParams.AddObjectTypesToQuery(IFCollision::Damageable);
 
 	for (const FVector& Point : PreviousSamplePoints)
@@ -900,7 +888,7 @@ void UIFCombatComponent::UpdateHitWindow(float)
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFMeleeSweep), false);
 	QueryParams.AddIgnoredActor(GetOwner());
 
-	FCollisionObjectQueryParams ObjectParams = IFCollision::MakePawnObjectQueryParams();
+	FCollisionObjectQueryParams ObjectParams(ECC_Pawn);
 	ObjectParams.AddObjectTypesToQuery(IFCollision::Damageable);
 
 	for (int32 SampleIndex = 0; SampleIndex < CurrentSamplePoints.Num(); ++SampleIndex)
@@ -984,11 +972,19 @@ void UIFCombatComponent::BuildSamplePoints(TArray<FVector, TInlineAllocator<16>>
 		return;
 	}
 
+	if (Step->HitStartSocket.IsNone() || !Mesh->DoesSocketExist(Step->HitStartSocket))
+	{
+		UE_LOG(LogIronField, Warning, TEXT("[IF-Combat] %s: HitStartSocket '%s' not found on mesh; skipping melee trace."),
+			*GetNameSafe(GetOwner()), *Step->HitStartSocket.ToString());
+		return;
+	}
+
 	const FVector StartLocation = Mesh->GetSocketTransform(Step->HitStartSocket, RTS_World).GetLocation();
 
-	const bool bBladeSweep = Step->HitEndSocket != NAME_None
+	const bool bBladeSweep = !Step->HitEndSocket.IsNone()
 		&& Step->HitEndSocket != Step->HitStartSocket
-		&& Step->TraceSampleCount >= 2;
+		&& Step->TraceSampleCount >= 2
+		&& Mesh->DoesSocketExist(Step->HitEndSocket);
 	if (!bBladeSweep)
 	{
 		OutPoints.Add(StartLocation);

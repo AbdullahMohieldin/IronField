@@ -1,6 +1,7 @@
 #include "Tactical/IFTacticalSelectionState.h"
 
 #include "AI/IFUnitAIController.h"
+#include "AI/IFWorkerAIController.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
@@ -8,10 +9,13 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Siege/IFSiegeEngine.h"
 
-bool FIFTacticalSelectionState::ClearSelection(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
+bool FIFTacticalSelectionState::ClearSelection(
+	TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath,
+	TFunctionRef<void(AIFSiegeEngine*)> UnbindSiegeDestroyed)
 {
-	const bool bHadSelection = !SelectedUnits.IsEmpty();
+	const bool bHadSelection = !SelectedUnits.IsEmpty() || !SelectedSiegeEngines.IsEmpty();
 
 	for (const TWeakObjectPtr<AIFUnitCharacter>& UnitPtr : SelectedUnits)
 	{
@@ -22,7 +26,17 @@ bool FIFTacticalSelectionState::ClearSelection(TFunctionRef<void(AIFUnitCharacte
 		}
 	}
 
+	for (const TWeakObjectPtr<AIFSiegeEngine>& EnginePtr : SelectedSiegeEngines)
+	{
+		if (AIFSiegeEngine* const Engine = EnginePtr.Get())
+		{
+			UnbindSiegeDestroyed(Engine);
+			Engine->SetTacticalSelected(false, false);
+		}
+	}
+
 	SelectedUnits.Reset();
+	SelectedSiegeEngines.Reset();
 	return bHadSelection;
 }
 
@@ -61,6 +75,41 @@ void FIFTacticalSelectionState::ReplaceSelection(
 	}
 }
 
+void FIFTacticalSelectionState::ReplaceSiegeSelection(
+	const TArray<AIFSiegeEngine*>& NewEngines,
+	bool bShowRingsNow,
+	TFunctionRef<void(AIFSiegeEngine*)> BindDestroyed,
+	TFunctionRef<void(AIFSiegeEngine*)> UnbindDestroyed)
+{
+	for (const TWeakObjectPtr<AIFSiegeEngine>& EnginePtr : SelectedSiegeEngines)
+	{
+		if (AIFSiegeEngine* const Engine = EnginePtr.Get())
+		{
+			if (!NewEngines.Contains(Engine))
+			{
+				UnbindDestroyed(Engine);
+				Engine->SetTacticalSelected(false, false);
+			}
+		}
+	}
+
+	SelectedSiegeEngines.Reset();
+	for (AIFSiegeEngine* const Engine : NewEngines)
+	{
+		if (IsValid(Engine) && Engine->IsAlive())
+		{
+			const bool bAlreadyAdded = SelectedSiegeEngines.ContainsByPredicate(
+				[Engine](const TWeakObjectPtr<AIFSiegeEngine>& Ptr) { return Ptr.Get() == Engine; });
+			if (!bAlreadyAdded)
+			{
+				SelectedSiegeEngines.Add(Engine);
+			}
+			BindDestroyed(Engine);
+			Engine->SetTacticalSelected(true, bShowRingsNow);
+		}
+	}
+}
+
 bool FIFTacticalSelectionState::AddToSelection(
 	const TArray<AIFUnitCharacter*>& UnitsToAdd,
 	bool bShowRingsNow,
@@ -81,6 +130,32 @@ bool FIFTacticalSelectionState::AddToSelection(
 			SelectedUnits.Add(Unit);
 			BindDeath(Unit);
 			Unit->SetTacticalSelected(true, bShowRingsNow);
+			bChanged = true;
+		}
+	}
+	return bChanged;
+}
+
+bool FIFTacticalSelectionState::AddSiegeToSelection(
+	const TArray<AIFSiegeEngine*>& EnginesToAdd,
+	bool bShowRingsNow,
+	TFunctionRef<void(AIFSiegeEngine*)> BindDestroyed)
+{
+	bool bChanged = false;
+	for (AIFSiegeEngine* const Engine : EnginesToAdd)
+	{
+		if (!IsValid(Engine) || !Engine->IsAlive())
+		{
+			continue;
+		}
+
+		const bool bAlreadySelected = SelectedSiegeEngines.ContainsByPredicate(
+			[Engine](const TWeakObjectPtr<AIFSiegeEngine>& Ptr) { return Ptr.Get() == Engine; });
+		if (!bAlreadySelected)
+		{
+			SelectedSiegeEngines.Add(Engine);
+			BindDestroyed(Engine);
+			Engine->SetTacticalSelected(true, bShowRingsNow);
 			bChanged = true;
 		}
 	}
@@ -116,6 +191,35 @@ bool FIFTacticalSelectionState::ToggleUnitInSelection(
 	return true;
 }
 
+bool FIFTacticalSelectionState::ToggleSiegeInSelection(
+	AIFSiegeEngine* Engine,
+	bool bShowRingsNow,
+	TFunctionRef<void(AIFSiegeEngine*)> BindDestroyed,
+	TFunctionRef<void(AIFSiegeEngine*)> UnbindDestroyed)
+{
+	if (!IsValid(Engine) || !Engine->IsAlive())
+	{
+		return false;
+	}
+
+	const int32 ExistingIndex = SelectedSiegeEngines.IndexOfByPredicate(
+		[Engine](const TWeakObjectPtr<AIFSiegeEngine>& Ptr) { return Ptr.Get() == Engine; });
+	if (ExistingIndex != INDEX_NONE)
+	{
+		UnbindDestroyed(Engine);
+		Engine->SetTacticalSelected(false, false);
+		SelectedSiegeEngines.RemoveAt(ExistingIndex);
+	}
+	else
+	{
+		SelectedSiegeEngines.Add(Engine);
+		BindDestroyed(Engine);
+		Engine->SetTacticalSelected(true, bShowRingsNow);
+	}
+
+	return true;
+}
+
 bool FIFTacticalSelectionState::HandleSelectedUnitDied(
 	AIFUnitCharacter* DeadUnit,
 	TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
@@ -137,9 +241,32 @@ bool FIFTacticalSelectionState::HandleSelectedUnitDied(
 	return Removed > 0;
 }
 
-bool FIFTacticalSelectionState::PruneInvalidUnits(TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath)
+bool FIFTacticalSelectionState::HandleSelectedSiegeDestroyed(
+	AIFSiegeEngine* DestroyedEngine,
+	TFunctionRef<void(AIFSiegeEngine*)> UnbindDestroyed)
 {
-	const int32 PrevCount = SelectedUnits.Num();
+	if (!IsValid(DestroyedEngine))
+	{
+		return false;
+	}
+
+	UnbindDestroyed(DestroyedEngine);
+	DestroyedEngine->SetTacticalSelected(false, false);
+
+	const int32 Removed = SelectedSiegeEngines.RemoveAll(
+		[DestroyedEngine](const TWeakObjectPtr<AIFSiegeEngine>& Ptr)
+		{
+			return !Ptr.IsValid() || Ptr.Get() == DestroyedEngine;
+		});
+
+	return Removed > 0;
+}
+
+bool FIFTacticalSelectionState::PruneInvalidUnits(
+	TFunctionRef<void(AIFUnitCharacter*)> UnbindDeath,
+	TFunctionRef<void(AIFSiegeEngine*)> UnbindSiegeDestroyed)
+{
+	const int32 PrevCount = SelectedUnits.Num() + SelectedSiegeEngines.Num();
 	SelectedUnits.RemoveAll(
 		[&UnbindDeath](const TWeakObjectPtr<AIFUnitCharacter>& Ptr)
 		{
@@ -156,7 +283,23 @@ bool FIFTacticalSelectionState::PruneInvalidUnits(TFunctionRef<void(AIFUnitChara
 			return false;
 		});
 
-	return SelectedUnits.Num() != PrevCount;
+	SelectedSiegeEngines.RemoveAll(
+		[&UnbindSiegeDestroyed](const TWeakObjectPtr<AIFSiegeEngine>& Ptr)
+		{
+			AIFSiegeEngine* const Engine = Ptr.Get();
+			if (!IsValid(Engine) || !Engine->IsAlive())
+			{
+				if (IsValid(Engine))
+				{
+					UnbindSiegeDestroyed(Engine);
+					Engine->SetTacticalSelected(false, false);
+				}
+				return true;
+			}
+			return false;
+		});
+
+	return (SelectedUnits.Num() + SelectedSiegeEngines.Num()) != PrevCount;
 }
 
 void FIFTacticalSelectionState::SetSelectedUnitRingsVisible(bool bVisible)
@@ -168,6 +311,13 @@ void FIFTacticalSelectionState::SetSelectedUnitRingsVisible(bool bVisible)
 			Unit->SetSelectionRingDisplayVisible(bVisible);
 		}
 	}
+	for (const TWeakObjectPtr<AIFSiegeEngine>& EnginePtr : SelectedSiegeEngines)
+	{
+		if (AIFSiegeEngine* const Engine = EnginePtr.Get())
+		{
+			Engine->SetSelectionRingDisplayVisible(bVisible);
+		}
+	}
 }
 
 int32 FIFTacticalSelectionState::GetSelectedUnitCount() const
@@ -175,12 +325,16 @@ int32 FIFTacticalSelectionState::GetSelectedUnitCount() const
 	int32 Count = 0;
 	for (const TWeakObjectPtr<AIFUnitCharacter>& UnitPtr : SelectedUnits)
 	{
-		if (const AIFUnitCharacter* const Unit = UnitPtr.Get())
+		if (const AIFUnitCharacter* const Unit = UnitPtr.Get(); IsValid(Unit) && Unit->IsAlive())
 		{
-			if (Unit->IsAlive())
-			{
-				++Count;
-			}
+			++Count;
+		}
+	}
+	for (const TWeakObjectPtr<AIFSiegeEngine>& EnginePtr : SelectedSiegeEngines)
+	{
+		if (const AIFSiegeEngine* const Engine = EnginePtr.Get(); IsValid(Engine) && Engine->IsAlive())
+		{
+			++Count;
 		}
 	}
 	return Count;
@@ -194,7 +348,7 @@ FVector FIFTacticalSelectionState::GatherAliveSelectedSquad(TArray<AIFUnitCharac
 	for (const TWeakObjectPtr<AIFUnitCharacter>& UnitPtr : SelectedUnits)
 	{
 		AIFUnitCharacter* const Unit = UnitPtr.Get();
-		if (IsValid(Unit) && Unit->IsAlive() && IsValid(Unit->GetUnitController()))
+		if (IsValid(Unit) && Unit->IsAlive() && (IsValid(Unit->GetUnitController()) || IsValid(Unit->GetWorkerController())))
 		{
 			OutSquad.Add(Unit);
 			Centroid += Unit->GetActorLocation();
@@ -204,15 +358,29 @@ FVector FIFTacticalSelectionState::GatherAliveSelectedSquad(TArray<AIFUnitCharac
 	return OutSquad.IsEmpty() ? Centroid : Centroid / OutSquad.Num();
 }
 
+void FIFTacticalSelectionState::GatherAliveSelectedSiegeEngines(TArray<AIFSiegeEngine*>& OutEngines) const
+{
+	OutEngines.Reset(SelectedSiegeEngines.Num());
+	for (const TWeakObjectPtr<AIFSiegeEngine>& EnginePtr : SelectedSiegeEngines)
+	{
+		if (AIFSiegeEngine* const Engine = EnginePtr.Get(); IsValid(Engine) && Engine->IsAlive())
+		{
+			OutEngines.Add(Engine);
+		}
+	}
+}
+
 void FIFTacticalSelectionState::GatherUnitsInMarqueeBox(
 	UWorld* World,
 	const APlayerController* PC,
 	const APawn* PlayerPawn,
 	const FVector2D& StartPos,
 	const FVector2D& EndPos,
-	TArray<AIFUnitCharacter*>& OutUnits)
+	TArray<AIFUnitCharacter*>& OutUnits,
+	TArray<AIFSiegeEngine*>& OutSiegeEngines)
 {
 	OutUnits.Reset();
+	OutSiegeEngines.Reset();
 	if (!IsValid(World) || !IsValid(PC) || !IsValid(PlayerPawn))
 	{
 		return;
@@ -241,6 +409,28 @@ void FIFTacticalSelectionState::GatherUnitsInMarqueeBox(
 		if (bCenterInside || bBaseInside)
 		{
 			OutUnits.Add(Unit);
+		}
+	}
+
+	for (TActorIterator<AIFSiegeEngine> It(World); It; ++It)
+	{
+		AIFSiegeEngine* const Engine = *It;
+		if (!IsValid(Engine) || !Engine->IsAlive() || !IFTeamUtils::AreFriendly(PlayerPawn, Engine))
+		{
+			continue;
+		}
+
+		FVector2D BaseScreen = FVector2D::ZeroVector;
+		FVector2D MidScreen = FVector2D::ZeroVector;
+		const bool bBaseInside = PC->ProjectWorldLocationToScreen(Engine->GetActorLocation(), BaseScreen, true)
+			&& SelectionBox.IsInside(BaseScreen);
+		const bool bMidInside = !bBaseInside
+			&& PC->ProjectWorldLocationToScreen(Engine->GetActorLocation() + FVector(0.f, 0.f, 140.f), MidScreen, true)
+			&& SelectionBox.IsInside(MidScreen);
+
+		if (bBaseInside || bMidInside)
+		{
+			OutSiegeEngines.Add(Engine);
 		}
 	}
 }
@@ -279,6 +469,42 @@ void FIFTacticalSelectionState::ClearHighlightedHostileTarget(TFunctionRef<void(
 		Hostile->SetHostileTargetHighlighted(false);
 	}
 	HighlightedHostileTarget.Reset();
+}
+
+void FIFTacticalSelectionState::SetHighlightedHostileSiegeEngine(
+	AIFSiegeEngine* HostileEngine,
+	TFunctionRef<void(AIFSiegeEngine*)> BindDestroyed,
+	TFunctionRef<void(AIFSiegeEngine*)> UnbindDestroyed)
+{
+	if (HighlightedHostileSiegeEngine.Get() == HostileEngine)
+	{
+		if (IsValid(HostileEngine) && HostileEngine->IsAlive())
+		{
+			HostileEngine->SetHostileTargetHighlighted(true);
+		}
+		return;
+	}
+
+	ClearHighlightedHostileSiegeEngine(UnbindDestroyed);
+
+	if (!IsValid(HostileEngine) || !HostileEngine->IsAlive())
+	{
+		return;
+	}
+
+	HighlightedHostileSiegeEngine = HostileEngine;
+	BindDestroyed(HostileEngine);
+	HostileEngine->SetHostileTargetHighlighted(true);
+}
+
+void FIFTacticalSelectionState::ClearHighlightedHostileSiegeEngine(TFunctionRef<void(AIFSiegeEngine*)> UnbindDestroyed)
+{
+	if (AIFSiegeEngine* const Hostile = HighlightedHostileSiegeEngine.Get())
+	{
+		UnbindDestroyed(Hostile);
+		Hostile->SetHostileTargetHighlighted(false);
+	}
+	HighlightedHostileSiegeEngine.Reset();
 }
 
 void FIFTacticalSelectionState::SetHighlightedHostileStructure(

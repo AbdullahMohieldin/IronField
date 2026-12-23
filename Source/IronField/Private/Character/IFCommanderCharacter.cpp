@@ -26,7 +26,6 @@ AIFCommanderCharacter::AIFCommanderCharacter(const FObjectInitializer& ObjectIni
 
 	SetGenericTeamId(FGenericTeamId(IFTeamIds::TeamB));
 
-	StaminaComponent = CreateDefaultSubobject<UIFStaminaComponent>(TEXT("Stamina"));
 	StaminaComponent->ConfigureStaminaDefaults(100.f, 30.f, 1.75f);
 
 	bUseControllerRotationYaw = false;
@@ -58,6 +57,7 @@ AIFCommanderCharacter::AIFCommanderCharacter(const FObjectInitializer& ObjectIni
 		Movement->BrakingDecelerationWalking = 1500.f;
 		Movement->bUseRVOAvoidance = false;
 		Movement->SetWalkableFloorAngle(48.f);
+		Movement->bUseFlatBaseForFloorChecks = true;
 	}
 
 	OverheadWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("OverheadVitals"));
@@ -188,7 +188,7 @@ void AIFCommanderCharacter::UpdateMovementSpeed()
 	const bool bIsBlocking = IsValid(Combat) && Combat->IsBlocking();
 	const bool bIsAttacking = IsValid(Combat) && Combat->IsAttacking();
 
-	const float SpeedMult = GetTeamMoveSpeedMultiplier();
+	const float SpeedMult = GetTeamMoveSpeedMultiplier() * GetSlowTerrainSpeedMultiplier();
 	if (bIsBlocking)
 	{
 		Movement->MaxWalkSpeed = BlockingWalkSpeed * SpeedMult;
