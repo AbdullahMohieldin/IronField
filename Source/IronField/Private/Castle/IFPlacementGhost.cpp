@@ -114,36 +114,13 @@ void AIFPlacementGhost::BeginPreview(
 	}
 
 	RangeRingRadiusCm = InRangeRingRadiusCm;
-	if (IsValid(RangeRingPreviewDecal))
-	{
-		if (RangeRingRadiusCm > 0.f && IsValid(InRangeRingMaterial))
-		{
-			// DecalSize is a half-extent (radius), not full diameter; rim sits at 0.985 of the decal (M_IF_FiringArc).
-			const float HalfExtentCm = RangeRingRadiusCm / 0.985f;
-			RangeRingPreviewDecal->DecalSize = FVector(220.f, HalfExtentCm, HalfExtentCm);
-			RangeRingPreviewDecal->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
-			if (!IsValid(RangeRingMID) || LastRangeRingSourceMat.Get() != InRangeRingMaterial)
-			{
-				RangeRingMID = UMaterialInstanceDynamic::Create(InRangeRingMaterial, this);
-				LastRangeRingSourceMat = InRangeRingMaterial;
-			}
-			if (IsValid(RangeRingMID))
-			{
-				RangeRingMID->SetScalarParameterValue(TEXT("ArcHalfAngleRad"), 3.14159f);
-				RangeRingMID->SetScalarParameterValue(TEXT("InnerRangeRatio"), 0.f);
-				RangeRingPreviewDecal->SetDecalMaterial(RangeRingMID);
-			}
-			else
-			{
-				RangeRingPreviewDecal->SetDecalMaterial(InRangeRingMaterial);
-			}
-			RangeRingPreviewDecal->SetVisibility(true);
-		}
-		else
-		{
-			RangeRingPreviewDecal->SetVisibility(false);
-		}
-	}
+	IFStructureBounds::ApplyRangeRingDecalVisual(
+		this,
+		RangeRingPreviewDecal,
+		RangeRingRadiusCm,
+		InRangeRingMaterial,
+		RangeRingMID,
+		LastRangeRingSourceMat);
 
 	bPreviewActive = true;
 	SetActorHiddenInGame(false);

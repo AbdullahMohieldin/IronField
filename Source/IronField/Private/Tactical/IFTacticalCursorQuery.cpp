@@ -149,7 +149,14 @@ AIFStructure* FIFTacticalCursorQuery::FindBestStructureUnderCursor(
 		for (const FHitResult& Hit : Hits)
 		{
 			AIFStructure* const Candidate = Cast<AIFStructure>(Hit.GetActor());
-			if (!IsValid(Candidate) || !Candidate->IsStructureAlive())
+			if (!IsValid(Candidate))
+			{
+				continue;
+			}
+			const bool bSelectableState = bHostileOnly
+				? Candidate->IsStructureAlive()
+				: (Candidate->IsStructureAlive() || Candidate->NeedsAnyWorker() || Candidate->CanStartRepair());
+			if (!bSelectableState)
 			{
 				continue;
 			}
@@ -284,16 +291,22 @@ bool FIFTacticalCursorQuery::TraceWalkableSurfaceUnderCursor(
 
 	for (const FHitResult& Hit : Hits)
 	{
-		if (!Hit.bBlockingHit || Cast<APawn>(Hit.GetActor()) || IsTacticalSeeThroughHit(Hit))
+		if (!Hit.bBlockingHit || IsTacticalSeeThroughHit(Hit))
 		{
 			continue;
 		}
 
-		if (Cast<AIFStructure>(Hit.GetActor()))
+		const UPrimitiveComponent* const HitComp = Hit.GetComponent();
+		const bool bIsWalkableRamp = IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("WalkableRamp"));
+		if (Cast<APawn>(Hit.GetActor()) && !bIsWalkableRamp)
 		{
-			const UPrimitiveComponent* const HitComp = Hit.GetComponent();
-			// Accept only walkable decks and stairs (~43.3 deg ramp has ImpactNormal.Z ~= 0.728), rejecting wall tops.
-			if (!IsValid(HitComp) || HitComp->CanCharacterStepUpOn != ECB_Yes || Hit.ImpactNormal.Z < 0.7f)
+			continue;
+		}
+
+		if (Cast<AIFStructure>(Hit.GetActor()) || bIsWalkableRamp)
+		{
+			// Accept only walkable decks and ramps, rejecting steep/unwalkable wall tops.
+			if (!IsValid(HitComp) || HitComp->CanCharacterStepUpOn != ECB_Yes || Hit.ImpactNormal.Z < 0.55f)
 			{
 				continue;
 			}

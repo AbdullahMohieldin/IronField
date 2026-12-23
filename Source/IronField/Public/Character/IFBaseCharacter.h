@@ -44,6 +44,8 @@ public:
 	bool IsAlive() const { return !IsDead(); }
 
 	virtual bool IsCommanderHero() const { return false; }
+	virtual bool IsSiegeRam() const { return false; }
+	virtual bool IsSiegeEngine() const { return IsSiegeRam(); }
 	virtual void RespawnAtCastle(const FVector& SpawnLocation, const FRotator& SpawnRotation) {}
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Character|Combat")
@@ -81,6 +83,7 @@ public:
 	virtual float GetCrowdAgentMaxSpeed() const override;
 
 	virtual void Landed(const FHitResult& Hit) override;
+	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -145,6 +148,8 @@ private:
 
 	bool bHasDied = false;
 	bool bRespawnMovementLocked = false;
+	bool bTrackingFallStartZ = false;
+	float FallStartZ = 0.f;
 	FTimerHandle RespawnPresentationTimerHandle;
 
 	FVector LastDamageDirection = FVector::ZeroVector;

@@ -37,6 +37,20 @@ FSlateBrush UIFUIStyleDataAsset::MakeRoundedBrush(const FLinearColor& Fill, cons
 	return Brush;
 }
 
+FButtonStyle UIFUIStyleDataAsset::MakeInvisibleButtonStyle() const
+{
+	FButtonStyle Style;
+	FSlateBrush EmptyBrush;
+	EmptyBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
+	Style.SetNormal(EmptyBrush);
+	Style.SetHovered(EmptyBrush);
+	Style.SetPressed(EmptyBrush);
+	Style.SetDisabled(EmptyBrush);
+	Style.SetNormalPadding(FMargin(0.f));
+	Style.SetPressedPadding(FMargin(0.f));
+	return Style;
+}
+
 FSlateFontInfo UIFUIStyleDataAsset::MakeSerifFont(FName TypefaceName, float Size, int32 LetterSpacing) const
 {
 	FSlateFontInfo FontInfo;
@@ -78,7 +92,10 @@ UTexture2D* UIFUIStyleDataAsset::GetRoleIcon(EIFUnitRole UnitRole) const
 	case EIFUnitRole::Melee:      return IconRoleMelee;
 	case EIFUnitRole::Ranged:     return IconRoleRanged;
 	case EIFUnitRole::HeavyMelee: return IconRoleHeavyMelee;
-	case EIFUnitRole::Siege:      return IconRoleSiege;
+	case EIFUnitRole::Siege:        return IconRoleSiege;
+	case EIFUnitRole::BatteringRam: return IconRoleSiege;
+	case EIFUnitRole::SiegeTower:   return IconRoleSiege;
+	case EIFUnitRole::Worker:       return IconRoleWorker ? IconRoleWorker.Get() : IconBuild.Get();
 	default:                      return nullptr;
 	}
 }

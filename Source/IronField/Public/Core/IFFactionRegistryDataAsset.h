@@ -6,6 +6,7 @@
 #include "IFFactionRegistryDataAsset.generated.h"
 
 class AIFBaseCharacter;
+class AIFSiegeEngine;
 class UMaterialInterface;
 class UNiagaraSystem;
 class UParticleSystem;
@@ -67,6 +68,9 @@ struct IRONFIELD_API FIFFactionConfig
 	TMap<FName, TSubclassOf<AIFBaseCharacter>> UnitClasses;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
+	TMap<FName, TSubclassOf<AIFSiegeEngine>> SiegeEngineClasses;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roster")
 	TSubclassOf<AIFBaseCharacter> CommanderClass;
 };
 
@@ -97,4 +101,8 @@ public:
 	/** Unit class for a team and UnitId; nullptr when unregistered. */
 	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
 	TSubclassOf<AIFBaseCharacter> ResolveUnitClass(uint8 TeamId, FName UnitId) const;
+
+	/** Siege engine class for a team and SiegeId; nullptr when unregistered. */
+	UFUNCTION(BlueprintPure, Category = "IronField|Faction")
+	TSubclassOf<AIFSiegeEngine> ResolveSiegeEngineClass(uint8 TeamId, FName SiegeId) const;
 };

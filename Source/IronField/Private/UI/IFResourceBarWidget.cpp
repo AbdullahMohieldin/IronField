@@ -25,6 +25,10 @@ void UIFResourceBarWidget::NativeConstruct()
 		{
 			PowerIcon->SetBrushFromTexture(StyleAsset->IconResPower);
 		}
+		if (IsValid(FoodIcon) && IsValid(StyleAsset->IconResFood))
+		{
+			FoodIcon->SetBrushFromTexture(StyleAsset->IconResFood);
+		}
 		if (IsValid(StarvationIcon) && IsValid(StyleAsset->IconStarvationWarning))
 		{
 			StarvationIcon->SetBrushFromTexture(StyleAsset->IconStarvationWarning);
@@ -75,14 +79,15 @@ void UIFResourceBarWidget::RefreshAllResources()
 	constexpr EIFResourceType Types[] =
 	{
 		EIFResourceType::Supplies,
-		EIFResourceType::Power
+		EIFResourceType::Power,
+		EIFResourceType::Food
 	};
 
 	const bool bStarving = Economy->IsTeamStarving(ObservedTeamId);
 	for (const EIFResourceType Type : Types)
 	{
 		ApplyBalanceText(Type, Economy->GetBalance(ObservedTeamId, Type));
-		ApplyNetText(Type, Economy->GetNetPerCycle(ObservedTeamId, Type), Type == EIFResourceType::Supplies && bStarving);
+		ApplyNetText(Type, Economy->GetNetPerCycle(ObservedTeamId, Type), Type == EIFResourceType::Food && bStarving);
 	}
 	ApplyStarvationVisuals(bStarving);
 }
@@ -109,7 +114,7 @@ void UIFResourceBarWidget::HandleResourceNetChanged(uint8 TeamId, EIFResourceTyp
 		return;
 	}
 
-	const bool bStarving = ResourceType == EIFResourceType::Supplies && bCachedStarving;
+	const bool bStarving = ResourceType == EIFResourceType::Food && bCachedStarving;
 	ApplyNetText(ResourceType, NetPerCycle, bStarving);
 }
 
@@ -122,7 +127,7 @@ void UIFResourceBarWidget::HandleTeamStarvationChanged(uint8 TeamId, bool bIsSta
 
 	if (const UIFEconomySubsystem* const Economy = BoundEconomySubsystem.Get(); IsValid(Economy))
 	{
-		ApplyNetText(EIFResourceType::Supplies, Economy->GetNetPerCycle(ObservedTeamId, EIFResourceType::Supplies), bIsStarving);
+		ApplyNetText(EIFResourceType::Food, Economy->GetNetPerCycle(ObservedTeamId, EIFResourceType::Food), bIsStarving);
 	}
 	ApplyStarvationVisuals(bIsStarving);
 }
@@ -157,11 +162,13 @@ void UIFResourceBarWidget::RefreshTooltips()
 	}
 
 	ResourceBarRoot->SetToolTipText(FText::Format(
-		LOCTEXT("ResourceTooltipFmt", "Gold {0} ({1} per cycle)\nPower {2} ({3} per cycle)"),
+		LOCTEXT("ResourceTooltipFmt", "Gold {0} ({1} per cycle)\nPower {2} ({3} per cycle)\nFood {4} ({5} per cycle)"),
 		FText::AsNumber(CachedDisplayedBalances.GetAmount(EIFResourceType::Supplies)),
 		FText::AsNumber(CachedSuppliesNet),
 		FText::AsNumber(CachedDisplayedBalances.GetAmount(EIFResourceType::Power)),
-		FText::AsNumber(CachedPowerNet)));
+		FText::AsNumber(CachedPowerNet),
+		FText::AsNumber(CachedDisplayedBalances.GetAmount(EIFResourceType::Food)),
+		FText::AsNumber(CachedFoodNet)));
 }
 
 uint8 UIFResourceBarWidget::ResolveLocalTeamId() const
@@ -189,6 +196,7 @@ void UIFResourceBarWidget::ApplyBalanceText(EIFResourceType ResourceType, int32 
 	{
 	case EIFResourceType::Supplies: TargetText = SuppliesValueText; break;
 	case EIFResourceType::Power:    TargetText = PowerValueText; break;
+	case EIFResourceType::Food:     TargetText = FoodValueText; break;
 	default: break;
 	}
 
@@ -199,7 +207,7 @@ void UIFResourceBarWidget::ApplyBalanceText(EIFResourceType ResourceType, int32 
 	RefreshTooltips();
 }
 
-void UIFResourceBarWidget::ApplyNetText(EIFResourceType ResourceType, int32 NetValue, bool bSuppliesStarving)
+void UIFResourceBarWidget::ApplyNetText(EIFResourceType ResourceType, int32 NetValue, bool bFoodStarving)
 {
 	if (ResourceType == EIFResourceType::Supplies)
 	{
@@ -209,12 +217,17 @@ void UIFResourceBarWidget::ApplyNetText(EIFResourceType ResourceType, int32 NetV
 	{
 		CachedPowerNet = NetValue;
 	}
+	else if (ResourceType == EIFResourceType::Food)
+	{
+		CachedFoodNet = NetValue;
+	}
 
 	UTextBlock* TargetText = nullptr;
 	switch (ResourceType)
 	{
 	case EIFResourceType::Supplies: TargetText = SuppliesNetText; break;
 	case EIFResourceType::Power:    TargetText = PowerNetText; break;
+	case EIFResourceType::Food:     TargetText = FoodNetText; break;
 	default: break;
 	}
 
@@ -226,7 +239,7 @@ void UIFResourceBarWidget::ApplyNetText(EIFResourceType ResourceType, int32 NetV
 
 		if (IsValid(StyleAsset))
 		{
-			const FLinearColor NetColor = bSuppliesStarving
+			const FLinearColor NetColor = bFoodStarving
 				? StyleAsset->StarvationWarningColor
 				: (NetValue >= 0 ? StyleAsset->NetPositiveColor : StyleAsset->NetNegativeColor);
 			TargetText->SetColorAndOpacity(FSlateColor(NetColor));

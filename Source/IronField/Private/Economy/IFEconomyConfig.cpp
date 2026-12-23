@@ -8,6 +8,7 @@ FIFResourceBundle UIFEconomyConfig::GetStartingBundle() const
 	FIFResourceBundle Bundle;
 	Bundle.Supplies = FMath::Max(0, StartingSupplies);
 	Bundle.Power = FMath::Max(0, StartingPower);
+	Bundle.Food = FMath::Max(0, StartingFood);
 	return Bundle;
 }
 
@@ -18,6 +19,7 @@ FIFResourceBundle UIFEconomyConfig::GetStructureCost(EIFStructureType StructureT
 		FIFResourceBundle Cost;
 		Cost.Supplies = FMath::Max(0, StructureData->BuildCost.Supplies);
 		Cost.Power = FMath::Max(0, StructureData->BuildCost.Power);
+		Cost.Food = FMath::Max(0, StructureData->BuildCost.Food);
 		if (!Cost.IsZero())
 		{
 			return Cost;
@@ -40,6 +42,7 @@ FName UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType UnitType)
 	case EIFRecruitUnitType::RangedUnit:     return FName(TEXT("Marksman"));
 	case EIFRecruitUnitType::HeavyMeleeUnit: return FName(TEXT("Brute"));
 	case EIFRecruitUnitType::SiegeUnit:      return FName(TEXT("Siege"));
+	case EIFRecruitUnitType::WorkerUnit:     return FName(TEXT("Worker"));
 	default:                                 return NAME_None;
 	}
 }

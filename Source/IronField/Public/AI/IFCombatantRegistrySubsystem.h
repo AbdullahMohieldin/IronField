@@ -9,6 +9,7 @@ class AActor;
 class AIFBaseCharacter;
 class AIFCommanderAIController;
 class AIFEconomyBonusZone;
+class AIFSiegeEngine;
 class AIFStructure;
 
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnAnyStructureDamaged, AIFStructure* /*Structure*/, AActor* /*InstigatorActor*/, float /*DamageAmount*/);
@@ -28,8 +29,14 @@ public:
 	void RegisterCharacter(AIFBaseCharacter* Character);
 	void UnregisterCharacter(AIFBaseCharacter* Character);
 
+	void RegisterSiegeEngine(AIFSiegeEngine* SiegeEngine);
+	void UnregisterSiegeEngine(AIFSiegeEngine* SiegeEngine);
+
 	void RegisterStructure(AIFStructure* Structure);
 	void UnregisterStructure(AIFStructure* Structure);
+
+	void RegisterBreachedStructure(AIFStructure* Structure);
+	void UnregisterBreachedStructure(AIFStructure* Structure);
 
 	void RegisterBonusZone(AIFEconomyBonusZone* BonusZone);
 	void UnregisterBonusZone(AIFEconomyBonusZone* BonusZone);
@@ -69,6 +76,7 @@ public:
 		const AActor* IgnoreActor = nullptr) const;
 
 	void GetStructuresForTeam(FGenericTeamId TeamId, TArray<AIFStructure*>& OutStructures) const;
+	void GetBreachedStructuresForTeam(FGenericTeamId TeamId, TArray<AIFStructure*>& OutStructures) const;
 	void GetAllStructures(TArray<AIFStructure*>& OutStructures) const;
 	void GetCharactersForTeam(FGenericTeamId TeamId, TArray<AIFBaseCharacter*>& OutCharacters) const;
 	void GetAllCharacters(TArray<AIFBaseCharacter*>& OutCharacters) const;
@@ -91,7 +99,9 @@ private:
 	bool HasVisibilityOrNavReach(const FVector& Origin, const AActor* Candidate, const AActor* IgnoreActor) const;
 
 	TMap<uint8, TArray<TWeakObjectPtr<AIFBaseCharacter>>> CharactersByTeam;
+	TMap<uint8, TArray<TWeakObjectPtr<AIFSiegeEngine>>> SiegeEnginesByTeam;
 	TMap<uint8, TArray<TWeakObjectPtr<AIFStructure>>> StructuresByTeam;
+	TMap<uint8, TArray<TWeakObjectPtr<AIFStructure>>> BreachedStructuresByTeam;
 	TArray<TWeakObjectPtr<AIFEconomyBonusZone>> BonusZones;
 	TMap<uint8, TWeakObjectPtr<AIFCommanderAIController>> CommanderControllersByTeam;
 };

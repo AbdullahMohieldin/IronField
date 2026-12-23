@@ -7,7 +7,11 @@
 
 class AActor;
 class AIFProjectile;
+class AIFSiegeRamAIController;
+class AIFSiegeTowerAIController;
 class AIFUnitAIController;
+class AIFWorkerAIController;
+class UIFSiegeCrewComponent;
 class UAnimMontage;
 class UDecalComponent;
 class UMaterialInterface;
@@ -21,7 +25,10 @@ enum class EIFUnitRole : uint8
 	Melee      UMETA(DisplayName = "Melee (Soldier)"),
 	HeavyMelee UMETA(DisplayName = "Heavy Melee (Brute)"),
 	Ranged     UMETA(DisplayName = "Ranged (Marksman)"),
-	Siege      UMETA(DisplayName = "Siege (Artillery)")
+	Siege        UMETA(DisplayName = "Siege (Artillery)"),
+	Worker       UMETA(DisplayName = "Worker"),
+	BatteringRam UMETA(DisplayName = "Battering Ram"),
+	SiegeTower   UMETA(DisplayName = "Siege Tower")
 };
 
 /**
@@ -167,6 +174,22 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
 	AIFUnitAIController* GetUnitController() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
+	AIFWorkerAIController* GetWorkerController() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
+	AIFSiegeRamAIController* GetSiegeRamController() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
+	AIFSiegeTowerAIController* GetSiegeTowerController() const;
+
+	UIFSiegeCrewComponent* GetAssignedSiegeCrew() const { return AssignedSiegeCrew.Get(); }
+	void SetAssignedSiegeCrew(UIFSiegeCrewComponent* CrewComp);
+	void DetachFromSiegeCrew();
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
+	bool IsWorkerUnit() const { return UnitRole == EIFUnitRole::Worker; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
 	EIFUnitRole GetUnitRole() const { return UnitRole; }
@@ -346,6 +369,7 @@ private:
 	FTimerHandle RangedReleaseTimerHandle;
 
 	TWeakObjectPtr<AActor> PendingRangedTarget;
+	TWeakObjectPtr<UIFSiegeCrewComponent> AssignedSiegeCrew;
 	double NextRangedFireAllowedTime = 0.0;
 	int32 NextFireMontageIndex = 0;
 	float CohesiveMarchSpeedOverride = 0.f;

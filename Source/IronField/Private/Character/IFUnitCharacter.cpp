@@ -2,8 +2,12 @@
 #include "Character/IFUnitMovementComponent.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFSiegeRamAIController.h"
+#include "AI/IFSiegeTowerAIController.h"
 #include "AI/IFUnitAIController.h"
+#include "Character/IFSiegeCrewComponent.h"
 #include "AI/IFUnitCrowdSubsystem.h"
+#include "AI/IFWorkerAIController.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -31,6 +35,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "Siege/IFSiegeEngine.h"
 #include "Stats/IFHealthComponent.h"
 #include "Stats/IFStaminaComponent.h"
 #include "TimerManager.h"
@@ -91,6 +96,7 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 		Movement->DefaultLandMovementMode = MOVE_Walking;
 		Movement->SetWalkableFloorAngle(48.f);
 		Movement->MaxStepHeight = 45.f;
+		Movement->bUseFlatBaseForFloorChecks = true;
 		Movement->MaxSimulationTimeStep = 0.05f;
 		Movement->MaxSimulationIterations = 8;
 	}
@@ -208,6 +214,16 @@ void AIFUnitCharacter::BeginPlay()
 	}
 	UpdateOverheadWidgetVisibility();
 
+	// Sync SelectionRing decal extent & ground Z to subclass overrides (e.g., BatteringRam, SiegeTower).
+	if (IsValid(SelectionRingComponent))
+	{
+		SelectionRingComponent->DecalSize = FVector(80.f, SelectionRingRadiusCm, SelectionRingRadiusCm);
+		if (const UCapsuleComponent* const Capsule = GetCapsuleComponent())
+		{
+			SelectionRingComponent->SetRelativeLocation(FVector(0.f, 0.f, -Capsule->GetUnscaledCapsuleHalfHeight()));
+		}
+	}
+
 	// Ground decals (selection rings, firing cones) must never bleed onto unit meshes.
 	TArray<UMeshComponent*> MeshComponents;
 	GetComponents<UMeshComponent>(MeshComponents);
@@ -308,10 +324,16 @@ void AIFUnitCharacter::OnDeathStarted()
 	}
 
 	// Stop, detach, and destroy the AIController immediately so corpses incur zero path-following cost.
+	DetachFromSiegeCrew();
 	AIFUnitAIController* const UnitAI = GetUnitController();
+	AIFWorkerAIController* const WorkerAI = GetWorkerController();
 	if (IsValid(UnitAI))
 	{
 		UnitAI->HandleUnitDied();
+	}
+	if (IsValid(WorkerAI))
+	{
+		WorkerAI->HandleWorkerDied();
 	}
 
 	DetachFromControllerPendingDestroy();
@@ -319,6 +341,10 @@ void AIFUnitCharacter::OnDeathStarted()
 	if (IsValid(UnitAI))
 	{
 		UnitAI->Destroy();
+	}
+	if (IsValid(WorkerAI))
+	{
+		WorkerAI->Destroy();
 	}
 
 	const float RealLifeSpan = FMath::Clamp(CorpseLifeSpan, 4.f, 12.f);
@@ -518,6 +544,35 @@ AIFUnitAIController* AIFUnitCharacter::GetUnitController() const
 	return Cast<AIFUnitAIController>(GetController());
 }
 
+AIFWorkerAIController* AIFUnitCharacter::GetWorkerController() const
+{
+	return Cast<AIFWorkerAIController>(GetController());
+}
+
+AIFSiegeRamAIController* AIFUnitCharacter::GetSiegeRamController() const
+{
+	return Cast<AIFSiegeRamAIController>(GetController());
+}
+
+AIFSiegeTowerAIController* AIFUnitCharacter::GetSiegeTowerController() const
+{
+	return Cast<AIFSiegeTowerAIController>(GetController());
+}
+
+void AIFUnitCharacter::SetAssignedSiegeCrew(UIFSiegeCrewComponent* CrewComp)
+{
+	AssignedSiegeCrew = CrewComp;
+}
+
+void AIFUnitCharacter::DetachFromSiegeCrew()
+{
+	if (UIFSiegeCrewComponent* const CrewComp = AssignedSiegeCrew.Get())
+	{
+		AssignedSiegeCrew.Reset();
+		CrewComp->RemoveCrewUnit(this);
+	}
+}
+
 float AIFUnitCharacter::GetEffectiveAttackRange(const AActor* Target) const
 {
 	if (IsRangedUnit())
@@ -525,9 +580,9 @@ float AIFUnitCharacter::GetEffectiveAttackRange(const AActor* Target) const
 		return FMath::Max(AttackRange, 0.f);
 	}
 	const float SelfRadius = GetSimpleCollisionRadius();
-	if (Cast<AIFStructure>(Target))
+	if (Cast<AIFStructure>(Target) || Cast<AIFSiegeEngine>(Target))
 	{
-		// Structure distance is already measured to the box surface, so skip target radius.
+		// Structure and siege engine distances are measured to their outer surface, so skip target radius.
 		return FMath::Max(AttackRange, 0.f) + SelfRadius;
 	}
 
@@ -578,6 +633,10 @@ float AIFUnitCharacter::GetHorizontalDistanceToTarget(const AActor* Target) cons
 	if (const AIFStructure* const Structure = Cast<AIFStructure>(Target))
 	{
 		return Structure->GetHorizontalSurfaceDistance(GetActorLocation());
+	}
+	if (const AIFSiegeEngine* const SiegeEngine = Cast<AIFSiegeEngine>(Target))
+	{
+		return SiegeEngine->GetHorizontalSurfaceDistance(GetActorLocation());
 	}
 
 	return FVector::Dist2D(GetActorLocation(), Target->GetActorLocation());
@@ -643,6 +702,10 @@ bool AIFUnitCharacter::HasLineOfSightToTarget(const AActor* Target) const
 	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
 	{
 		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc);
+	}
+	else if (const AIFSiegeEngine* const SiegeTarget = Cast<AIFSiegeEngine>(Target))
+	{
+		AimPoint = SiegeTarget->GetClosestSurfacePoint2D(MuzzleLoc) + FVector(0.f, 0.f, 120.f);
 	}
 
 	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFUnitRangedLOS), false);
@@ -1066,6 +1129,8 @@ void AIFUnitCharacter::RefreshTacticalRingVisual()
 	{
 		return;
 	}
+
+	SelectionRingComponent->DecalSize = FVector(80.f, SelectionRingRadiusCm, SelectionRingRadiusCm);
 
 	if (!IsAlive() || TacticalRingMode == EIFTacticalRingMode::None)
 	{

@@ -489,10 +489,6 @@ void AIFTerritory::HandleRegisteredStructureDestroyed(AIFStructure* DestroyedStr
 		return;
 	}
 
-	const FGenericTeamId LostKeepTeam = (TeamID.GetId() != IFTeamIds::Neutral)
-		? TeamID
-		: DestroyedStructure->GetGenericTeamId();
-
 	// Method B — Violent Keep Destruction: snapshot OwnedStructures and guard re-entrancy because
 	// CollapseStructure() fires EndPlay -> UnregisterStructure() while iterating.
 	bIsCollapsingTerritory = true;
@@ -712,34 +708,23 @@ void AIFTerritory::UpdatePerimeterGeometry()
 	const float BorderHeightScale = 0.06f;
 	const float BorderZ = 3.f;
 
-	if (IsValid(BorderNorth))
+	auto ConfigureBorderMesh = [this](UStaticMeshComponent* Mesh, const FVector& RelLoc, const FVector& RelScale)
 	{
-		BorderNorth->SetRelativeLocation(FVector(HX, 0.f, BorderZ));
-		BorderNorth->SetRelativeScale3D(FVector(ThicknessScale, (HY * 2.f) / 100.f, BorderHeightScale));
-		BorderNorth->SetVisibility(bShowSquareBorderBars);
-		BorderNorth->SetHiddenInGame(!bShowSquareBorderBars);
-	}
-	if (IsValid(BorderSouth))
-	{
-		BorderSouth->SetRelativeLocation(FVector(-HX, 0.f, BorderZ));
-		BorderSouth->SetRelativeScale3D(FVector(ThicknessScale, (HY * 2.f) / 100.f, BorderHeightScale));
-		BorderSouth->SetVisibility(bShowSquareBorderBars);
-		BorderSouth->SetHiddenInGame(!bShowSquareBorderBars);
-	}
-	if (IsValid(BorderEast))
-	{
-		BorderEast->SetRelativeLocation(FVector(0.f, HY, BorderZ));
-		BorderEast->SetRelativeScale3D(FVector((HX * 2.f) / 100.f, ThicknessScale, BorderHeightScale));
-		BorderEast->SetVisibility(bShowSquareBorderBars);
-		BorderEast->SetHiddenInGame(!bShowSquareBorderBars);
-	}
-	if (IsValid(BorderWest))
-	{
-		BorderWest->SetRelativeLocation(FVector(0.f, -HY, BorderZ));
-		BorderWest->SetRelativeScale3D(FVector((HX * 2.f) / 100.f, ThicknessScale, BorderHeightScale));
-		BorderWest->SetVisibility(bShowSquareBorderBars);
-		BorderWest->SetHiddenInGame(!bShowSquareBorderBars);
-	}
+		if (IsValid(Mesh))
+		{
+			Mesh->SetRelativeLocation(RelLoc);
+			Mesh->SetRelativeScale3D(RelScale);
+			Mesh->SetVisibility(bShowSquareBorderBars);
+			Mesh->SetHiddenInGame(!bShowSquareBorderBars);
+		}
+	};
+
+	const FVector NorthSouthScale(ThicknessScale, (HY * 2.f) / 100.f, BorderHeightScale);
+	const FVector EastWestScale((HX * 2.f) / 100.f, ThicknessScale, BorderHeightScale);
+	ConfigureBorderMesh(BorderNorth, FVector(HX, 0.f, BorderZ), NorthSouthScale);
+	ConfigureBorderMesh(BorderSouth, FVector(-HX, 0.f, BorderZ), NorthSouthScale);
+	ConfigureBorderMesh(BorderEast, FVector(0.f, HY, BorderZ), EastWestScale);
+	ConfigureBorderMesh(BorderWest, FVector(0.f, -HY, BorderZ), EastWestScale);
 
 	if (IsValid(FlagCaptureZone))
 	{
@@ -873,7 +858,8 @@ void AIFTerritory::RequestTerritoryAssets()
 
 void AIFTerritory::HandleTerritoryAssetsLoaded()
 {
-	ApplyFactionVisuals();
+	EnsureFlagRingMID();
+	UpdateFlagRingMaterial();
 }
 
 void AIFTerritory::DiscoverPrePlacedStructures()

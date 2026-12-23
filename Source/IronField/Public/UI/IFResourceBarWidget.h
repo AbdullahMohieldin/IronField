@@ -12,7 +12,7 @@ class UWidget;
 class UIFUIStyleDataAsset;
 
 /**
- * Event-driven top-bar HUD widget displaying Supplies and Power balances and net-per-cycle.
+ * Event-driven top-bar HUD widget displaying Gold (Supplies), Power, and Food balances and net-per-cycle.
  * Zero tick; binds directly to UIFEconomySubsystem balance and net-change delegates.
  */
 UCLASS()
@@ -42,6 +42,9 @@ protected:
 	TObjectPtr<UImage> PowerIcon;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> FoodIcon;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> StarvationIcon;
 
 	/** Hover surface receiving the localized resource tooltip (visible when the cursor is free in Tactical Mode). */
@@ -61,6 +64,12 @@ protected:
 	TObjectPtr<UTextBlock> PowerNetText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FoodValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FoodNetText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> StarvationWarningText;
 
 private:
@@ -77,12 +86,13 @@ private:
 	void RefreshTooltips();
 	uint8 ResolveLocalTeamId() const;
 	void ApplyBalanceText(EIFResourceType ResourceType, int32 Value);
-	void ApplyNetText(EIFResourceType ResourceType, int32 NetValue, bool bSuppliesStarving = false);
+	void ApplyNetText(EIFResourceType ResourceType, int32 NetValue, bool bFoodStarving = false);
 
 	TWeakObjectPtr<UIFEconomySubsystem> BoundEconomySubsystem;
 	FIFResourceBundle CachedDisplayedBalances;
 	int32 CachedSuppliesNet = 0;
 	int32 CachedPowerNet = 0;
+	int32 CachedFoodNet = 0;
 	bool bCachedStarving = false;
 	uint8 ObservedTeamId = 0;
 };

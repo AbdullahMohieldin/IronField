@@ -31,6 +31,13 @@ void UIFBaseAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	if (AIFBaseCharacter* const Owner = ResolveCachedOwner())
 	{
 		CachedVelocity = Owner->GetVelocity();
+		if (CachedVelocity.IsNearlyZero())
+		{
+			if (const AActor* const AttachParent = Owner->GetAttachParentActor(); IsValid(AttachParent))
+			{
+				CachedVelocity = AttachParent->GetVelocity();
+			}
+		}
 		bCachedIsDead = Owner->IsDead();
 	}
 	else

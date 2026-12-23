@@ -3,6 +3,7 @@
 #include "Algo/Sort.h"
 #include "Character/IFBaseCharacter.h"
 #include "Combat/IFTeamTypes.h"
+#include "Siege/IFSiegeEngine.h"
 
 const FIFFactionConfig* UIFFactionRegistryDataAsset::FindFactionConfig(uint8 TeamId) const
 {
@@ -52,6 +53,20 @@ TSubclassOf<AIFBaseCharacter> UIFFactionRegistryDataAsset::ResolveUnitClass(uint
 		return nullptr;
 	}
 	if (const TSubclassOf<AIFBaseCharacter>* const Found = Config->UnitClasses.Find(UnitId))
+	{
+		return *Found;
+	}
+	return nullptr;
+}
+
+TSubclassOf<AIFSiegeEngine> UIFFactionRegistryDataAsset::ResolveSiegeEngineClass(uint8 TeamId, FName SiegeId) const
+{
+	const FIFFactionConfig* const Config = FindFactionConfig(TeamId);
+	if (Config == nullptr || SiegeId.IsNone())
+	{
+		return nullptr;
+	}
+	if (const TSubclassOf<AIFSiegeEngine>* const Found = Config->SiegeEngineClasses.Find(SiegeId))
 	{
 		return *Found;
 	}

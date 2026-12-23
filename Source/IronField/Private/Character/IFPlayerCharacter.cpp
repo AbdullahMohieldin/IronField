@@ -74,6 +74,7 @@ AIFPlayerCharacter::AIFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		Movement->RotationRate = FRotator(0.f, 720.f, 0.f);
 		Movement->BrakingFrictionFactor = 1.f;
 		Movement->BrakingDecelerationWalking = 1200.f;
+		Movement->bUseFlatBaseForFloorChecks = true;
 	}
 
 	SetGenericTeamId(FGenericTeamId(IFTeamIds::TeamA));

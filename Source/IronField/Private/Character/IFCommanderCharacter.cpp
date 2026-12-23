@@ -57,6 +57,7 @@ AIFCommanderCharacter::AIFCommanderCharacter(const FObjectInitializer& ObjectIni
 		Movement->BrakingDecelerationWalking = 1500.f;
 		Movement->bUseRVOAvoidance = false;
 		Movement->SetWalkableFloorAngle(48.f);
+		Movement->bUseFlatBaseForFloorChecks = true;
 	}
 
 	OverheadWidgetComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("OverheadVitals"));

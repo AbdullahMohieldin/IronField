@@ -157,6 +157,9 @@ public:
 	void FindValidProducersForTeam(uint8 TeamId, EIFProductionCapability Capability, TArray<AIFStructure*>& OutProducers) const;
 	AIFStructure* FindBestProducerForTeam(uint8 TeamId, EIFProductionCapability Capability) const;
 
+	// Spawns configured starting builder Workers outside a pre-placed active faction Keep.
+	int32 SpawnStartingWorkersForKeep(AIFStructure* KeepStructure);
+
 	static constexpr int32 MaxQueueSizePerProducer = 20;
 
 private:

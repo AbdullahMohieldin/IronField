@@ -5,6 +5,7 @@
 #include "Character/IFUnitCharacter.h"
 #include "Engine/DataAsset.h"
 #include "Styling/SlateBrush.h"
+#include "Styling/SlateTypes.h"
 #include "Fonts/SlateFontInfo.h"
 #include "IFUIStyleDataAsset.generated.h"
 
@@ -124,7 +125,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|State")
 	FLinearColor NetNegativeColor = FLinearColor(0.80f, 0.35f, 0.28f, 1.00f);
 
-	/** Warning color for starvation icon/text and the starving Supplies net. */
+	/** Warning color for starvation icon/text and the starving Food net. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Colors|State")
 	FLinearColor StarvationWarningColor = FLinearColor(0.95f, 0.60f, 0.20f, 1.00f);
 
@@ -248,6 +249,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconResPower;
 
+	/** Frameless resource strip icon for Food (wheat mask). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconResFood;
+
 	/** Frameless mode toggle icon for Action/Hero mode (crossed swords mask). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconModeAction;
@@ -256,7 +261,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconModeTactical;
 
-	/** Starvation warning icon shown beneath a starving Supplies balance. */
+	/** Starvation warning icon shown beneath a starving Food balance. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconStarvationWarning;
 
@@ -276,6 +281,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconRoleSiege;
 
+	/** Squad role chip / recruitment icon for Builder Worker. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
+	TObjectPtr<UTexture2D> IconRoleWorker;
+
 	/** Click-only Build glyph on the squad command bar. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Icons")
 	TObjectPtr<UTexture2D> IconBuild;
@@ -285,6 +294,9 @@ public:
 
 	/** Native Slate rounded box (4 px radius, 1 px outline) used by the tactical build/squad shelf. */
 	FSlateBrush MakeRoundedBrush(const FLinearColor& Fill, const FLinearColor& Outline) const;
+
+	/** Transparent zero-padding button style so C++-created UButtons show only their inner styled border. */
+	FButtonStyle MakeInvisibleButtonStyle() const;
 
 	FSlateFontInfo MakeSerifFont(FName TypefaceName, float Size, int32 LetterSpacing = 100) const;
 	FSlateFontInfo MakeSansFont(FName TypefaceName, float Size, int32 LetterSpacing = 0, int32 OutlineSize = 0) const;

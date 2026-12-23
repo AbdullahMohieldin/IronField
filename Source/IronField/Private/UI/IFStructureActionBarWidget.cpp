@@ -376,7 +376,7 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 	const bool bAliveStructure = IsValid(Structure) && Structure->IsStructureAlive();
 	const EIFProductionCapability Capability = bAliveStructure ? Structure->GetProductionCapability() : EIFProductionCapability::None;
 
-	const bool bShowCombatUnitRecruit = bAliveStructure && Capability == EIFProductionCapability::Military;
+	const bool bShowCombatUnitRecruit = bAliveStructure && Capability != EIFProductionCapability::None;
 
 	if (IsValid(RecruitModuleFrame))
 	{

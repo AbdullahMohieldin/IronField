@@ -1,6 +1,7 @@
 #include "Castle/IFBuildingComponent.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
+#include "Castle/IFBuildingSnapInternal.h"
 #include "Castle/IFBuildingSnapSolver.h"
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFGuardTower.h"
@@ -20,15 +21,9 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "HAL/PlatformTime.h"
 #include "Materials/MaterialInterface.h"
 #include "Tactical/IFTacticalCommandComponent.h"
 #include "Tactical/IFTacticalCursorQuery.h"
-
-namespace
-{
-	constexpr double StationaryValidationIntervalSeconds = 0.08;
-}
 
 UIFBuildingComponent::UIFBuildingComponent()
 {
@@ -99,18 +94,33 @@ bool UIFBuildingComponent::BeginBuildPlacementByType(EIFStructureType StructureT
 	return BeginBuildPlacement(Data);
 }
 
-bool UIFBuildingComponent::BeginRelocateSelectedStructure()
+AIFStructure* UIFBuildingComponent::TryGetSelectedFriendlyStructure(bool bAllowKeep) const
 {
 	AIFStructure* const TargetStructure = SelectedStructure.Get();
 	const AIFPlayerController* const PC = GetOwningPlayerController();
 	const UIFTacticalCommandComponent* const Tactical = IsValid(PC) ? PC->GetTacticalCommandComponent() : nullptr;
 	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
 
-	if (!IsValid(Tactical) || !Tactical->IsTacticalModeActive() || !IsValid(TargetStructure) || !TargetStructure->IsStructureAlive())
+	if (!IsValid(Tactical) || !Tactical->IsTacticalModeActive()
+		|| !IsValid(TargetStructure) || !TargetStructure->IsStructureAlive())
 	{
-		return false;
+		return nullptr;
+	}
+	if (!bAllowKeep && TargetStructure->IsKeep())
+	{
+		return nullptr;
 	}
 	if (!IsValid(PlayerPawn) || !IFTeamUtils::AreFriendly(PlayerPawn, TargetStructure))
+	{
+		return nullptr;
+	}
+	return TargetStructure;
+}
+
+bool UIFBuildingComponent::BeginRelocateSelectedStructure()
+{
+	AIFStructure* const TargetStructure = TryGetSelectedFriendlyStructure(/*bAllowKeep=*/true);
+	if (!IsValid(TargetStructure))
 	{
 		return false;
 	}
@@ -129,17 +139,8 @@ bool UIFBuildingComponent::BeginRelocateSelectedStructure()
 
 bool UIFBuildingComponent::DemolishSelectedStructure()
 {
-	AIFStructure* const TargetStructure = SelectedStructure.Get();
-	const AIFPlayerController* const PC = GetOwningPlayerController();
-	const UIFTacticalCommandComponent* const Tactical = IsValid(PC) ? PC->GetTacticalCommandComponent() : nullptr;
-	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
-
-	if (!IsValid(Tactical) || !Tactical->IsTacticalModeActive()
-		|| !IsValid(TargetStructure) || !TargetStructure->IsStructureAlive() || TargetStructure->IsKeep())
-	{
-		return false;
-	}
-	if (!IsValid(PlayerPawn) || !IFTeamUtils::AreFriendly(PlayerPawn, TargetStructure))
+	AIFStructure* const TargetStructure = TryGetSelectedFriendlyStructure(/*bAllowKeep=*/false);
+	if (!IsValid(TargetStructure))
 	{
 		return false;
 	}
@@ -153,21 +154,8 @@ bool UIFBuildingComponent::DemolishSelectedStructure()
 
 bool UIFBuildingComponent::RepairSelectedStructure()
 {
-	AIFStructure* const TargetStructure = SelectedStructure.Get();
-	const AIFPlayerController* const PC = GetOwningPlayerController();
-	const UIFTacticalCommandComponent* const Tactical = IsValid(PC) ? PC->GetTacticalCommandComponent() : nullptr;
-	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
-
-	if (!IsValid(Tactical) || !Tactical->IsTacticalModeActive()
-		|| !IsValid(TargetStructure) || !TargetStructure->IsStructureAlive())
-	{
-		return false;
-	}
-	if (!IsValid(PlayerPawn) || !IFTeamUtils::AreFriendly(PlayerPawn, TargetStructure))
-	{
-		return false;
-	}
-	if (!TargetStructure->StartRepair())
+	AIFStructure* const TargetStructure = TryGetSelectedFriendlyStructure(/*bAllowKeep=*/true);
+	if (!IsValid(TargetStructure) || !TargetStructure->StartRepair())
 	{
 		return false;
 	}
@@ -209,12 +197,8 @@ bool UIFBuildingComponent::BeginBuildPlacementInternal(UIFStructureDataAsset* St
 	bIsInBuildPlacementMode = true;
 	bIsCurrentPlacementValid = false;
 	bHasBroadcastValidity = false;
-	bHasPreviewCache = false;
-	bLastCursorTraceHit = false;
 	bIsCurrentlySnapped = false;
 	ConnectorFlipIndex = 0;
-	LastKnownStructureCount = INDEX_NONE;
-	LastValidationRealTime = 0.0;
 	LastInvalidReason = EIFPlacementInvalidReason::None;
 	CurrentSnapState = EIFPlacementSnapState::Free;
 	LastSnapHostStructure.Reset();
@@ -258,7 +242,7 @@ bool UIFBuildingComponent::BeginBuildPlacementInternal(UIFStructureDataAsset* St
 
 	OnBuildPlacementModeChanged.Broadcast(true, StructureData);
 	UpdateBonusPadHighlights(StructureData);
-	UpdatePlacementPreview(/*bForceFullRefresh=*/true);
+	UpdatePlacementPreview();
 	return true;
 }
 
@@ -270,21 +254,9 @@ void UIFBuildingComponent::UpdateBonusPadHighlights(const UIFStructureDataAsset*
 		return;
 	}
 
-	bool bHighlightEconomyPads = false;
 	EIFResourceType DesiredResource = EIFResourceType::Supplies;
-	if (IsValid(ActiveData))
-	{
-		if (ActiveData->StructureType == EIFStructureType::Farm)
-		{
-			bHighlightEconomyPads = true;
-			DesiredResource = EIFResourceType::Supplies;
-		}
-		else if (ActiveData->StructureType == EIFStructureType::GoldMine)
-		{
-			bHighlightEconomyPads = true;
-			DesiredResource = EIFResourceType::Power;
-		}
-	}
+	const bool bHighlightEconomyPads = IsValid(ActiveData)
+		&& IFBuildingSnapInternal::TryResolveEconomyStructureResource(ActiveData->StructureType, DesiredResource);
 
 	const AIFGameState* const GS = World->GetGameState<AIFGameState>();
 	const FGenericTeamId BuilderTeamId = ResolveBuilderTeamId();
@@ -333,12 +305,8 @@ void UIFBuildingComponent::CancelBuildPlacement()
 	bIsRelocatingMode = false;
 	bIsCurrentPlacementValid = false;
 	bHasBroadcastValidity = false;
-	bHasPreviewCache = false;
-	bLastCursorTraceHit = false;
 	bIsCurrentlySnapped = false;
 	ConnectorFlipIndex = 0;
-	LastKnownStructureCount = INDEX_NONE;
-	LastValidationRealTime = 0.0;
 	LastInvalidReason = EIFPlacementInvalidReason::None;
 	CurrentSnapState = EIFPlacementSnapState::Free;
 	ActiveBuildData.Reset();
@@ -346,8 +314,6 @@ void UIFBuildingComponent::CancelBuildPlacement()
 	LastSnapHostStructure.Reset();
 	LastValidBuildTerritory.Reset();
 	LastGroundActor.Reset();
-	LastPreviewBuildData.Reset();
-	LastPreviewRelocatingStructure.Reset();
 
 	if (IsValid(PlacementGhost))
 	{
@@ -381,16 +347,16 @@ void UIFBuildingComponent::RotateBuildPreview(bool bReverse)
 		if (ConnectorCount >= 2)
 		{
 			ConnectorFlipIndex = (ConnectorFlipIndex + (bReverse ? ConnectorCount - 1 : 1)) % ConnectorCount;
-			UpdatePlacementPreview(/*bForceFullRefresh=*/true);
+			UpdatePlacementPreview();
 		}
 		return;
 	}
 
 	FreeYawIndex = (FreeYawIndex + (bReverse ? 3 : 1)) % 4;
-	UpdatePlacementPreview(/*bForceFullRefresh=*/true);
+	UpdatePlacementPreview();
 }
 
-void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
+void UIFBuildingComponent::UpdatePlacementPreview()
 {
 	const AIFPlayerController* const PC = GetOwningPlayerController();
 	const UIFTacticalCommandComponent* const Tactical = IsValid(PC) ? PC->GetTacticalCommandComponent() : nullptr;
@@ -417,12 +383,6 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		return;
 	}
 
-	float MouseX = 0.f;
-	float MouseY = 0.f;
-	const FVector2D CurrentMousePos = PC->GetMousePosition(MouseX, MouseY)
-		? FVector2D(MouseX, MouseY)
-		: LastPreviewMousePos;
-
 	FVector RayOrigin = FVector::ZeroVector;
 	FVector RayDir = FVector::ForwardVector;
 	if (!PC->DeprojectMousePositionToWorld(RayOrigin, RayDir))
@@ -430,21 +390,39 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		return;
 	}
 
-	const bool bInputsUnchanged = !bForceFullRefresh
-		&& bHasPreviewCache
-		&& LastPreviewFreeYawIndex == FreeYawIndex
-		&& LastPreviewConnectorFlipIndex == ConnectorFlipIndex
-		&& LastPreviewBuildData.Get() == Data
-		&& LastPreviewRelocatingStructure.Get() == RelocatingStructure.Get()
-		&& FVector2D::DistSquared(CurrentMousePos, LastPreviewMousePos) <= FMath::Square(0.5f)
-		&& FVector::DistSquared(RayOrigin, LastPreviewRayOrigin) <= FMath::Square(0.1f)
-		&& FVector::DotProduct(RayDir, LastPreviewRayDir) >= 0.9999996f;
+	const AActor* const CameraRig = Tactical->GetTacticalCameraRigActor();
+	FHitResult GroundHit;
+	const bool bHitGround = FIFTacticalCursorQuery::TraceGroundUnderCursor(
+		World,
+		RayOrigin,
+		RayDir,
+		GroundTraceDistance,
+		CameraRig,
+		GroundHit,
+		&GroundTraceScratchHits);
 
-	const double NowRealSeconds = FPlatformTime::Seconds();
-	if (bInputsUnchanged && (NowRealSeconds - LastValidationRealTime) < StationaryValidationIntervalSeconds)
+	if (!bHitGround)
 	{
+		bIsCurrentPlacementValid = false;
+		LastValidBuildTerritory.Reset();
+		LastGroundActor.Reset();
+
+		if (IsValid(PlacementGhost))
+		{
+			PlacementGhost->SetPreviewMeshVisible(false);
+		}
+
+		if (!bHasBroadcastValidity || LastInvalidReason != EIFPlacementInvalidReason::InvalidLocation)
+		{
+			bHasBroadcastValidity = true;
+			LastInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
+			OnBuildPlacementValidityChanged.Broadcast(false, LastInvalidReason);
+		}
 		return;
 	}
+
+	LastGroundNormal = GroundHit.ImpactNormal;
+	LastGroundActor = GroundHit.GetActor();
 
 	const FGenericTeamId BuilderTeamId = ResolveBuilderTeamId();
 	FIFBuildingSnapSolver::GatherAliveStructures(
@@ -454,78 +432,23 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 		SolverScratch.AllAliveStructures,
 		SolverScratch.FriendlyStructures);
 
-	const bool bStructureSetChanged = (SolverScratch.AllAliveStructures.Num() != LastKnownStructureCount);
-	LastKnownStructureCount = SolverScratch.AllAliveStructures.Num();
-	LastValidationRealTime = NowRealSeconds;
+	FIFSnapQuery SnapQuery;
+	SnapQuery.World = World;
+	SnapQuery.Data = Data;
+	SnapQuery.CursorGroundLocation = GroundHit.ImpactPoint;
+	SnapQuery.FreeYawIndex = FreeYawIndex;
+	SnapQuery.ConnectorFlipIndex = ConnectorFlipIndex;
+	SnapQuery.SnapRadiusCm = SnapRadiusCm;
+	SnapQuery.BonusPadSnapRadiusCm = BonusPadSnapRadiusCm;
+	SnapQuery.BuilderTeamId = BuilderTeamId;
+	SnapQuery.PreviousSnapHost = LastSnapHostStructure.Get();
+	SnapQuery.IgnoredStructure = RelocatingStructure.Get();
+	SnapQuery.bIsRelocating = bIsRelocatingMode;
 
-	const bool bNeedFullSolve = !bInputsUnchanged || bStructureSetChanged || !bLastCursorTraceHit;
-	if (bNeedFullSolve)
-	{
-		LastPreviewMousePos = CurrentMousePos;
-		LastPreviewRayOrigin = RayOrigin;
-		LastPreviewRayDir = RayDir;
-		LastPreviewFreeYawIndex = FreeYawIndex;
-		LastPreviewConnectorFlipIndex = ConnectorFlipIndex;
-		LastPreviewBuildData = Data;
-		LastPreviewRelocatingStructure = RelocatingStructure;
-		bHasPreviewCache = true;
-
-		const AActor* const CameraRig = Tactical->GetTacticalCameraRigActor();
-		FHitResult GroundHit;
-		const bool bHitGround = FIFTacticalCursorQuery::TraceGroundUnderCursor(
-			World,
-			RayOrigin,
-			RayDir,
-			GroundTraceDistance,
-			CameraRig,
-			GroundHit,
-			&GroundTraceScratchHits);
-
-		if (!bHitGround)
-		{
-			bLastCursorTraceHit = false;
-			bIsCurrentPlacementValid = false;
-			LastValidBuildTerritory.Reset();
-			LastGroundActor.Reset();
-			LastGroundComponent.Reset();
-
-			if (IsValid(PlacementGhost))
-			{
-				PlacementGhost->SetPreviewMeshVisible(false);
-			}
-
-			if (!bHasBroadcastValidity || LastInvalidReason != EIFPlacementInvalidReason::InvalidLocation)
-			{
-				bHasBroadcastValidity = true;
-				LastInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
-				OnBuildPlacementValidityChanged.Broadcast(false, LastInvalidReason);
-			}
-			return;
-		}
-
-		bLastCursorTraceHit = true;
-		LastGroundNormal = GroundHit.ImpactNormal;
-		LastGroundActor = GroundHit.GetActor();
-		LastGroundComponent = GroundHit.GetComponent();
-
-		FIFSnapQuery SnapQuery;
-		SnapQuery.World = World;
-		SnapQuery.Data = Data;
-		SnapQuery.CursorGroundLocation = GroundHit.ImpactPoint;
-		SnapQuery.FreeYawIndex = FreeYawIndex;
-		SnapQuery.ConnectorFlipIndex = ConnectorFlipIndex;
-		SnapQuery.SnapRadiusCm = SnapRadiusCm;
-		SnapQuery.BonusPadSnapRadiusCm = BonusPadSnapRadiusCm;
-		SnapQuery.BuilderTeamId = BuilderTeamId;
-		SnapQuery.PreviousSnapHost = LastSnapHostStructure.Get();
-		SnapQuery.IgnoredStructure = RelocatingStructure.Get();
-		SnapQuery.bIsRelocating = bIsRelocatingMode;
-
-		CachedSnapResult = FIFBuildingSnapSolver::SolvePlacementTransform(
-			SnapQuery,
-			SolverScratch.FriendlyStructures,
-			SolverScratch);
-	}
+	CachedSnapResult = FIFBuildingSnapSolver::SolvePlacementTransform(
+		SnapQuery,
+		SolverScratch.FriendlyStructures,
+		SolverScratch);
 
 	const EIFPlacementSnapState PrevSnapState = CurrentSnapState;
 	const bool PrevValidState = bIsCurrentPlacementValid;
@@ -545,7 +468,7 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 	ValidationCtx.Candidate = &CachedSnapResult;
 	ValidationCtx.PlayerPawn = PC->GetPawn();
 	ValidationCtx.GroundActor = LastGroundActor.Get();
-	ValidationCtx.GroundComponent = LastGroundComponent.Get();
+	ValidationCtx.GroundComponent = GroundHit.GetComponent();
 	ValidationCtx.GroundNormal = LastGroundNormal;
 	ValidationCtx.MaxPlacementSlopeDegrees = MaxPlacementSlopeDegrees;
 	ValidationCtx.BuilderTeamId = BuilderTeamId;
@@ -566,19 +489,14 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 	{
 		if (const UIFEconomySubsystem* const EconomySubsystem = World->GetSubsystem<UIFEconomySubsystem>())
 		{
-			FIFResourceBundle Cost = EconomySubsystem->ResolveStructureCost(Data->StructureType, Data);
-			if (CachedSnapResult.bWallToGateSwap && Data->StructureType == EIFStructureType::Gate)
-			{
-				if (const AIFStructure* const SwappedWall = CachedSnapResult.SwappedWallStructure.Get();
-					IsValid(SwappedWall) && SwappedWall->IsStructureAlive())
-				{
-					const FIFResourceBundle WallCost = EconomySubsystem->ResolveStructureCost(
-						SwappedWall->GetStructureType(), SwappedWall->GetStructureData());
-					Cost.Supplies = FMath::Max(0, Cost.Supplies - WallCost.Supplies);
-					Cost.Power = FMath::Max(0, Cost.Power - WallCost.Power);
-				}
-			}
-			if (!EconomySubsystem->CanAffordBundle(BuilderTeamId.GetId(), Cost))
+			const FIFResourceBundle BaseCost = EconomySubsystem->ResolveStructureCost(Data->StructureType, Data);
+			const FIFResourceBundle NetCost = IFBuildingSnapInternal::ComputeWallToGateSwapNetCost(
+				EconomySubsystem,
+				Data,
+				CachedSnapResult,
+				BuilderTeamId,
+				BaseCost);
+			if (!EconomySubsystem->CanAffordBundle(BuilderTeamId.GetId(), NetCost))
 			{
 				bIsValidPlacement = false;
 				InvalidReason = EIFPlacementInvalidReason::InsufficientResources;
@@ -608,7 +526,7 @@ void UIFBuildingComponent::UpdatePlacementPreview(bool bForceFullRefresh)
 
 bool UIFBuildingComponent::TryConfirmPlacement()
 {
-	UpdatePlacementPreview(/*bForceFullRefresh=*/true);
+	UpdatePlacementPreview();
 
 	if (bIsRelocatingMode)
 	{
@@ -629,7 +547,11 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 	UWorld* const World = GetWorld();
 	UIFStructureDataAsset* const Data = ActiveBuildData.Get();
 	AIFTerritory* const Territory = LastValidBuildTerritory.Get();
-	if (!IsValid(World) || !IsValid(Data) || !IsValid(Territory))
+	if (!IsValid(World) || !IsValid(Data))
+	{
+		return false;
+	}
+	if (Data->StructureType == EIFStructureType::Keep && !IsValid(Territory))
 	{
 		return false;
 	}
@@ -643,42 +565,42 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 			return false;
 		}
 
-		{
-			const AIFPlayerController* const RelocatePC = GetOwningPlayerController();
-			FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
-				World,
-				ResolveBuilderTeamId(),
-				Data,
-				CurrentPreviewLocation,
-				CurrentPreviewYaw,
-				IsValid(RelocatePC) ? RelocatePC->GetPawn() : nullptr);
-		}
+		const AIFPlayerController* const RelocatePC = GetOwningPlayerController();
+		FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
+			World,
+			ResolveBuilderTeamId(),
+			Data,
+			CurrentPreviewLocation,
+			CurrentPreviewYaw,
+			IsValid(RelocatePC) ? RelocatePC->GetPawn() : nullptr);
+
 		MovingStruct->RelocateStructure(CurrentPreviewLocation, CurrentPreviewYaw, Territory);
 		MovingStruct->SetSupportWall(nullptr);
-		MovingStruct->SetHostStructure(nullptr);
 		CancelBuildPlacement();
 		SelectFriendlyStructure(MovingStruct);
 		OnStructureActionCompleted.Broadcast(EIFTacticalOrderType::RelocateStructure, CurrentPreviewLocation);
 		return true;
 	}
 
-	EIFPlacementInvalidReason PlaceInvalidReason = EIFPlacementInvalidReason::None;
 	const AIFPlayerController* const PC = GetOwningPlayerController();
-	AIFStructure* const NewStructure = FIFStructurePlacementService::TryPlaceStructureForTeam(
-		World,
-		ResolveBuilderTeamId(),
-		Data,
-		CurrentPreviewLocation,
-		CurrentPreviewYaw,
-		PlaceInvalidReason,
-		nullptr,
-		&CachedSnapResult,
-		LastGroundActor.Get(),
-		LastGroundNormal,
-		PlacementGhost,
-		IsValid(PC) ? PC->GetPawn() : nullptr,
-		bRequireHeroInTerritory,
-		MaxPlacementSlopeDegrees);
+	FIFStructurePlacementRequest Request;
+	Request.World = World;
+	Request.TeamId = ResolveBuilderTeamId();
+	Request.StructureData = Data;
+	Request.Location = CurrentPreviewLocation;
+	Request.YawDegrees = CurrentPreviewYaw;
+	Request.PreSolvedSnap = &CachedSnapResult;
+	Request.GroundActor = LastGroundActor.Get();
+	Request.GroundNormal = LastGroundNormal;
+	Request.PlacementGhost = PlacementGhost;
+	Request.PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
+	Request.bRequireHeroInTerritory = bRequireHeroInTerritory;
+	Request.MaxPlacementSlopeDegrees = MaxPlacementSlopeDegrees;
+	// Already validated in UpdatePlacementPreview() above; skip duplicate full validation in the same frame.
+	Request.PreValidatedTerritory = Territory;
+
+	EIFPlacementInvalidReason PlaceInvalidReason = EIFPlacementInvalidReason::None;
+	AIFStructure* const NewStructure = FIFStructurePlacementService::TryPlaceStructureForTeam(Request, PlaceInvalidReason);
 	if (!IsValid(NewStructure))
 	{
 		LastInvalidReason = PlaceInvalidReason;
@@ -691,7 +613,7 @@ bool UIFBuildingComponent::TryConfirmPlacement()
 	if (Data->bContinuousPlacement)
 	{
 		ConnectorFlipIndex = 0;
-		UpdatePlacementPreview(/*bForceFullRefresh=*/true);
+		UpdatePlacementPreview();
 	}
 	else
 	{
@@ -744,7 +666,7 @@ void UIFBuildingComponent::ClearSelectedStructure()
 		PrevSelected->SetFriendlySelected(false);
 	}
 
-	const bool bHadSelected = SelectedStructure.IsValid() || (PrevSelected != nullptr);
+	const bool bHadSelected = (PrevSelected != nullptr);
 	SelectedStructure.Reset();
 
 	if (bHadSelected)

@@ -6,6 +6,9 @@
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
+#include "Components/PrimitiveComponent.h"
+#include "Economy/IFEconomySubsystem.h"
+#include "Engine/World.h"
 
 namespace IFBuildingSnapInternal
 {
@@ -132,6 +135,113 @@ namespace IFBuildingSnapInternal
 			}
 		}
 		return false;
+	}
+
+	inline bool TraceBuildGround(
+		const UWorld* World,
+		const FVector& TraceStart,
+		const FVector& TraceEnd,
+		FName QueryStatName,
+		const AActor* IgnoreActorA,
+		const AActor* IgnoreActorB,
+		FHitResult& OutHit)
+	{
+		if (!IsValid(World))
+		{
+			return false;
+		}
+
+		FCollisionObjectQueryParams GroundParams;
+		GroundParams.AddObjectTypesToQuery(ECC_WorldStatic);
+
+		FCollisionQueryParams QueryParams(QueryStatName, false);
+		if (IsValid(IgnoreActorA))
+		{
+			QueryParams.AddIgnoredActor(IgnoreActorA);
+		}
+		if (IsValid(IgnoreActorB))
+		{
+			QueryParams.AddIgnoredActor(IgnoreActorB);
+		}
+
+		TArray<FHitResult> GroundHits;
+		if (!World->LineTraceMultiByObjectType(GroundHits, TraceStart, TraceEnd, GroundParams, QueryParams))
+		{
+			return false;
+		}
+
+		for (const FHitResult& Hit : GroundHits)
+		{
+			const AActor* const HitActor = Hit.GetActor();
+			const UPrimitiveComponent* const HitComp = Hit.GetComponent();
+			if (Hit.bBlockingHit
+				&& (!IsValid(HitActor) || !HitActor->IsA<AIFStructure>())
+				&& (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
+			{
+				OutHit = Hit;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	inline bool TryResolveEconomyStructureResource(EIFStructureType StructureType, EIFResourceType& OutResourceType)
+	{
+		if (StructureType == EIFStructureType::GoldMine)
+		{
+			OutResourceType = EIFResourceType::Supplies;
+			return true;
+		}
+		if (StructureType == EIFStructureType::PowerExtractor)
+		{
+			OutResourceType = EIFResourceType::Power;
+			return true;
+		}
+		if (StructureType == EIFStructureType::Farm)
+		{
+			OutResourceType = EIFResourceType::Food;
+			return true;
+		}
+		return false;
+	}
+
+	inline FIFResourceBundle ComputeWallToGateSwapNetCost(
+		const UIFEconomySubsystem* Economy,
+		const UIFStructureDataAsset* StructureData,
+		const FIFSnapResult& SnapResult,
+		FGenericTeamId BuilderTeamId,
+		const FIFResourceBundle& BaseCost,
+		AIFStructure** OutSwappedWall = nullptr)
+	{
+		if (OutSwappedWall)
+		{
+			*OutSwappedWall = nullptr;
+		}
+		if (!IsValid(Economy) || !IsValid(StructureData)
+			|| !SnapResult.bWallToGateSwap || StructureData->StructureType != EIFStructureType::Gate)
+		{
+			return BaseCost;
+		}
+
+		AIFStructure* const SwappedWall = SnapResult.SwappedWallStructure.Get();
+		if (!IsValid(SwappedWall) || !SwappedWall->IsStructureAlive()
+			|| SwappedWall->GetStructureType() != EIFStructureType::WallSegment
+			|| SwappedWall->GetGenericTeamId() != BuilderTeamId)
+		{
+			return BaseCost;
+		}
+
+		if (OutSwappedWall)
+		{
+			*OutSwappedWall = SwappedWall;
+		}
+
+		const FIFResourceBundle WallCost = Economy->ResolveStructureCost(
+			SwappedWall->GetStructureType(), SwappedWall->GetStructureData());
+		FIFResourceBundle NetCost = BaseCost;
+		NetCost.Supplies = FMath::Max(0, BaseCost.Supplies - WallCost.Supplies);
+		NetCost.Power = FMath::Max(0, BaseCost.Power - WallCost.Power);
+		return NetCost;
 	}
 
 	bool ValidatePlacementInternal(

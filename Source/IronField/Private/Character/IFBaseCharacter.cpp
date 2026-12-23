@@ -376,9 +376,49 @@ void AIFBaseCharacter::ApplyTeamCollisionResponses()
 	Capsule->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
 }
 
+void AIFBaseCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+
+	const UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	if (!IsValid(Movement))
+	{
+		return;
+	}
+
+	if (Movement->MovementMode == MOVE_Falling && PrevMovementMode != MOVE_Falling)
+	{
+		FallStartZ = GetActorLocation().Z;
+		bTrackingFallStartZ = true;
+	}
+	else if (Movement->MovementMode != MOVE_Falling && PrevMovementMode != MOVE_Falling)
+	{
+		bTrackingFallStartZ = false;
+	}
+}
+
 void AIFBaseCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
+
+	if (bTrackingFallStartZ && IsAlive() && IsValid(HealthComponent))
+	{
+		const float DropCm = FallStartZ - GetActorLocation().Z;
+		if (DropCm > 360.f)
+		{
+			const float MaxHP = HealthComponent->GetMaxHealth();
+			const float FallPct = (DropCm <= 450.f)
+				? FMath::Lerp(0.05f, 0.20f, (DropCm - 360.f) / 90.f)
+				: FMath::Lerp(0.20f, 0.70f, FMath::Clamp((DropCm - 450.f) / 450.f, 0.f, 1.f));
+			const float RawFallDamage = MaxHP * FallPct;
+			const float ClampedDamage = FMath::Min(RawFallDamage, FMath::Max(0.f, HealthComponent->GetCurrentHealth() - 1.f));
+			if (ClampedDamage > 0.f)
+			{
+				HealthComponent->ApplyDamage(ClampedDamage, nullptr);
+			}
+		}
+	}
+	bTrackingFallStartZ = false;
 
 	if (IsDead())
 	{
@@ -563,6 +603,8 @@ void AIFBaseCharacter::RestoreAliveState()
 {
 	bHasDied = false;
 	bRespawnMovementLocked = false;
+	bTrackingFallStartZ = false;
+	FallStartZ = 0.f;
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RespawnPresentationTimerHandle);

@@ -22,7 +22,8 @@ namespace
 	constexpr EIFResourceType AllResourceTypes[] =
 	{
 		EIFResourceType::Supplies,
-		EIFResourceType::Power
+		EIFResourceType::Power,
+		EIFResourceType::Food
 	};
 
 	TArray<uint8> ResolveActiveTeamIds(const UWorld* World)
@@ -120,9 +121,10 @@ void UIFEconomySubsystem::InitializeConfig(const UIFEconomyConfig* InConfig)
 
 	StartEconomyCycleTimer();
 
-	UE_LOG(LogIronField, Log, TEXT("[IF-Economy] Initialized (Start Supplies=%d Power=%d, Cycle=%.1fs)."),
+	UE_LOG(LogIronField, Log, TEXT("[IF-Economy] Initialized (Start Supplies=%d Power=%d Food=%d, Cycle=%.1fs)."),
 		StartingBundle.Supplies,
 		StartingBundle.Power,
+		StartingBundle.Food,
 		ActiveConfig->EconomyCycleIntervalSeconds);
 }
 
@@ -165,7 +167,8 @@ bool UIFEconomySubsystem::CanAfford(uint8 TeamId, EIFResourceType ResourceType, 
 bool UIFEconomySubsystem::CanAffordBundle(uint8 TeamId, const FIFResourceBundle& Cost) const
 {
 	return CanAfford(TeamId, EIFResourceType::Supplies, Cost.Supplies)
-		&& CanAfford(TeamId, EIFResourceType::Power, Cost.Power);
+		&& CanAfford(TeamId, EIFResourceType::Power, Cost.Power)
+		&& CanAfford(TeamId, EIFResourceType::Food, Cost.Food);
 }
 
 bool UIFEconomySubsystem::Spend(uint8 TeamId, EIFResourceType ResourceType, int32 Amount)
@@ -364,6 +367,7 @@ FIFResourceBundle UIFEconomySubsystem::ComputeDemolishRefund(EIFStructureType St
 	FIFResourceBundle Refund;
 	Refund.Supplies = FMath::FloorToInt(static_cast<float>(Cost.Supplies) * Ratio);
 	Refund.Power = FMath::FloorToInt(static_cast<float>(Cost.Power) * Ratio);
+	Refund.Food = FMath::FloorToInt(static_cast<float>(Cost.Food) * Ratio);
 	return Refund;
 }
 
@@ -374,13 +378,13 @@ AIFStructure* UIFEconomySubsystem::TryPlaceStructureForTeam(
 	float YawDegrees,
 	EIFPlacementInvalidReason& OutInvalidReason)
 {
-	return FIFStructurePlacementService::TryPlaceStructureForTeam(
-		GetWorld(),
-		FGenericTeamId(TeamId),
-		StructureData,
-		Location,
-		YawDegrees,
-		OutInvalidReason);
+	FIFStructurePlacementRequest Request;
+	Request.World = GetWorld();
+	Request.TeamId = FGenericTeamId(TeamId);
+	Request.StructureData = StructureData;
+	Request.Location = Location;
+	Request.YawDegrees = YawDegrees;
+	return FIFStructurePlacementService::TryPlaceStructureForTeam(Request, OutInvalidReason);
 }
 
 void UIFEconomySubsystem::StartEconomyCycleTimer()
@@ -418,18 +422,26 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 		EnsureTeamInitialized(TeamId);
 
 		const FIFResourceBundle CycleNet = ComputeTeamNetPerCycle(TeamId);
-		const int32 CurrentSupplies = GetBalance(TeamId, EIFResourceType::Supplies);
+		const int32 CurrentFood = GetBalance(TeamId, EIFResourceType::Food);
 		const int32 AliveCombatUnits = CountAliveCombatUnitsForTeam(TeamId);
 
 		if (CycleNet.Supplies != 0)
 		{
 			Add(TeamId, EIFResourceType::Supplies, CycleNet.Supplies);
 		}
+		if (CycleNet.Power != 0)
+		{
+			Add(TeamId, EIFResourceType::Power, CycleNet.Power);
+		}
+		if (CycleNet.Food != 0)
+		{
+			Add(TeamId, EIFResourceType::Food, CycleNet.Food);
+		}
 
-		const int32 PostSupplies = GetBalance(TeamId, EIFResourceType::Supplies);
-		const bool bStarvingNow = (CycleNet.Supplies < 0)
+		const int32 PostFood = GetBalance(TeamId, EIFResourceType::Food);
+		const bool bStarvingNow = (CycleNet.Food < 0)
 			&& (AliveCombatUnits > 0)
-			&& (CurrentSupplies == 0 || (CurrentSupplies + CycleNet.Supplies) <= 0 || PostSupplies == 0);
+			&& (CurrentFood == 0 || (CurrentFood + CycleNet.Food) <= 0 || PostFood == 0);
 		SetTeamStarving(TeamId, bStarvingNow);
 
 		if (bStarvingNow)
@@ -450,7 +462,7 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 				for (AIFBaseCharacter* const Char : TeamCharacters)
 				{
 					AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
-					if (!IsValid(Unit) || Unit->IsDead() || Unit->GetGenericTeamId().GetId() != TeamId)
+					if (!IsValid(Unit) || Unit->IsDead() || Unit->IsWorkerUnit() || Unit->IsSiegeEngine() || Unit->GetGenericTeamId().GetId() != TeamId)
 					{
 						continue;
 					}
@@ -465,11 +477,6 @@ void UIFEconomySubsystem::ExecuteEconomyCycle()
 		else
 		{
 			TeamStarvationCycles.FindOrAdd(TeamId) = 0;
-		}
-
-		if (CycleNet.Power != 0)
-		{
-			Add(TeamId, EIFResourceType::Power, CycleNet.Power);
 		}
 
 		UpdateNetPerCycleForTeam(TeamId, CycleNet);
@@ -505,6 +512,8 @@ FIFResourceBundle UIFEconomySubsystem::ComputeTeamNetPerCycle(uint8 TeamId) cons
 	Net.Supplies += StandingKeeps * FMath::Max(0, Config->KeepBaseSuppliesPerCycle);
 	Net.Supplies += OwnedTerritories * FMath::Max(0, Config->TerritorySuppliesPerCycle);
 	Net.Power += StandingKeeps * FMath::Max(0, Config->KeepBasePowerPerCycle);
+	Net.Food += StandingKeeps * FMath::Max(0, Config->KeepBaseFoodPerCycle);
+	Net.Food += OwnedTerritories * FMath::Max(0, Config->TerritoryFoodPerCycle);
 
 	if (const UWorld* const World = GetWorld(); IsValid(World))
 	{
@@ -536,14 +545,14 @@ FIFResourceBundle UIFEconomySubsystem::ComputeTeamNetPerCycle(uint8 TeamId) cons
 			for (const AIFBaseCharacter* const Char : TeamCharacters)
 			{
 				const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
-				if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == TeamId)
+				if (IsValid(Unit) && Unit->IsAlive() && !Unit->IsWorkerUnit() && !Unit->IsSiegeEngine() && Unit->GetGenericTeamId().GetId() == TeamId)
 				{
 					TotalUnitUpkeep += FMath::Max(0, Unit->GetSuppliesUpkeepPerCycle());
 				}
 			}
 		}
 	}
-	Net.Supplies -= TotalUnitUpkeep;
+	Net.Food -= TotalUnitUpkeep;
 	return Net;
 }
 
@@ -597,7 +606,7 @@ int32 UIFEconomySubsystem::CountAliveCombatUnitsForTeam(uint8 TeamId) const
 	for (const AIFBaseCharacter* const Char : TeamCharacters)
 	{
 		const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
-		if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == TeamId)
+		if (IsValid(Unit) && Unit->IsAlive() && !Unit->IsWorkerUnit() && !Unit->IsSiegeEngine() && Unit->GetGenericTeamId().GetId() == TeamId)
 		{
 			++Count;
 		}

@@ -118,7 +118,7 @@ public:
 	class AIFGateDoor* ResolveGateDoorForStructure(AIFStructure* TargetStructure) const;
 
 	// Invoked by AIFPlacementGhost::Tick ONLY while placement mode is active.
-	void UpdatePlacementPreview(bool bForceFullRefresh = false);
+	void UpdatePlacementPreview();
 
 protected:
 	virtual void BeginPlay() override;
@@ -165,6 +165,7 @@ private:
 	void HandleRelocatingStructureDestroyed(AIFStructure* DestroyedStructure, AActor* KillerActor);
 
 	void UnbindRelocatingStructureDelegate();
+	AIFStructure* TryGetSelectedFriendlyStructure(bool bAllowKeep) const;
 	void UpdateBonusPadHighlights(const UIFStructureDataAsset* ActiveData) const;
 	bool BeginBuildPlacementInternal(UIFStructureDataAsset* StructureData, AIFStructure* InRelocatingStructure);
 	AIFPlacementGhost* EnsurePlacementGhostSpawned();
@@ -178,10 +179,9 @@ private:
 	TWeakObjectPtr<AIFStructure> SelectedStructure;
 	TWeakObjectPtr<AIFStructure> RelocatingStructure;
 	TWeakObjectPtr<AIFTerritory> SelectedStructureTerritory;
-	TWeakObjectPtr<const AIFStructure> LastSnapHostStructure;
+	TWeakObjectPtr<AIFStructure> LastSnapHostStructure;
 	TWeakObjectPtr<AIFTerritory> LastValidBuildTerritory;
 	TWeakObjectPtr<AActor> LastGroundActor;
-	TWeakObjectPtr<UPrimitiveComponent> LastGroundComponent;
 
 	TArray<FHitResult> GroundTraceScratchHits;
 	FIFSnapSolverScratch SolverScratch;
@@ -191,16 +191,6 @@ private:
 	FVector CurrentPreviewLocation = FVector::ZeroVector;
 	float CurrentPreviewYaw = 0.f;
 
-	FVector2D LastPreviewMousePos = FVector2D::ZeroVector;
-	FVector LastPreviewRayOrigin = FVector::ZeroVector;
-	FVector LastPreviewRayDir = FVector::ForwardVector;
-	int32 LastPreviewFreeYawIndex = INDEX_NONE;
-	int32 LastPreviewConnectorFlipIndex = INDEX_NONE;
-	int32 LastKnownStructureCount = INDEX_NONE;
-	double LastValidationRealTime = 0.0;
-	TWeakObjectPtr<const UIFStructureDataAsset> LastPreviewBuildData;
-	TWeakObjectPtr<AIFStructure> LastPreviewRelocatingStructure;
-
 	int32 FreeYawIndex = 0;
 	int32 ConnectorFlipIndex = 0;
 
@@ -209,8 +199,6 @@ private:
 	bool bIsCurrentlySnapped = false;
 	bool bIsCurrentPlacementValid = false;
 	bool bHasBroadcastValidity = false;
-	bool bHasPreviewCache = false;
-	bool bLastCursorTraceHit = false;
 	EIFPlacementInvalidReason LastInvalidReason = EIFPlacementInvalidReason::None;
 	EIFPlacementSnapState CurrentSnapState = EIFPlacementSnapState::Free;
 };

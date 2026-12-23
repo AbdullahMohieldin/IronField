@@ -1,14 +1,21 @@
 #include "Tactical/IFTacticalCommandComponent.h"
 
+#include "AI/IFSiegeRamAIController.h"
+#include "AI/IFSiegeTowerAIController.h"
 #include "AI/IFSquadCommandSubsystem.h"
 #include "AI/IFUnitAIController.h"
 #include "AI/IFUnitCrowdSubsystem.h"
+#include "AI/IFWorkerAIController.h"
 #include "Castle/IFBuildingComponent.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
+#include "Character/IFBatteringRam.h"
 #include "Character/IFPlayerCharacter.h"
+#include "Character/IFSiegeCrewComponent.h"
+#include "Character/IFSiegeTower.h"
 #include "Character/IFUnitCharacter.h"
+#include "Siege/IFSiegeEngine.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DecalComponent.h"
@@ -95,6 +102,7 @@ void UIFTacticalCommandComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	CancelFormationDragPreview();
 	bCommandHandledOnPress = false;
 	ClearHighlightedHostileTarget();
+	ClearHighlightedHostileSiegeEngine();
 	ClearHighlightedHostileStructure();
 	ClearSelection();
 	RemoveTacticalMappingContext();
@@ -391,6 +399,7 @@ void UIFTacticalCommandComponent::ExitTacticalMode(bool bImmediateSnap)
 	CancelFormationDragPreview();
 	HideFiringArcIndicators();
 	ClearHighlightedHostileTarget();
+	ClearHighlightedHostileSiegeEngine();
 	ClearHighlightedHostileStructure();
 	SelectionState.SetSelectedUnitRingsVisible(false);
 
@@ -482,7 +491,9 @@ void UIFTacticalCommandComponent::CancelFormationDragPreview()
 
 void UIFTacticalCommandComponent::ClearSelection()
 {
-	if (SelectionState.ClearSelection([this](AIFUnitCharacter* Unit) { UnbindUnitDeath(Unit); }))
+	if (SelectionState.ClearSelection(
+		[this](AIFUnitCharacter* Unit) { UnbindUnitDeath(Unit); },
+		[this](AIFSiegeEngine* Engine) { UnbindSiegeDestroyed(Engine); }))
 	{
 		BroadcastSelectionCount();
 	}
@@ -844,14 +855,20 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 			{
 				return Unit->IsAlive() && IFTeamUtils::AreFriendly(PlayerPawn, Unit);
 			}
+			if (const AIFSiegeEngine* const Engine = Cast<AIFSiegeEngine>(Candidate))
+			{
+				return Engine->IsAlive() && IFTeamUtils::AreFriendly(PlayerPawn, Engine);
+			}
 			return false;
 		});
 
 	AIFUnitCharacter* const HitUnit = Cast<AIFUnitCharacter>(HitActor);
+	AIFSiegeEngine* const HitEngine = Cast<AIFSiegeEngine>(HitActor);
 	const bool bShiftDown = IsSelectModifierDown();
 
 	if (IsValid(HitUnit))
 	{
+		LastClickedSiegeEngine.Reset();
 		const double Now = FPlatformTime::Seconds();
 		constexpr double DoubleClickSeconds = 0.36;
 		if (!bShiftDown && LastClickedUnit.Get() == HitUnit && Now - LastUnitClickSeconds <= DoubleClickSeconds)
@@ -881,6 +898,11 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 		}
 		else
 		{
+			SelectionState.ReplaceSiegeSelection(
+				{},
+				bIsTacticalModeActive,
+				[this](AIFSiegeEngine* E) { BindSiegeDestroyed(E); },
+				[this](AIFSiegeEngine* E) { UnbindSiegeDestroyed(E); });
 			SelectionState.ReplaceSelection(
 				{ HitUnit },
 				bIsTacticalModeActive,
@@ -889,9 +911,54 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 			BroadcastSelectionCount();
 		}
 	}
+	else if (IsValid(HitEngine))
+	{
+		LastClickedUnit.Reset();
+		const double Now = FPlatformTime::Seconds();
+		constexpr double DoubleClickSeconds = 0.36;
+		if (!bShiftDown && LastClickedSiegeEngine.Get() == HitEngine && Now - LastUnitClickSeconds <= DoubleClickSeconds)
+		{
+			LastClickedSiegeEngine.Reset();
+			SelectVisibleSiegeEnginesOfType(HitEngine);
+			return;
+		}
+		LastClickedSiegeEngine = bShiftDown ? nullptr : HitEngine;
+		LastUnitClickSeconds = Now;
+		if (UIFBuildingComponent* const Building = GetBuildingComponent())
+		{
+			Building->ClearSelectedStructure();
+		}
+
+		if (bShiftDown)
+		{
+			if (SelectionState.ToggleSiegeInSelection(
+				HitEngine,
+				bIsTacticalModeActive,
+				[this](AIFSiegeEngine* E) { BindSiegeDestroyed(E); },
+				[this](AIFSiegeEngine* E) { UnbindSiegeDestroyed(E); }))
+			{
+				BroadcastSelectionCount();
+			}
+		}
+		else
+		{
+			SelectionState.ReplaceSelection(
+				{},
+				bIsTacticalModeActive,
+				[this](AIFUnitCharacter* S) { BindUnitDeath(S); },
+				[this](AIFUnitCharacter* S) { UnbindUnitDeath(S); });
+			SelectionState.ReplaceSiegeSelection(
+				{ HitEngine },
+				bIsTacticalModeActive,
+				[this](AIFSiegeEngine* E) { BindSiegeDestroyed(E); },
+				[this](AIFSiegeEngine* E) { UnbindSiegeDestroyed(E); });
+			BroadcastSelectionCount();
+		}
+	}
 	else if (!bShiftDown)
 	{
 		LastClickedUnit.Reset();
+		LastClickedSiegeEngine.Reset();
 		ClearSelection();
 		if (UIFBuildingComponent* const Building = GetBuildingComponent())
 		{
@@ -911,6 +978,7 @@ void UIFTacticalCommandComponent::PerformSingleClickSelection()
 void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& StartPos, const FVector2D& EndPos)
 {
 	LastClickedUnit.Reset();
+	LastClickedSiegeEngine.Reset();
 	const AIFPlayerController* const PC = GetOwningPlayerController();
 	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
 	UWorld* const World = GetWorld();
@@ -920,10 +988,12 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 	}
 
 	TArray<AIFUnitCharacter*> BoxedUnits;
-	FIFTacticalSelectionState::GatherUnitsInMarqueeBox(World, PC, PlayerPawn, StartPos, EndPos, BoxedUnits);
+	TArray<AIFSiegeEngine*> BoxedEngines;
+	FIFTacticalSelectionState::GatherUnitsInMarqueeBox(World, PC, PlayerPawn, StartPos, EndPos, BoxedUnits, BoxedEngines);
 
 	const bool bShiftDown = IsSelectModifierDown();
-	if (!BoxedUnits.IsEmpty() || !bShiftDown)
+	const bool bHasAnyBoxed = !BoxedUnits.IsEmpty() || !BoxedEngines.IsEmpty();
+	if (bHasAnyBoxed || !bShiftDown)
 	{
 		if (UIFBuildingComponent* const Building = GetBuildingComponent())
 		{
@@ -931,27 +1001,9 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 		}
 	}
 
-	if (!BoxedUnits.IsEmpty())
+	if (bHasAnyBoxed)
 	{
-		if (bShiftDown)
-		{
-			if (SelectionState.AddToSelection(
-				BoxedUnits,
-				bIsTacticalModeActive,
-				[this](AIFUnitCharacter* S) { BindUnitDeath(S); }))
-			{
-				BroadcastSelectionCount();
-			}
-		}
-		else
-		{
-			SelectionState.ReplaceSelection(
-				BoxedUnits,
-				bIsTacticalModeActive,
-				[this](AIFUnitCharacter* S) { BindUnitDeath(S); },
-				[this](AIFUnitCharacter* S) { UnbindUnitDeath(S); });
-			BroadcastSelectionCount();
-		}
+		ApplyMixedSelection(BoxedUnits, BoxedEngines, bShiftDown);
 	}
 	else if (!bShiftDown)
 	{
@@ -961,22 +1013,35 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 
 void UIFTacticalCommandComponent::ApplyUnitSelection(const TArray<AIFUnitCharacter*>& Units, bool bAdd)
 {
+	ApplyMixedSelection(Units, {}, bAdd);
+}
+
+void UIFTacticalCommandComponent::ApplyMixedSelection(
+	const TArray<AIFUnitCharacter*>& Units,
+	const TArray<AIFSiegeEngine*>& Engines,
+	bool bAdd)
+{
 	if (UIFBuildingComponent* const Building = GetBuildingComponent())
 	{
 		Building->ClearSelectedStructure();
 	}
-	const auto Bind = [this](AIFUnitCharacter* Unit) { BindUnitDeath(Unit); };
+	const auto BindUnit = [this](AIFUnitCharacter* Unit) { BindUnitDeath(Unit); };
+	const auto BindSiege = [this](AIFSiegeEngine* Engine) { BindSiegeDestroyed(Engine); };
 	if (bAdd)
 	{
-		if (!SelectionState.AddToSelection(Units, bIsTacticalModeActive, Bind))
+		const bool bUnitsChanged = SelectionState.AddToSelection(Units, bIsTacticalModeActive, BindUnit);
+		const bool bSiegeChanged = SelectionState.AddSiegeToSelection(Engines, bIsTacticalModeActive, BindSiege);
+		if (!bUnitsChanged && !bSiegeChanged)
 		{
 			return;
 		}
 	}
 	else
 	{
-		SelectionState.ReplaceSelection(Units, bIsTacticalModeActive, Bind,
+		SelectionState.ReplaceSelection(Units, bIsTacticalModeActive, BindUnit,
 			[this](AIFUnitCharacter* Unit) { UnbindUnitDeath(Unit); });
+		SelectionState.ReplaceSiegeSelection(Engines, bIsTacticalModeActive, BindSiege,
+			[this](AIFSiegeEngine* Engine) { UnbindSiegeDestroyed(Engine); });
 	}
 	BroadcastSelectionCount();
 }
@@ -995,10 +1060,19 @@ void UIFTacticalCommandComponent::SelectUnitType(EIFUnitRole Role)
 			MatchingUnits.Add(Unit);
 		}
 	}
-	if (!MatchingUnits.IsEmpty())
+	TArray<AIFSiegeEngine*> MatchingEngines;
+	for (const TWeakObjectPtr<AIFSiegeEngine>& Selected : SelectionState.GetSelectedSiegeEngines())
+	{
+		if (AIFSiegeEngine* const Engine = Selected.Get(); IsValid(Engine) && Engine->IsAlive() && Engine->GetSiegeRole() == Role)
+		{
+			MatchingEngines.Add(Engine);
+		}
+	}
+	if (!MatchingUnits.IsEmpty() || !MatchingEngines.IsEmpty())
 	{
 		LastClickedUnit.Reset();
-		ApplyUnitSelection(MatchingUnits, false);
+		LastClickedSiegeEngine.Reset();
+		ApplyMixedSelection(MatchingUnits, MatchingEngines, false);
 	}
 }
 
@@ -1021,7 +1095,33 @@ void UIFTacticalCommandComponent::SelectVisibleUnitsOfType(AIFUnitCharacter* Hit
 			MatchingUnits.Add(Unit);
 		}
 	}
-	ApplyUnitSelection(MatchingUnits, false);
+	ApplyMixedSelection(MatchingUnits, {}, false);
+}
+
+void UIFTacticalCommandComponent::SelectVisibleSiegeEnginesOfType(AIFSiegeEngine* HitEngine)
+{
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	if (!IsValid(PC) || !IsValid(HitEngine))
+	{
+		return;
+	}
+	int32 Width = 0;
+	int32 Height = 0;
+	PC->GetViewportSize(Width, Height);
+	const FBox2D Viewport(FVector2D::ZeroVector, FVector2D(Width, Height));
+	TArray<AIFSiegeEngine*> MatchingEngines{ HitEngine };
+	for (TActorIterator<AIFSiegeEngine> It(GetWorld()); It; ++It)
+	{
+		AIFSiegeEngine* const Engine = *It;
+		FVector2D Screen;
+		if (Engine != HitEngine && IsValid(Engine) && Engine->IsAlive() && Engine->GetSiegeRole() == HitEngine->GetSiegeRole()
+			&& IFTeamUtils::AreFriendly(HitEngine, Engine)
+			&& PC->ProjectWorldLocationToScreen(Engine->GetActorLocation(), Screen, true) && Viewport.IsInside(Screen))
+		{
+			MatchingEngines.Add(Engine);
+		}
+	}
+	ApplyMixedSelection({}, MatchingEngines, false);
 }
 
 void UIFTacticalCommandComponent::SetHighlightedHostileTarget(AIFUnitCharacter* HostileUnit)
@@ -1035,6 +1135,19 @@ void UIFTacticalCommandComponent::SetHighlightedHostileTarget(AIFUnitCharacter* 
 void UIFTacticalCommandComponent::ClearHighlightedHostileTarget()
 {
 	SelectionState.ClearHighlightedHostileTarget([this](AIFUnitCharacter* H) { UnbindHostileDeath(H); });
+}
+
+void UIFTacticalCommandComponent::SetHighlightedHostileSiegeEngine(AIFSiegeEngine* HostileEngine)
+{
+	SelectionState.SetHighlightedHostileSiegeEngine(
+		HostileEngine,
+		[this](AIFSiegeEngine* E) { BindHostileSiegeDestroyed(E); },
+		[this](AIFSiegeEngine* E) { UnbindHostileSiegeDestroyed(E); });
+}
+
+void UIFTacticalCommandComponent::ClearHighlightedHostileSiegeEngine()
+{
+	SelectionState.ClearHighlightedHostileSiegeEngine([this](AIFSiegeEngine* E) { UnbindHostileSiegeDestroyed(E); });
 }
 
 void UIFTacticalCommandComponent::SetHighlightedHostileStructure(AIFStructure* HostileStructure)
@@ -1066,6 +1179,22 @@ void UIFTacticalCommandComponent::UnbindUnitDeath(AIFUnitCharacter* Unit)
 	}
 }
 
+void UIFTacticalCommandComponent::BindSiegeDestroyed(AIFSiegeEngine* Engine)
+{
+	if (IsValid(Engine))
+	{
+		Engine->OnSiegeEngineDestroyed.AddUniqueDynamic(this, &UIFTacticalCommandComponent::HandleSelectedSiegeDestroyed);
+	}
+}
+
+void UIFTacticalCommandComponent::UnbindSiegeDestroyed(AIFSiegeEngine* Engine)
+{
+	if (IsValid(Engine))
+	{
+		Engine->OnSiegeEngineDestroyed.RemoveDynamic(this, &UIFTacticalCommandComponent::HandleSelectedSiegeDestroyed);
+	}
+}
+
 void UIFTacticalCommandComponent::BindHostileDeath(AIFUnitCharacter* Hostile)
 {
 	if (IsValid(Hostile))
@@ -1079,6 +1208,22 @@ void UIFTacticalCommandComponent::UnbindHostileDeath(AIFUnitCharacter* Hostile)
 	if (IsValid(Hostile))
 	{
 		Hostile->OnCharacterDied.RemoveDynamic(this, &UIFTacticalCommandComponent::HandleHighlightedHostileDied);
+	}
+}
+
+void UIFTacticalCommandComponent::BindHostileSiegeDestroyed(AIFSiegeEngine* Hostile)
+{
+	if (IsValid(Hostile))
+	{
+		Hostile->OnSiegeEngineDestroyed.AddUniqueDynamic(this, &UIFTacticalCommandComponent::HandleHighlightedHostileSiegeDestroyed);
+	}
+}
+
+void UIFTacticalCommandComponent::UnbindHostileSiegeDestroyed(AIFSiegeEngine* Hostile)
+{
+	if (IsValid(Hostile))
+	{
+		Hostile->OnSiegeEngineDestroyed.RemoveDynamic(this, &UIFTacticalCommandComponent::HandleHighlightedHostileSiegeDestroyed);
 	}
 }
 
@@ -1118,11 +1263,27 @@ void UIFTacticalCommandComponent::HandleSelectedUnitDied(AIFBaseCharacter* DeadC
 	}
 }
 
+void UIFTacticalCommandComponent::HandleSelectedSiegeDestroyed(AIFSiegeEngine* DestroyedEngine)
+{
+	if (SelectionState.HandleSelectedSiegeDestroyed(DestroyedEngine, [this](AIFSiegeEngine* Engine) { UnbindSiegeDestroyed(Engine); }))
+	{
+		BroadcastSelectionCount();
+	}
+}
+
 void UIFTacticalCommandComponent::HandleHighlightedHostileDied(AIFBaseCharacter* DeadCharacter)
 {
 	if (SelectionState.GetHighlightedHostileTarget() == DeadCharacter)
 	{
 		ClearHighlightedHostileTarget();
+	}
+}
+
+void UIFTacticalCommandComponent::HandleHighlightedHostileSiegeDestroyed(AIFSiegeEngine* DestroyedEngine)
+{
+	if (SelectionState.GetHighlightedHostileSiegeEngine() == DestroyedEngine)
+	{
+		ClearHighlightedHostileSiegeEngine();
 	}
 }
 
@@ -1156,7 +1317,9 @@ void UIFTacticalCommandComponent::HandleBuildPlacementModeChanged(bool bIsPlacem
 
 void UIFTacticalCommandComponent::PruneInvalidUnits()
 {
-	if (SelectionState.PruneInvalidUnits([this](AIFUnitCharacter* Unit) { UnbindUnitDeath(Unit); }))
+	if (SelectionState.PruneInvalidUnits(
+		[this](AIFUnitCharacter* Unit) { UnbindUnitDeath(Unit); },
+		[this](AIFSiegeEngine* Engine) { UnbindSiegeDestroyed(Engine); }))
 	{
 		BroadcastSelectionCount();
 	}
@@ -1235,12 +1398,23 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		TacticalCameraRig,
 		[PlayerPawn](const AActor* Candidate)
 		{
-			const AIFBaseCharacter* const BaseChar = Cast<AIFBaseCharacter>(Candidate);
-			if (!IsValid(BaseChar) || !BaseChar->IsAlive())
+			if (const AIFBaseCharacter* const BaseChar = Cast<AIFBaseCharacter>(Candidate))
 			{
-				return false;
+				if (!BaseChar->IsAlive())
+				{
+					return false;
+				}
+				return (BaseChar == PlayerPawn) || IFTeamUtils::AreHostile(PlayerPawn, BaseChar);
 			}
-			return (BaseChar == PlayerPawn) || IFTeamUtils::AreHostile(PlayerPawn, BaseChar);
+			if (const AIFSiegeEngine* const Engine = Cast<AIFSiegeEngine>(Candidate))
+			{
+				if (!Engine->IsAlive())
+				{
+					return false;
+				}
+				return IFTeamUtils::AreFriendly(PlayerPawn, Engine) || IFTeamUtils::AreHostile(PlayerPawn, Engine);
+			}
+			return false;
 		});
 
 	if (IsValid(TargetActor))
@@ -1258,7 +1432,8 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 		if (TargetActor == PlayerPawn)
 		{
 			ClearHighlightedHostileTarget();
-			if (IsValid(SquadCmd))
+			ClearHighlightedHostileSiegeEngine();
+			if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
 			{
 				SquadCmd->IssueFollowOrder(TeamId, AliveSquad, PlayerPawn, ActiveFormationType, FormationLateralSpacing);
 			}
@@ -1269,12 +1444,48 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 			return;
 		}
 
-		if (IsValid(SquadCmd))
+		// Right-clicking a friendly siege engine assigns selected Melee infantry as crew.
+		if (AIFSiegeEngine* const FriendlySiege = Cast<AIFSiegeEngine>(TargetActor);
+			IsValid(FriendlySiege) && IFTeamUtils::AreFriendly(PlayerPawn, FriendlySiege))
+		{
+			bool bAssignedAny = false;
+			if (UIFSiegeCrewComponent* const CrewComp = FriendlySiege->GetSiegeCrewComponent();
+				IsValid(CrewComp) && CrewComp->HasOpenSlot())
+			{
+				for (AIFUnitCharacter* const Unit : AliveSquad)
+				{
+					if (CrewComp->AssignCrewUnit(Unit))
+					{
+						bAssignedAny = true;
+					}
+				}
+			}
+			if (bAssignedAny)
+			{
+				ClearHighlightedHostileTarget();
+				ClearHighlightedHostileSiegeEngine();
+				const FVector MarkerLoc = FriendlySiege->GetActorLocation();
+				SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, MarkerLoc, FriendlySiege);
+				OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, MarkerLoc);
+			}
+			return;
+		}
+
+		if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
 		{
 			SquadCmd->IssueAttackTargetOrder(TeamId, AliveSquad, TargetActor, false);
 		}
 
-		SetHighlightedHostileTarget(Cast<AIFUnitCharacter>(TargetActor));
+		if (AIFSiegeEngine* const HostileSiege = Cast<AIFSiegeEngine>(TargetActor))
+		{
+			ClearHighlightedHostileTarget();
+			SetHighlightedHostileSiegeEngine(HostileSiege);
+		}
+		else
+		{
+			ClearHighlightedHostileSiegeEngine();
+			SetHighlightedHostileTarget(Cast<AIFUnitCharacter>(TargetActor));
+		}
 		const FVector MarkerLoc = TargetActor->GetActorLocation();
 		SpawnOrderMarkerVFX(EIFTacticalOrderType::AttackTarget, MarkerLoc, TargetActor);
 		OnOrderIssued.Broadcast(EIFTacticalOrderType::AttackTarget, MarkerLoc);
@@ -1286,21 +1497,124 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 	{
 		CancelFormationDragPreview();
 		ClearHighlightedHostileTarget();
+		ClearHighlightedHostileSiegeEngine();
 		bCommandHandledOnPress = true;
 
 		TArray<AIFUnitCharacter*> AliveSquad;
 		SelectionState.GatherAliveSelectedSquad(AliveSquad);
+		TArray<AIFSiegeEngine*> AliveSiege;
+		SelectionState.GatherAliveSelectedSiegeEngines(AliveSiege);
 
-		if (UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr)
+		UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr;
+		const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
+
+		// Check if right-clicking the top walkable deck of an enemy WallSegment with infantry selected.
+		bool bIssuedWallDeckMove = false;
+		if (!AliveSquad.IsEmpty() && HostileStructure->GetStructureType() == EIFStructureType::WallSegment)
 		{
-			SquadCmd->IssueAttackTargetOrder(IFTeamUtils::GetActorTeamId(PlayerPawn), AliveSquad, HostileStructure);
+			FCollisionObjectQueryParams DeckObjParams;
+			DeckObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+			DeckObjParams.AddObjectTypesToQuery(IFCollision::Damageable);
+			FCollisionQueryParams DeckQueryParams(SCENE_QUERY_STAT(IFWallDeckMoveTrace), false);
+			if (IsValid(TacticalCameraRig))
+			{
+				DeckQueryParams.AddIgnoredActor(TacticalCameraRig);
+			}
+			FHitResult DeckHit;
+			if (GetWorld()->LineTraceSingleByObjectType(
+				DeckHit,
+				RayOrigin,
+				RayOrigin + RayDir * CommandTraceDistance,
+				DeckObjParams,
+				DeckQueryParams)
+				&& DeckHit.GetActor() == HostileStructure
+				&& DeckHit.ImpactNormal.Z > 0.7f
+				&& DeckHit.ImpactPoint.Z >= HostileStructure->GetActorLocation().Z + 380.f)
+			{
+				bIssuedWallDeckMove = true;
+				if (IsValid(SquadCmd))
+				{
+					const FVector SquadCentroid = SelectionState.GatherAliveSelectedSquad(AliveSquad);
+					const FIFFormationPlacementRequest Request = BuildFormationRequest(
+						DeckHit.ImpactPoint, DeckHit.ImpactPoint, SquadCentroid, false);
+					SquadCmd->IssueMoveOrder(TeamId, AliveSquad, Request);
+				}
+				SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, DeckHit.ImpactPoint + FVector(0.f, 0.f, 5.f));
+				OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, DeckHit.ImpactPoint);
+			}
 		}
-		SetHighlightedHostileStructure(HostileStructure);
 
-		const FVector MarkerLoc = HostileStructure->GetActorLocation();
-		SpawnOrderMarkerVFX(EIFTacticalOrderType::AttackTarget, MarkerLoc);
-		OnOrderIssued.Broadcast(EIFTacticalOrderType::AttackTarget, MarkerLoc);
+		for (AIFSiegeEngine* const Engine : AliveSiege)
+		{
+			if (AIFSiegeRamAIController* const RamAI = Cast<AIFSiegeRamAIController>(Engine->GetController()))
+			{
+				RamAI->OrderSiegeStructure(HostileStructure);
+			}
+			else if (AIFSiegeTowerAIController* const TowerAI = Cast<AIFSiegeTowerAIController>(Engine->GetController()))
+			{
+				TowerAI->OrderDockWall(HostileStructure);
+			}
+		}
+
+		if (!bIssuedWallDeckMove)
+		{
+			if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
+			{
+				SquadCmd->IssueAttackTargetOrder(TeamId, AliveSquad, HostileStructure);
+			}
+			SetHighlightedHostileStructure(HostileStructure);
+
+			const FVector MarkerLoc = HostileStructure->GetActorLocation();
+			SpawnOrderMarkerVFX(EIFTacticalOrderType::AttackTarget, MarkerLoc);
+			OnOrderIssued.Broadcast(EIFTacticalOrderType::AttackTarget, MarkerLoc);
+		}
 		return;
+	}
+
+	// Route selected builder Workers to friendly structures needing construction or repair.
+	if (AIFStructure* const FriendlyStructure = FIFTacticalCursorQuery::FindBestStructureUnderCursor(
+		GetWorld(), RayOrigin, RayDir, CommandTraceDistance, PlayerPawn, TacticalCameraRig, false))
+	{
+		TArray<AIFUnitCharacter*> AliveSquad;
+		SelectionState.GatherAliveSelectedSquad(AliveSquad);
+		TArray<AIFWorkerAIController*> WorkerControllers;
+		for (AIFUnitCharacter* const Unit : AliveSquad)
+		{
+			if (IsValid(Unit) && Unit->IsAlive())
+			{
+				if (AIFWorkerAIController* const WorkerAI = Unit->GetWorkerController(); IsValid(WorkerAI))
+				{
+					WorkerControllers.Add(WorkerAI);
+				}
+			}
+		}
+
+		if (!WorkerControllers.IsEmpty())
+		{
+			const bool bNeedsWork = FriendlyStructure->NeedsAnyWorker();
+			const bool bStartedRepair = !bNeedsWork && FriendlyStructure->CanStartRepair() && FriendlyStructure->StartRepair();
+			if (bNeedsWork || bStartedRepair)
+			{
+				CancelFormationDragPreview();
+				ClearHighlightedHostileTarget();
+				ClearHighlightedHostileStructure();
+				bCommandHandledOnPress = true;
+
+				for (AIFWorkerAIController* const WorkerAI : WorkerControllers)
+				{
+					if (AIFUnitCharacter* const WorkerUnit = Cast<AIFUnitCharacter>(WorkerAI->GetPawn()))
+					{
+						WorkerUnit->DetachFromSiegeCrew();
+					}
+					WorkerAI->OrderWorkOnStructure(FriendlyStructure);
+				}
+
+				const FVector MarkerLoc = FriendlyStructure->GetActorLocation();
+				SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, MarkerLoc);
+				OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, MarkerLoc);
+				return;
+			}
+		}
 	}
 
 	FHitResult SurfaceHit;
@@ -1487,6 +1801,7 @@ void UIFTacticalCommandComponent::IssueFormationMoveOrder()
 	}
 
 	ClearHighlightedHostileTarget();
+	ClearHighlightedHostileSiegeEngine();
 	ClearHighlightedHostileStructure();
 
 	UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>();
@@ -1498,20 +1813,49 @@ void UIFTacticalCommandComponent::IssueFormationMoveOrder()
 	}
 
 	const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
-	FVector FormationCenter = PreviewPlan.Center;
-	bool bIssued;
-	if (bIsFormationDragging)
+	FVector FormationCenter = FormationDragStartPoint;
+	bool bIssued = false;
+	if (bIsFormationDragging && !PreviewPlan.Slots.IsEmpty())
 	{
+		FormationCenter = PreviewPlan.Center;
 		bIssued = SquadCmd->CommitFormationPlan(TeamId, PreviewPlan);
 	}
 	else
 	{
 		TArray<AIFUnitCharacter*> ActiveSquad;
 		const FVector SquadCentroid = SelectionState.GatherAliveSelectedSquad(ActiveSquad);
-		const FIFFormationPlacementRequest Request = BuildFormationRequest(
-			FormationDragStartPoint, FormationDragStartPoint, SquadCentroid, false);
-		bIssued = SquadCmd->IssueMoveOrder(TeamId, ActiveSquad, Request, &FormationCenter);
+		if (!ActiveSquad.IsEmpty())
+		{
+			const FIFFormationPlacementRequest Request = BuildFormationRequest(
+				FormationDragStartPoint, FormationDragStartPoint, SquadCentroid, false);
+			bIssued = SquadCmd->IssueMoveOrder(TeamId, ActiveSquad, Request, &FormationCenter);
+		}
 	}
+
+	TArray<AIFSiegeEngine*> ActiveSiege;
+	SelectionState.GatherAliveSelectedSiegeEngines(ActiveSiege);
+	if (!ActiveSiege.IsEmpty())
+	{
+		const FVector RightDir = FVector::CrossProduct(FVector::UpVector, ResolvePreviewCameraForward().GetSafeNormal2D()).GetSafeNormal2D();
+		constexpr float SiegeSpreadCm = 420.f;
+		const float HalfSpan = 0.5f * static_cast<float>(ActiveSiege.Num() - 1) * SiegeSpreadCm;
+		for (int32 Idx = 0; Idx < ActiveSiege.Num(); ++Idx)
+		{
+			AIFSiegeEngine* const Engine = ActiveSiege[Idx];
+			const FVector Dest = FormationDragStartPoint + RightDir * (static_cast<float>(Idx) * SiegeSpreadCm - HalfSpan);
+			if (AIFSiegeRamAIController* const RamAI = Cast<AIFSiegeRamAIController>(Engine->GetController()))
+			{
+				RamAI->OrderMoveToLocation(Dest);
+				bIssued = true;
+			}
+			else if (AIFSiegeTowerAIController* const TowerAI = Cast<AIFSiegeTowerAIController>(Engine->GetController()))
+			{
+				TowerAI->OrderMoveToLocation(Dest);
+				bIssued = true;
+			}
+		}
+	}
+
 	if (bIssued)
 	{
 		SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, FormationCenter + FVector(0.f, 0.f, 5.f));

@@ -127,11 +127,11 @@ struct IRONFIELD_API FIFSnapResult
 	bool bSnapped = false;
 	FVector Location = FVector::ZeroVector;
 	float YawDegrees = 0.f;
-	TWeakObjectPtr<const AIFStructure> HostStructure;
+	TWeakObjectPtr<AIFStructure> HostStructure;
 	EIFPlacementSnapState SnapState = EIFPlacementSnapState::Free;
 	bool bSnappedToBonusPad = false;
 	float BonusPadMultiplier = 1.f;
 	EIFResourceType BonusPadResourceType = EIFResourceType::Supplies;
 	bool bWallToGateSwap = false;
-	TWeakObjectPtr<const AIFStructure> SwappedWallStructure;
+	TWeakObjectPtr<AIFStructure> SwappedWallStructure;
 };

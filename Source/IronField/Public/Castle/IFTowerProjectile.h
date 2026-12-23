@@ -4,8 +4,6 @@
 #include "Combat/IFProjectile.h"
 #include "IFTowerProjectile.generated.h"
 
-class AIFStructure;
-
 /**
  * Guard Tower energy bolt specialization of AIFProjectile.
  * Preserved as a thin subclass for existing Blueprint and C++ compatibility.
@@ -17,10 +15,4 @@ class IRONFIELD_API AIFTowerProjectile : public AIFProjectile
 
 public:
 	AIFTowerProjectile();
-
-	void InitializeProjectile(
-		AIFStructure* InOwningTower,
-		FGenericTeamId InTeamID,
-		float InDamage,
-		const FVector& InLaunchDirection);
 };

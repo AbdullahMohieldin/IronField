@@ -132,6 +132,18 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> OpenBuildLabel;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> ReleaseCrewButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> ReleaseCrewFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> ReleaseCrewOutline;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ReleaseCrewLabel;
+
 private:
 	UFUNCTION()
 	void HandleLineClicked();
@@ -145,8 +157,14 @@ private:
 	UFUNCTION()
 	void HandleOpenBuildClicked();
 
+	UFUNCTION()
+	void HandleReleaseCrewClicked();
+
 	void HandleRoleChipSelected(EIFUnitRole Role);
 
+	void EnsureReleaseCrewButton();
+	void RefreshReleaseCrewButton(const UIFTacticalCommandComponent& Tactical);
+	void ApplyReleaseCrewVisuals() const;
 	void ApplySquadBarVisuals();
 	void ApplyFormationButtonVisual(UBorder* Frame, UBorder* Outline, UImage* Icon, UTextBlock* Label, bool bActive) const;
 	UIFRoleChipWidget* AcquireRoleChip(int32 PoolIndex);

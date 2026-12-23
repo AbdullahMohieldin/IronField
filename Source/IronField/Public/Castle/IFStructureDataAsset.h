@@ -48,6 +48,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement", meta = (ClampMin = "0.0"))
 	float BuildDurationSeconds = 0.f;
 
+	/** Optional unit ID spawned when field construction completes (e.g. "BatteringRam"); destroys the scaffold actor after spawning. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Placement")
+	FName SpawnUnitIdOnComplete = NAME_None;
+
 	/** Optional neighbor-aware ruin mesh used when a destroyed perimeter piece has no ruined neighbors. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Structure|Ruins")
 	TObjectPtr<UStaticMesh> IsolatedRuinMesh;

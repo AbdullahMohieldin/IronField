@@ -87,7 +87,7 @@ void UIFBuildCardWidget::SetupCard(UIFStructureDataAsset* InStructureData, const
 		SuppliesCostText->SetVisibility(bHasSupplies ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		if (bHasSupplies)
 		{
-			SuppliesCostText->SetText(FText::FromString(FString::Printf(TEXT("%dS"), ResolvedCost.Supplies)));
+			SuppliesCostText->SetText(FText::FromString(FString::Printf(TEXT("%dG"), ResolvedCost.Supplies)));
 		}
 	}
 
@@ -231,7 +231,7 @@ void UIFBuildCardWidget::RefreshVisualState()
 	FString ShortfallLabel;
 	if (!bIsAffordable && SuppliesShortfall > 0)
 	{
-		ShortfallLabel = FString::Printf(TEXT("Need %d Supplies"), SuppliesShortfall);
+		ShortfallLabel = FString::Printf(TEXT("Need %d Gold"), SuppliesShortfall);
 	}
 	if (!bIsAffordable && PowerShortfall > 0)
 	{
@@ -270,8 +270,11 @@ FText UIFBuildCardWidget::GetConciseCardLabel(const UIFStructureDataAsset* Data)
 	case EIFStructureType::GuardTower:     return NSLOCTEXT("IronFieldBuild", "CardTower", "Tower");
 	case EIFStructureType::WallStairs:     return NSLOCTEXT("IronFieldBuild", "CardStairs", "Stairs");
 	case EIFStructureType::Keep:           return NSLOCTEXT("IronFieldBuild", "CardKeep", "Keep");
-	case EIFStructureType::Farm:           return NSLOCTEXT("IronFieldBuild", "CardSupplyBay", "Gold Mine");
-	case EIFStructureType::GoldMine:       return NSLOCTEXT("IronFieldBuild", "CardExtractor", "Extractor");
+	case EIFStructureType::GoldMine:       return NSLOCTEXT("IronFieldBuild", "CardGoldMine", "Gold Mine");
+	case EIFStructureType::PowerExtractor: return NSLOCTEXT("IronFieldBuild", "CardExtractor", "Extractor");
+	case EIFStructureType::Farm:           return NSLOCTEXT("IronFieldBuild", "CardFarm", "Farm");
+	case EIFStructureType::BatteringRam:   return NSLOCTEXT("IronFieldBuild", "CardBatteringRam", "Ram");
+	case EIFStructureType::SiegeTower:     return NSLOCTEXT("IronFieldBuild", "CardSiegeTower", "Siege Ramp");
 	case EIFStructureType::Barracks:       return NSLOCTEXT("IronFieldBuild", "CardBarracks", "Barracks");
 	default:                               return Data->DisplayName;
 	}

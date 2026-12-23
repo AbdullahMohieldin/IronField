@@ -4,8 +4,12 @@
 #include "Castle/IFBuildingTypes.h"
 
 class UBoxComponent;
+class UDecalComponent;
 class UIFStructureDataAsset;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UStaticMesh;
+class UStaticMeshComponent;
 
 /**
  * Spatial and visual layout extracted from a structure Blueprint's authored components
@@ -34,7 +38,6 @@ namespace IFStructureBounds
 	IRONFIELD_API UStaticMesh* GetPrimaryMesh(const UIFStructureDataAsset* Data, FTransform* OutRelativeTransform = nullptr);
 	IRONFIELD_API int32 GetConnectorCount(const UIFStructureDataAsset* Data);
 	IRONFIELD_API bool HasSnapConnectors(const UIFStructureDataAsset* Data);
-	IRONFIELD_API bool SupportsConnectorFlip(const UIFStructureDataAsset* Data);
 
 	IRONFIELD_API void ComputeWorldCollisionBoxes(
 		const UIFStructureDataAsset* Data,
@@ -52,16 +55,29 @@ namespace IFStructureBounds
 
 	IRONFIELD_API FVector FindClosestSurfacePoint(
 		const TArray<TObjectPtr<UBoxComponent>>& FootprintBoxes,
-		const UBoxComponent* FallbackBox,
 		const FVector& ActorLocation,
 		const FVector& FromLocation);
 
 	IRONFIELD_API FVector ComputeSpreadCombatApproachPoint(
 		const TArray<TObjectPtr<UBoxComponent>>& FootprintBoxes,
-		const UBoxComponent* FallbackBox,
 		const FVector& ActorLocation,
 		const FVector& FootprintExtent,
 		const FVector& FromLocation,
 		float CapsuleRadius,
 		float LateralOffset);
+
+	IRONFIELD_API void ComputeLocalFootprintBoundsXY(
+		const TArray<TObjectPtr<UBoxComponent>>& FootprintBoxes,
+		const UStaticMeshComponent* StructureMesh,
+		const FVector& FallbackExtent,
+		FVector2D& OutMinXY,
+		FVector2D& OutMaxXY);
+
+	IRONFIELD_API void ApplyRangeRingDecalVisual(
+		UObject* Outer,
+		UDecalComponent* DecalComp,
+		float RangeRadiusCm,
+		UMaterialInterface* SourceMat,
+		TObjectPtr<UMaterialInstanceDynamic>& InOutMID,
+		TWeakObjectPtr<UMaterialInterface>& InOutLastSourceMat);
 }

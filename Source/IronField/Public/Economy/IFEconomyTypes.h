@@ -7,7 +7,8 @@ UENUM(BlueprintType)
 enum class EIFResourceType : uint8
 {
 	Supplies,
-	Power
+	Power,
+	Food
 };
 
 USTRUCT(BlueprintType)
@@ -21,12 +22,16 @@ struct IRONFIELD_API FIFResourceBundle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy", meta = (ClampMin = "0"))
 	int32 Power = 0;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy", meta = (ClampMin = "0"))
+	int32 Food = 0;
+
 	int32 GetAmount(EIFResourceType ResourceType) const
 	{
 		switch (ResourceType)
 		{
 		case EIFResourceType::Supplies: return Supplies;
 		case EIFResourceType::Power:    return Power;
+		case EIFResourceType::Food:     return Food;
 		default:                        return 0;
 		}
 	}
@@ -37,6 +42,7 @@ struct IRONFIELD_API FIFResourceBundle
 		{
 		case EIFResourceType::Supplies: Supplies = Value; break;
 		case EIFResourceType::Power:    Power = Value; break;
+		case EIFResourceType::Food:     Food = Value; break;
 		default: break;
 		}
 	}
@@ -48,12 +54,12 @@ struct IRONFIELD_API FIFResourceBundle
 
 	bool IsZero() const
 	{
-		return Supplies == 0 && Power == 0;
+		return Supplies == 0 && Power == 0 && Food == 0;
 	}
 
 	bool operator==(const FIFResourceBundle& Other) const
 	{
-		return Supplies == Other.Supplies && Power == Other.Power;
+		return Supplies == Other.Supplies && Power == Other.Power && Food == Other.Food;
 	}
 
 	bool operator!=(const FIFResourceBundle& Other) const

@@ -106,15 +106,6 @@ bool AIFGateDoor::IsAuxiliaryVisualComponent(const UStaticMeshComponent* MeshCom
 	return MeshComp == LeftDoorMesh || MeshComp == RightDoorMesh;
 }
 
-void AIFGateDoor::GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const
-{
-	Super::GatherStructureAssetPaths(OutAssetPaths);
-	if (IsValid(DoorLeafMeshHard))
-	{
-		OutAssetPaths.AddUnique(FSoftObjectPath(DoorLeafMeshHard->GetPathName()));
-	}
-}
-
 void AIFGateDoor::EnsureDoorLeafMeshes()
 {
 	UStaticMesh* const LeafAsset = DoorLeafMeshHard;
@@ -260,7 +251,6 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 		{
 			LeafMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			LeafMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-			LeafMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 			LeafMesh->SetGenerateOverlapEvents(false);
 			LeafMesh->SetCanEverAffectNavigation(false);
 		}
@@ -285,7 +275,6 @@ void AIFGateDoor::ApplyGatePassability(bool bOpen)
 		// Never block Pawn/WorldStatic movement physics with legacy FootprintBox_*; use purely for NavMesh seal + doorway queries.
 		Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Box->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		Box->SetGenerateOverlapEvents(false);
 		Box->bDynamicObstacle = bBlockNav;
 		Box->SetAreaClassOverride(bBlockNav ? UNavArea_Null::StaticClass() : nullptr);

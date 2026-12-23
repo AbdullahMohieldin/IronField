@@ -302,6 +302,30 @@ bool UIFRecruitmentSubsystem::CanRecruitById(uint8 TeamId, FName UnitId, AIFStru
 		return false;
 	}
 
+	const UIFEconomyConfig* const Config = Economy->GetEconomyConfig();
+	const int32 SafetyCap = IsValid(Config) ? Config->MaxUnitsPerTeamSafetyCap : 0;
+	if (SafetyCap > 0)
+	{
+		int32 AliveTeamUnits = 0;
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
+		{
+			TArray<AIFBaseCharacter*> TeamCharacters;
+			Registry->GetCharactersForTeam(FGenericTeamId(TeamId), TeamCharacters);
+			for (const AIFBaseCharacter* const Char : TeamCharacters)
+			{
+				const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
+				if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId().GetId() == TeamId)
+				{
+					++AliveTeamUnits;
+				}
+			}
+		}
+		if (AliveTeamUnits + GetTotalQueuedCount(TeamId) >= SafetyCap)
+		{
+			return false;
+		}
+	}
+
 	return Economy->CanAffordBundle(TeamId, Def.Cost);
 }
 
@@ -605,6 +629,7 @@ void UIFRecruitmentSubsystem::CancelAndRefundProducerQueue(AIFStructure* Produce
 		{
 			TotalRefund.Supplies += Entry.PaidCost.Supplies;
 			TotalRefund.Power += Entry.PaidCost.Power;
+			TotalRefund.Food += Entry.PaidCost.Food;
 		}
 
 		if (!TotalRefund.IsZero())
@@ -1025,6 +1050,60 @@ AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
 		}
 	}
 	return SpawnedUnit;
+}
+
+int32 UIFRecruitmentSubsystem::SpawnStartingWorkersForKeep(AIFStructure* KeepStructure)
+{
+	if (!IsValid(KeepStructure) || !KeepStructure->IsKeep() || !KeepStructure->IsStructureAlive() || !KeepStructure->IsStructureActive())
+	{
+		return 0;
+	}
+	const uint8 TeamId = KeepStructure->GetGenericTeamId().GetId();
+	if (TeamId == IFTeamIds::Neutral)
+	{
+		return 0;
+	}
+
+	const UWorld* const World = GetWorld();
+	const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr;
+	const UIFEconomyConfig* const Config = IsValid(Economy) ? Economy->GetEconomyConfig() : GetDefault<UIFEconomyConfig>();
+	if (!IsValid(Config) || Config->StartingWorkersPerKeep <= 0)
+	{
+		return 0;
+	}
+
+	FIFUnitProductionDefinition Def;
+	if (!ResolveUnitDefinition(UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType::WorkerUnit), Def))
+	{
+		UE_LOG(LogIronField, Warning, TEXT("[IF-Recruit] Missing Worker unit definition for starting Keep %s."), *GetNameSafe(KeepStructure));
+		return 0;
+	}
+	UClass* const UnitClass = ResolveUnitClass(TeamId, Def);
+	const AIFBaseCharacter* const UnitDefaults = IsValid(UnitClass) && !UnitClass->HasAnyClassFlags(CLASS_Abstract)
+		? UnitClass->GetDefaultObject<AIFBaseCharacter>() : nullptr;
+	const UCapsuleComponent* const Capsule = IsValid(UnitDefaults) ? UnitDefaults->GetCapsuleComponent() : nullptr;
+	if (!IsValid(Capsule))
+	{
+		UE_LOG(LogIronField, Warning, TEXT("[IF-Recruit] Missing Worker BP class for Team %u on Keep %s."), TeamId, *GetNameSafe(KeepStructure));
+		return 0;
+	}
+
+	int32 SpawnedCount = 0;
+	for (int32 i = 0; i < Config->StartingWorkersPerKeep; ++i)
+	{
+		FTransform SpawnTransform;
+		if (!ComputeSafeSpawnTransform(*KeepStructure, Def, *Capsule, SpawnTransform))
+		{
+			continue;
+		}
+		if (IsValid(SpawnRecruitedUnit(UnitClass, TeamId, Def, *KeepStructure, SpawnTransform)))
+		{
+			++SpawnedCount;
+		}
+	}
+	UE_LOG(LogIronField, Log, TEXT("[IF-Recruit] Spawned %d/%d starting Worker(s) for Team %u at %s."),
+		SpawnedCount, Config->StartingWorkersPerKeep, TeamId, *GetNameSafe(KeepStructure));
+	return SpawnedCount;
 }
 
 void UIFRecruitmentSubsystem::RefundBundle(uint8 TeamId, const FIFResourceBundle& Bundle)

@@ -56,7 +56,7 @@ void UIFCombatComponent::BeginPlay()
 			CombatData.ToSoftObjectPath(),
 			FStreamableDelegate::CreateUObject(this, &UIFCombatComponent::HandleCombatDataLoaded));
 	}
-	else
+	else if (!OwnerCharacter.IsValid() || !OwnerCharacter->IsSiegeEngine())
 	{
 		UE_LOG(LogIronField, Warning, TEXT("[IF-Combat] %s: CombatData is not assigned."), *GetNameSafe(GetOwner()));
 	}

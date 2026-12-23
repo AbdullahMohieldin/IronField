@@ -26,20 +26,22 @@ namespace
 	}
 
 	bool TrySnapEndToEndChannel(
-		const UWorld* World,
-		const AIFStructure* IgnoredStructure,
+		const FIFSnapQuery& Query,
 		TArrayView<const AIFStructure* const> FriendlyStructures,
-		const UIFStructureDataAsset* Data,
 		EIFConnectorChannel GhostChannel,
 		EIFConnectorChannel TargetChannel,
 		bool bAllowOnlyWallOrCornerTargets,
-		const FVector& CursorGroundLocation,
-		int32 ConnectorFlipIndex,
-		float SnapRadiusCm,
-		const AIFStructure* PreviousSnapHost,
 		FIFSnapSolverScratch& Scratch,
 		FIFSnapResult& OutResult)
 	{
+		const UWorld* const World = Query.World;
+		const AIFStructure* const IgnoredStructure = Query.IgnoredStructure;
+		const UIFStructureDataAsset* const Data = Query.Data;
+		const FVector& CursorGroundLocation = Query.CursorGroundLocation;
+		const int32 ConnectorFlipIndex = Query.ConnectorFlipIndex;
+		const float SnapRadiusCm = Query.SnapRadiusCm;
+		const AIFStructure* const PreviousSnapHost = Query.PreviousSnapHost;
+
 		const FIFStructureBlueprintLayout& GhostLayout = IFStructureBounds::GetBlueprintLayout(Data);
 		TArray<FIFModularConnector, TInlineAllocator<8>> GhostChannelConnectors;
 		for (const FIFModularConnector& Conn : GhostLayout.LocalConnectors)
@@ -57,7 +59,7 @@ namespace
 		const float ClampedSnapRadius = FMath::Max(50.f, SnapRadiusCm);
 		const float ReleaseRadius = ClampedSnapRadius + SnapHysteresisCm;
 		float BestScoreDistSq = FMath::Square(ReleaseRadius);
-		const AIFStructure* BestTargetStruct = nullptr;
+		AIFStructure* BestTargetStruct = nullptr;
 		FIFWorldConnector BestTargetConn;
 
 		for (const AIFStructure* const TargetStruct : FriendlyStructures)
@@ -154,7 +156,7 @@ namespace
 				}
 
 				BestScoreDistSq = ScoreDistSq;
-				BestTargetStruct = TargetStruct;
+				BestTargetStruct = const_cast<AIFStructure*>(TargetStruct);
 				BestTargetConn = TargetConn;
 			}
 		}
@@ -207,34 +209,17 @@ namespace
 		// 35 cm deck-to-deck Z delta budget instead of floating or sinking relative to terrain.
 		if (IsValid(World) && (HasWalkableSurfaceBox(Data) || HasWalkableSurfaceBox(BestTargetStruct->GetStructureData())))
 		{
-			FCollisionObjectQueryParams GroundObjParams;
-			GroundObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
-			FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFSnapDeckGroundCheck), false);
-			TraceParams.AddIgnoredActor(BestTargetStruct);
-			if (IsValid(IgnoredStructure))
-			{
-				TraceParams.AddIgnoredActor(IgnoredStructure);
-			}
-			TArray<FHitResult> GroundHits;
-			if (World->LineTraceMultiByObjectType(
-				GroundHits,
+			FHitResult GroundHit;
+			if (TraceBuildGround(
+				World,
 				FVector(SnappedX, SnappedY, SnappedZ + 180.f),
 				FVector(SnappedX, SnappedY, SnappedZ - 240.f),
-				GroundObjParams,
-				TraceParams))
+				FName(TEXT("IFSnapDeckGroundCheck")),
+				BestTargetStruct,
+				IgnoredStructure,
+				GroundHit))
 			{
-				for (const FHitResult& GroundHit : GroundHits)
-				{
-					const AActor* const HitActor = GroundHit.GetActor();
-					const UPrimitiveComponent* const HitComp = GroundHit.GetComponent();
-					if (GroundHit.bBlockingHit
-						&& (!IsValid(HitActor) || !HitActor->IsA<AIFStructure>())
-						&& (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
-					{
-						SnappedZ = GroundHit.ImpactPoint.Z;
-						break;
-					}
-				}
+				SnappedZ = GroundHit.ImpactPoint.Z;
 			}
 		}
 
@@ -277,17 +262,11 @@ namespace
 		if (bHasPerimeterWall)
 		{
 			if (!TrySnapEndToEndChannel(
-				Query.World,
-				Query.IgnoredStructure,
+				Query,
 				FriendlyStructures,
-				Query.Data,
 				EIFConnectorChannel::PerimeterWall,
 				EIFConnectorChannel::PerimeterWall,
 				false,
-				Query.CursorGroundLocation,
-				Query.ConnectorFlipIndex,
-				Query.SnapRadiusCm,
-				Query.PreviousSnapHost,
 				Scratch,
 				SnapRes))
 			{
@@ -298,33 +277,21 @@ namespace
 		{
 			// Mode A: Inner/back-face StairDock sockets on WallSegment, WallCorner, and Gate.
 			const bool bSnappedToDock = TrySnapEndToEndChannel(
-				Query.World,
-				Query.IgnoredStructure,
+				Query,
 				FriendlyStructures,
-				Query.Data,
 				EIFConnectorChannel::StairDock,
 				EIFConnectorChannel::StairDock,
 				false,
-				Query.CursorGroundLocation,
-				Query.ConnectorFlipIndex,
-				Query.SnapRadiusCm,
-				Query.PreviousSnapHost,
 				Scratch,
 				SnapRes);
 
 			// Mode B: Open PerimeterWall end sockets on WallSegment / WallCorner.
 			if (!bSnappedToDock && !TrySnapEndToEndChannel(
-				Query.World,
-				Query.IgnoredStructure,
+				Query,
 				FriendlyStructures,
-				Query.Data,
 				EIFConnectorChannel::StairDock,
 				EIFConnectorChannel::PerimeterWall,
 				true,
-				Query.CursorGroundLocation,
-				Query.ConnectorFlipIndex,
-				Query.SnapRadiusCm,
-				Query.PreviousSnapHost,
 				Scratch,
 				SnapRes))
 			{
@@ -333,24 +300,7 @@ namespace
 		}
 		else
 		{
-			const EIFConnectorChannel FallbackChannel = Layout.LocalConnectors[0].Channel;
-			if (!TrySnapEndToEndChannel(
-				Query.World,
-				Query.IgnoredStructure,
-				FriendlyStructures,
-				Query.Data,
-				FallbackChannel,
-				FallbackChannel,
-				false,
-				Query.CursorGroundLocation,
-				Query.ConnectorFlipIndex,
-				Query.SnapRadiusCm,
-				Query.PreviousSnapHost,
-				Scratch,
-				SnapRes))
-			{
-				return false;
-			}
+			return false;
 		}
 
 		const bool bHostIsCorner = SnapRes.HostStructure.IsValid()
@@ -358,21 +308,6 @@ namespace
 		SnapRes.SnapState = bHostIsCorner ? EIFPlacementSnapState::SnappedToCorner : EIFPlacementSnapState::SnappedToWall;
 		OutResult = SnapRes;
 		return true;
-	}
-
-	bool TryResolveEconomyStructureResource(EIFStructureType StructureType, EIFResourceType& OutResourceType)
-	{
-		if (StructureType == EIFStructureType::Farm)
-		{
-			OutResourceType = EIFResourceType::Supplies;
-			return true;
-		}
-		if (StructureType == EIFStructureType::GoldMine)
-		{
-			OutResourceType = EIFResourceType::Power;
-			return true;
-		}
-		return false;
 	}
 
 	bool TrySnapToBonusPad(
@@ -441,31 +376,17 @@ namespace
 		}
 
 		FVector SnappedLoc = BestPad->GetActorLocation();
-		FCollisionObjectQueryParams GroundObjParams;
-		GroundObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
-		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(IFBonusPadSnapGround), false);
-		TraceParams.AddIgnoredActor(BestPad);
-		if (IsValid(Query.IgnoredStructure))
-		{
-			TraceParams.AddIgnoredActor(Query.IgnoredStructure);
-		}
-		TArray<FHitResult> GroundHits;
-		if (Query.World->LineTraceMultiByObjectType(
-			GroundHits,
+		FHitResult GroundHit;
+		if (TraceBuildGround(
+			Query.World,
 			FVector(SnappedLoc.X, SnappedLoc.Y, SnappedLoc.Z + 250.f),
 			FVector(SnappedLoc.X, SnappedLoc.Y, SnappedLoc.Z - 250.f),
-			GroundObjParams,
-			TraceParams))
+			FName(TEXT("IFBonusPadSnapGround")),
+			BestPad,
+			Query.IgnoredStructure,
+			GroundHit))
 		{
-			for (const FHitResult& GroundHit : GroundHits)
-			{
-				const UPrimitiveComponent* const HitComp = GroundHit.GetComponent();
-				if (GroundHit.bBlockingHit && (!IsValid(HitComp) || !HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
-				{
-					SnappedLoc.Z = GroundHit.ImpactPoint.Z;
-					break;
-				}
-			}
+			SnappedLoc.Z = GroundHit.ImpactPoint.Z;
 		}
 
 		OutResult = FIFSnapResult();
@@ -490,7 +411,7 @@ namespace
 			return false;
 		}
 
-		const AIFStructure* BestWall = nullptr;
+		AIFStructure* BestWall = nullptr;
 		float BestDistSq = TNumericLimits<float>::Max();
 		for (const AIFStructure* const CandidateWall : FriendlyStructures)
 		{
@@ -517,7 +438,7 @@ namespace
 			if (DistSq < BestDistSq)
 			{
 				BestDistSq = DistSq;
-				BestWall = CandidateWall;
+				BestWall = const_cast<AIFStructure*>(CandidateWall);
 			}
 		}
 

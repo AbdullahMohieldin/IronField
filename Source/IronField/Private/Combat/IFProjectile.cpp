@@ -12,6 +12,7 @@
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "Siege/IFSiegeEngine.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/ProjectileMovementComponent.h"
@@ -567,6 +568,10 @@ void AIFProjectile::ApplyDirectAndSplashDamage(AActor* DirectHitActor, const FVe
 		{
 			continue;
 		}
+		if (const AIFSiegeEngine* const HitSiege = Cast<AIFSiegeEngine>(BlastTarget); IsValid(HitSiege) && HitSiege->IsDead())
+		{
+			continue;
+		}
 		const AIFStructure* const HitStruct = Cast<AIFStructure>(BlastTarget);
 		if (IsValid(HitStruct) && !HitStruct->IsStructureAlive())
 		{
@@ -614,6 +619,10 @@ void AIFProjectile::HandleSphereOverlap(
 	}
 
 	if (const AIFBaseCharacter* const HitChar = Cast<AIFBaseCharacter>(OtherActor); IsValid(HitChar) && HitChar->IsDead())
+	{
+		return;
+	}
+	if (const AIFSiegeEngine* const HitSiege = Cast<AIFSiegeEngine>(OtherActor); IsValid(HitSiege) && HitSiege->IsDead())
 	{
 		return;
 	}

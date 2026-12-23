@@ -26,7 +26,7 @@ class UWidgetComponent;
 struct FStreamableHandle;
 
 /**
- * Base class for tactical RTS structures (Keep, Barracks, Farm, GoldMine, WallSegment, WallCorner, Gate, GuardTower).
+ * Base class for tactical RTS structures (Keep, Barracks, GoldMine, PowerExtractor, WallSegment, WallCorner, Gate, GuardTower).
  * Zero idle tick, event-driven health/destruction, data-driven footprint collision with NavMesh carving,
  * and exact box-surface reach queries.
  */
@@ -137,7 +137,10 @@ public:
 	void SetSupportWall(AIFStructure* InSupportWall);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Dependencies")
-	AIFStructure* GetSupportWall() const { return SupportWallStructure.Get(); }
+	AIFStructure* GetSupportWall() const { return GetHostStructure(); }
+
+	void ClearAttachedDependents();
+	void ApplyRuinVisualForTopology(EIFWallRuinType NewRuinType, int32 MiddleVariantSeed);
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Tactical")
 	void SetHostileTargetHighlighted(bool bHighlighted);
@@ -153,6 +156,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Tactical")
 	void DemolishStructure();
+
+	/** Switches a WallSegment between normal merlon collision and a flush Z=450 walkable assault deck when a Siege Tower docks. */
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Siege")
+	void SetSiegeTowerAssaultDocked(bool bDocked);
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Repair")
 	bool IsRepairing() const { return bIsRepairing; }
@@ -171,6 +178,30 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Repair")
 	void CancelRepair();
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Workers")
+	void RegisterActiveWorker(AActor* Worker);
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Structure|Workers")
+	void UnregisterActiveWorker(AActor* Worker);
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	int32 GetActiveWorkerCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	float GetEffectiveWorkerSpeedMultiplier() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	bool NeedsWorkerConstruction() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	bool NeedsWorkerRepair() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	bool NeedsAnyWorker() const;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Workers")
+	FVector GetWorkerStandLocation(const AActor* Worker) const;
 
 	virtual float TakeDamage(
 		float DamageAmount,
@@ -210,14 +241,12 @@ protected:
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const;
 
 	void SetStructureState(EIFStructureState NewState);
-	void SetStructureCollisionBlocking(bool bBlockPawnsAndNav);
 	void ApplyFootprintConfiguration();
 	void RebuildWorldBoundsCache();
 	void RefreshOverheadWidget();
 	void UpdateOverheadWidgetVisibility();
 	void HideOverheadWidgetImmediately();
 	void RefreshSelectionRingVisual();
-	void ApplyRuinVisualForTopology(EIFWallRuinType NewRuinType, int32 MiddleVariantSeed);
 	UStaticMesh* ResolveRuinMeshForState(EIFWallRuinType RuinType, int32 MiddleVariantSeed) const;
 
 	/** Grounded actor root at Z=0. All Blueprint collision boxes, snap connectors, and visuals attach beneath this root. */
@@ -372,6 +401,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SelectionOverlayMID;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UBoxComponent> SiegeAssaultDeckCollision;
+
 	TWeakObjectPtr<UMaterialInterface> LastSelectionOutlineSourceMat;
 	TWeakObjectPtr<UMaterialInterface> LastRangeRingSourceMat;
 	TWeakObjectPtr<UMaterialInterface> LastSelectionOverlaySourceMat;
@@ -380,24 +412,26 @@ private:
 
 	TWeakObjectPtr<AIFTerritory> OwningTerritory;
 	TWeakObjectPtr<AIFStructure> HostStructure;
-	TWeakObjectPtr<AIFStructure> SupportWallStructure;
 	TArray<TWeakObjectPtr<AIFStructure>> DependentAttachedStructures;
 	TWeakObjectPtr<AActor> LastDamageInstigator;
 	TSharedPtr<FStreamableHandle> StructureAssetsLoadHandle;
-	FTimerHandle HostCollapseTimerHandle;
 	FTimerHandle RepairTimerHandle;
-	FTimerHandle ConstructionTimerHandle;
 
 	void TickRepairStep();
+	void PruneActiveWorkers() const;
+	void ScheduleStartingWorkersIfNeeded();
+	void SpawnStartingWorkersForKeep();
 	bool HasStandingFriendlyKeep() const;
+
+	mutable TArray<TWeakObjectPtr<AActor>> ActiveWorkers;
+	FTimerHandle StartingWorkersTimerHandle;
+	bool bStartingWorkersSpawned = false;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|State", meta = (AllowPrivateAccess = "true"))
 	EIFStructureState StructureState = EIFStructureState::Active;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Structure|Destruction", meta = (AllowPrivateAccess = "true"))
 	EIFWallRuinType WallRuinType = EIFWallRuinType::Isolated;
-
-	int32 ResolvedMiddleRuinVariantIndex = INDEX_NONE;
 
 	float RepairElapsedSeconds = 0.f;
 	float RepairHealRatePerSec = 0.f;
@@ -412,27 +446,5 @@ private:
 	bool bHostileRingHighlighted = false;
 	bool bReceivedCombatDamage = false;
 	bool bIsBreachedRubble = false;
-};
-
-/**
- * Lightweight zero-idle-tick helper attached to transient Chaos debris actors.
- * Stays dormant while rubble rests, then ticks smoothly at full frame rate for 1.2s
- * to sink collision-disabled debris into the ground before destroying the actor.
- */
-UCLASS()
-class IRONFIELD_API UIFDebrisSinkComponent : public UActorComponent
-{
-	GENERATED_BODY()
-
-public:
-	UIFDebrisSinkComponent();
-
-	void StartSink(float DurationSeconds = 1.2f, float SinkSpeedCmPerSec = 130.f);
-
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-
-private:
-	float SinkDurationSeconds = 1.2f;
-	float SinkSpeedCmPerSec = 130.f;
-	float ElapsedSeconds = 0.f;
+	bool bSiegeTowerAssaultDocked = false;
 };

@@ -1,6 +1,8 @@
 #include "UI/IFSquadCommandBarWidget.h"
 
+#include "Character/IFSiegeCrewComponent.h"
 #include "Character/IFUnitCharacter.h"
+#include "Siege/IFSiegeEngine.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/HorizontalBox.h"
@@ -23,7 +25,10 @@ namespace
 		EIFUnitRole::Melee,
 		EIFUnitRole::Ranged,
 		EIFUnitRole::HeavyMelee,
-		EIFUnitRole::Siege
+		EIFUnitRole::Siege,
+		EIFUnitRole::Worker,
+		EIFUnitRole::BatteringRam,
+		EIFUnitRole::SiegeTower
 	};
 }
 
@@ -46,6 +51,8 @@ void UIFSquadCommandBarWidget::NativeConstruct()
 	BindNonFocusable(SquareFormationButton);
 	BindNonFocusable(CircleFormationButton);
 	BindNonFocusable(OpenBuildButton);
+	EnsureReleaseCrewButton();
+	BindNonFocusable(ReleaseCrewButton);
 
 	if (IsValid(LineFormationButton))
 	{
@@ -62,6 +69,10 @@ void UIFSquadCommandBarWidget::NativeConstruct()
 	if (IsValid(OpenBuildButton))
 	{
 		OpenBuildButton->OnClicked.AddUniqueDynamic(this, &UIFSquadCommandBarWidget::HandleOpenBuildClicked);
+	}
+	if (IsValid(ReleaseCrewButton))
+	{
+		ReleaseCrewButton->OnClicked.AddUniqueDynamic(this, &UIFSquadCommandBarWidget::HandleReleaseCrewClicked);
 	}
 
 	if (IsValid(LineKeyBadge) && IsValid(FormationLineAction))
@@ -98,6 +109,10 @@ void UIFSquadCommandBarWidget::NativeDestruct()
 	{
 		OpenBuildButton->OnClicked.RemoveDynamic(this, &UIFSquadCommandBarWidget::HandleOpenBuildClicked);
 	}
+	if (IsValid(ReleaseCrewButton))
+	{
+		ReleaseCrewButton->OnClicked.RemoveDynamic(this, &UIFSquadCommandBarWidget::HandleReleaseCrewClicked);
+	}
 
 	for (UIFRoleChipWidget* const Chip : RoleChipPool)
 	{
@@ -131,6 +146,7 @@ void UIFSquadCommandBarWidget::RefreshSelectionControls(UIFTacticalCommandCompon
 
 	if (!IsValid(SelectedUnitTypesRow))
 	{
+		RefreshReleaseCrewButton(Tactical);
 		return;
 	}
 
@@ -142,9 +158,17 @@ void UIFSquadCommandBarWidget::RefreshSelectionControls(UIFTacticalCommandCompon
 			++Counts.FindOrAdd(Unit->GetUnitRole());
 		}
 	}
+	for (const TWeakObjectPtr<AIFSiegeEngine>& Selected : Tactical.GetSelectedSiegeEngines())
+	{
+		if (const AIFSiegeEngine* const Engine = Selected.Get(); IsValid(Engine) && Engine->IsAlive())
+		{
+			++Counts.FindOrAdd(Engine->GetSiegeRole());
+		}
+	}
 
 	if (Counts.OrderIndependentCompareEqual(DisplayedUnitTypeCounts))
 	{
+		RefreshReleaseCrewButton(Tactical);
 		return;
 	}
 	DisplayedUnitTypeCounts = MoveTemp(Counts);
@@ -189,6 +213,8 @@ void UIFSquadCommandBarWidget::RefreshSelectionControls(UIFTacticalCommandCompon
 			HiddenChip->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
+
+	RefreshReleaseCrewButton(Tactical);
 }
 
 void UIFSquadCommandBarWidget::SetActiveFormation(EIFTacticalFormationType ActiveType)
@@ -309,6 +335,7 @@ void UIFSquadCommandBarWidget::ApplySquadBarVisuals()
 	ApplyFormationIcon(LineFormationIcon, Style->IconFormLine);
 	ApplyFormationIcon(SquareFormationIcon, Style->IconFormSquare);
 	ApplyFormationIcon(CircleFormationIcon, Style->IconFormCircle);
+	ApplyReleaseCrewVisuals();
 }
 
 void UIFSquadCommandBarWidget::ApplyFormationButtonVisual(
@@ -363,6 +390,141 @@ void UIFSquadCommandBarWidget::HandleCircleClicked()
 void UIFSquadCommandBarWidget::HandleOpenBuildClicked()
 {
 	OnBuildPaletteRequested.ExecuteIfBound();
+	ReturnFocusToViewport();
+}
+
+void UIFSquadCommandBarWidget::EnsureReleaseCrewButton()
+{
+	if (IsValid(ReleaseCrewButton) || !IsValid(SelectedUnitTypesRow))
+	{
+		return;
+	}
+
+	ReleaseCrewButton = NewObject<UButton>(this, TEXT("ReleaseCrewButton_Auto"));
+	if (!IsValid(ReleaseCrewButton))
+	{
+		return;
+	}
+	ReleaseCrewButton->SetVisibility(ESlateVisibility::Collapsed);
+	ReleaseCrewButton->SetClickMethod(EButtonClickMethod::DownAndUp);
+	if (const UIFUIStyleDataAsset* const Style = CachedStyle.Get(); IsValid(Style))
+	{
+		ReleaseCrewButton->SetStyle(Style->MakeInvisibleButtonStyle());
+	}
+
+	ReleaseCrewFrame = NewObject<UBorder>(this, TEXT("ReleaseCrewFrame_Auto"));
+	ReleaseCrewOutline = NewObject<UBorder>(this, TEXT("ReleaseCrewOutline_Auto"));
+	ReleaseCrewLabel = NewObject<UTextBlock>(this, TEXT("ReleaseCrewLabel_Auto"));
+
+	if (IsValid(ReleaseCrewFrame) && IsValid(ReleaseCrewOutline) && IsValid(ReleaseCrewLabel))
+	{
+		ReleaseCrewFrame->SetPadding(FMargin(8.f, 3.f));
+		ReleaseCrewOutline->SetPadding(FMargin(1.f));
+		ReleaseCrewOutline->SetContent(ReleaseCrewFrame);
+		ReleaseCrewFrame->SetContent(ReleaseCrewLabel);
+		ReleaseCrewLabel->SetText(FText::FromString(TEXT("Release Crew")));
+		ReleaseCrewLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
+		ReleaseCrewButton->SetContent(ReleaseCrewOutline);
+	}
+
+	if (UHorizontalBoxSlot* const BtnSlot = SelectedUnitTypesRow->AddChildToHorizontalBox(ReleaseCrewButton))
+	{
+		BtnSlot->SetVerticalAlignment(VAlign_Center);
+		BtnSlot->SetPadding(FMargin(6.f, 0.f, 0.f, 0.f));
+	}
+
+	ApplyReleaseCrewVisuals();
+}
+
+void UIFSquadCommandBarWidget::ApplyReleaseCrewVisuals() const
+{
+	const UIFUIStyleDataAsset* const Style = CachedStyle.Get();
+	if (!IsValid(Style))
+	{
+		return;
+	}
+
+	if (IsValid(ReleaseCrewButton))
+	{
+		ReleaseCrewButton->SetStyle(Style->MakeInvisibleButtonStyle());
+	}
+	if (IsValid(ReleaseCrewFrame))
+	{
+		ReleaseCrewFrame->SetBrush(Style->MakeRoundedBrush(Style->SurfaceIronElevated, FLinearColor::Transparent));
+	}
+	if (IsValid(ReleaseCrewOutline))
+	{
+		ReleaseCrewOutline->SetBrush(Style->MakeRoundedBrush(FLinearColor::Transparent, Style->ModeActiveUnderlineColor));
+	}
+	if (IsValid(ReleaseCrewLabel))
+	{
+		ReleaseCrewLabel->SetFont(Style->MakeSansFont(TEXT("SemiBold"), 10.f, 10));
+		ReleaseCrewLabel->SetColorAndOpacity(FSlateColor(Style->ModeActiveUnderlineColor));
+	}
+}
+
+void UIFSquadCommandBarWidget::RefreshReleaseCrewButton(const UIFTacticalCommandComponent& Tactical)
+{
+	EnsureReleaseCrewButton();
+	if (!IsValid(ReleaseCrewButton))
+	{
+		return;
+	}
+
+	int32 TotalAssigned = 0;
+	int32 TotalSlots = 0;
+	for (const TWeakObjectPtr<AIFSiegeEngine>& Selected : Tactical.GetSelectedSiegeEngines())
+	{
+		const AIFSiegeEngine* const Engine = Selected.Get();
+		if (!IsValid(Engine) || !Engine->IsAlive())
+		{
+			continue;
+		}
+		if (const UIFSiegeCrewComponent* const Crew = Engine->GetSiegeCrewComponent())
+		{
+			const int32 Assigned = Crew->GetAssignedCrewCount();
+			if (Assigned > 0)
+			{
+				TotalAssigned += Assigned;
+				TotalSlots += FMath::Max(Assigned, Crew->GetMaxCrewSlots());
+			}
+		}
+	}
+
+	if (TotalAssigned > 0)
+	{
+		if (IsValid(ReleaseCrewLabel))
+		{
+			ReleaseCrewLabel->SetText(FText::FromString(FString::Printf(TEXT("Release Crew (%d/%d)"), TotalAssigned, TotalSlots)));
+		}
+		ReleaseCrewButton->SetVisibility(ESlateVisibility::Visible);
+		ApplyReleaseCrewVisuals();
+	}
+	else
+	{
+		ReleaseCrewButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UIFSquadCommandBarWidget::HandleReleaseCrewClicked()
+{
+	if (UIFTacticalCommandComponent* const Tactical = BoundTactical.Get())
+	{
+		for (const TWeakObjectPtr<AIFSiegeEngine>& Selected : Tactical->GetSelectedSiegeEngines())
+		{
+			if (AIFSiegeEngine* const Engine = Selected.Get(); IsValid(Engine) && Engine->IsAlive())
+			{
+				if (UIFSiegeCrewComponent* const Crew = Engine->GetSiegeCrewComponent())
+				{
+					if (Crew->GetAssignedCrewCount() > 0)
+					{
+						Crew->ReleaseAllCrew();
+					}
+				}
+			}
+		}
+		RefreshReleaseCrewButton(*Tactical);
+	}
 	ReturnFocusToViewport();
 }
 

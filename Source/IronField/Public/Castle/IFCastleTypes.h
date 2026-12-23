@@ -15,10 +15,13 @@ enum class EIFStructureType : uint8
 	WallSegment UMETA(DisplayName = "Wall Segment"),
 	WallCorner  UMETA(DisplayName = "Bastion Corner"),
 	Gate        UMETA(DisplayName = "Gate"),
-	Farm        UMETA(DisplayName = "Gold Mine"),
-	GoldMine    UMETA(DisplayName = "Power Extractor"),
+	GoldMine    UMETA(DisplayName = "Gold Mine"),
+	PowerExtractor UMETA(DisplayName = "Power Extractor"),
 	Barracks    UMETA(DisplayName = "Barracks"),
-	WallStairs  UMETA(DisplayName = "Wall Stairs")
+	WallStairs   UMETA(DisplayName = "Wall Stairs"),
+	Farm         UMETA(DisplayName = "Farm"),
+	BatteringRam UMETA(DisplayName = "Battering Ram"),
+	SiegeTower   UMETA(DisplayName = "Siege Tower")
 };
 
 UENUM(BlueprintType)
@@ -34,7 +37,8 @@ UENUM(BlueprintType)
 enum class EIFProductionCapability : uint8
 {
 	None,
-	Military
+	Military,
+	Worker
 };
 
 UENUM(BlueprintType)

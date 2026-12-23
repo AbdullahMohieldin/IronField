@@ -16,6 +16,70 @@ namespace IFBuildingSnapInternal
 {
 	namespace
 	{
+		constexpr float EnemyTerritoryBufferCm = 1500.f;
+		constexpr float EnemyStructureBufferCm = 1200.f;
+
+		bool IsBoxNearHostileTerritory(
+			const AIFGameState* GS,
+			FGenericTeamId BuilderTeamId,
+			const TArray<FIFWorldCollisionBox>& CandBoxes,
+			float BufferCm)
+		{
+			if (!IsValid(GS))
+			{
+				return false;
+			}
+			for (const TWeakObjectPtr<AIFTerritory>& TerrWeak : GS->GetRegisteredTerritories())
+			{
+				const AIFTerritory* const Terr = TerrWeak.Get();
+				if (!IsValid(Terr) || IFTeamUtils::SolveAttitude(BuilderTeamId, Terr->GetGenericTeamId()) != ETeamAttitude::Hostile)
+				{
+					continue;
+				}
+				const FVector2D TerrHalf = Terr->GetTerritoryHalfExtent();
+				const FTransform TerrTransform = Terr->GetActorTransform();
+				for (const FIFWorldCollisionBox& Box : CandBoxes)
+				{
+					const FVector LocalCenter = TerrTransform.InverseTransformPosition(Box.WorldCenter);
+					const float BoxRadius = FVector2D(Box.HalfExtent.X, Box.HalfExtent.Y).Size();
+					if (FMath::Abs(LocalCenter.X) <= TerrHalf.X + BufferCm + BoxRadius
+						&& FMath::Abs(LocalCenter.Y) <= TerrHalf.Y + BufferCm + BoxRadius)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		bool IsBoxNearHostileStructure(
+			TArrayView<const AIFStructure* const> AllAliveStructures,
+			FGenericTeamId BuilderTeamId,
+			const TArray<FIFWorldCollisionBox>& CandBoxes,
+			float BufferCm)
+		{
+			for (const AIFStructure* const Existing : AllAliveStructures)
+			{
+				if (!IsValid(Existing) || !Existing->IsStructureAlive())
+				{
+					continue;
+				}
+				if (IFTeamUtils::SolveAttitude(BuilderTeamId, Existing->GetGenericTeamId()) != ETeamAttitude::Hostile)
+				{
+					continue;
+				}
+				for (const FIFWorldCollisionBox& Box : CandBoxes)
+				{
+					const float BoxRadius = FVector2D(Box.HalfExtent.X, Box.HalfExtent.Y).Size();
+					if (Existing->GetHorizontalSurfaceDistance(Box.WorldCenter) <= BufferCm + BoxRadius)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
 		bool ValidateGroundAndSlope(
 			const FIFPlacementValidationContext& Context,
 			EIFPlacementInvalidReason& OutReason)
@@ -46,48 +110,22 @@ namespace IFBuildingSnapInternal
 			}
 
 			// Verify ground exists directly beneath host-Z-locked ground pieces so wall runs cannot cantilever off cliffs.
-			FCollisionObjectQueryParams GroundParams;
-			GroundParams.AddObjectTypesToQuery(ECC_WorldStatic);
-
-			FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFBuildSnapGroundCheck), false);
-			if (IsValid(Context.PlacementGhost))
-			{
-				QueryParams.AddIgnoredActor(Context.PlacementGhost);
-			}
-			if (IsValid(Context.RelocatingStructure))
-			{
-				QueryParams.AddIgnoredActor(Context.RelocatingStructure);
-			}
-
 			const FVector TraceStart(Candidate.Location.X, Candidate.Location.Y, Candidate.Location.Z + 120.f);
 			const FVector TraceEnd(Candidate.Location.X, Candidate.Location.Y, Candidate.Location.Z - 200.f);
-			TArray<FHitResult> GroundHits;
-			if (!Context.World->LineTraceMultiByObjectType(GroundHits, TraceStart, TraceEnd, GroundParams, QueryParams))
+			FHitResult ResolvedHit;
+			if (!TraceBuildGround(
+				Context.World,
+				TraceStart,
+				TraceEnd,
+				FName(TEXT("IFBuildSnapGroundCheck")),
+				Context.PlacementGhost,
+				Context.RelocatingStructure,
+				ResolvedHit))
 			{
 				OutReason = EIFPlacementInvalidReason::InvalidLocation;
 				return false;
 			}
-
-			const FHitResult* ResolvedHit = nullptr;
-			for (const FHitResult& Hit : GroundHits)
-			{
-				const AActor* const HitActor = Hit.GetActor();
-				const UPrimitiveComponent* const HitComp = Hit.GetComponent();
-				if (!Hit.bBlockingHit
-					|| (IsValid(HitActor) && HitActor->IsA<AIFStructure>())
-					|| (IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
-				{
-					continue;
-				}
-				ResolvedHit = &Hit;
-				break;
-			}
-			if (!ResolvedHit)
-			{
-				OutReason = EIFPlacementInvalidReason::InvalidLocation;
-				return false;
-			}
-			if (const UPrimitiveComponent* const HitComp = ResolvedHit->GetComponent();
+			if (const UPrimitiveComponent* const HitComp = ResolvedHit.GetComponent();
 				IsValid(HitComp) && HitComp->ComponentHasTag(TEXT("IF_NoBuildSurface")))
 			{
 				OutReason = EIFPlacementInvalidReason::InvalidLocation;
@@ -107,12 +145,12 @@ namespace IFBuildingSnapInternal
 				}
 			}
 
-			if (FMath::Abs(ResolvedHit->ImpactPoint.Z - Candidate.Location.Z) > MaxSnappedGroundDeltaCm)
+			if (FMath::Abs(ResolvedHit.ImpactPoint.Z - Candidate.Location.Z) > MaxSnappedGroundDeltaCm)
 			{
 				OutReason = EIFPlacementInvalidReason::InvalidLocation;
 				return false;
 			}
-			if (ResolvedHit->ImpactNormal.Z < MinGroundNormalZ)
+			if (ResolvedHit.ImpactNormal.Z < MinGroundNormalZ)
 			{
 				OutReason = EIFPlacementInvalidReason::SlopeTooSteep;
 				return false;
@@ -124,32 +162,71 @@ namespace IFBuildingSnapInternal
 		bool ValidateTerritoryAndFlag(
 			const FIFPlacementValidationContext& Context,
 			const AIFGameState* GS,
+			TArrayView<const AIFStructure* const> AllAliveStructures,
 			const TArray<FIFWorldCollisionBox>& CandBoxes,
 			AIFTerritory*& OutTerritory,
 			EIFPlacementInvalidReason& OutReason)
 		{
 			const UIFStructureDataAsset* const Data = Context.Data;
 			const uint8 BuilderTeamRaw = Context.BuilderTeamId.GetId();
+			const bool bIsKeep = (Data->StructureType == EIFStructureType::Keep);
 
 			AIFTerritory* Territory = nullptr;
+			bool bAllBoxesInOwnedTerritory = true;
 			for (const FIFWorldCollisionBox& Box : CandBoxes)
 			{
 				const FVector2D HorizHalf(Box.HalfExtent.X, Box.HalfExtent.Y);
 				AIFTerritory* const BoxTerr = GS->FindTerritoryContainingBox(Box.WorldCenter, HorizHalf, Box.WorldRotation.Yaw);
-				if (!IsValid(BoxTerr) || BoxTerr->GetGenericTeamId().GetId() != BuilderTeamRaw)
+				if (IsValid(BoxTerr) && IFTeamUtils::SolveAttitude(Context.BuilderTeamId, BoxTerr->GetGenericTeamId()) == ETeamAttitude::Hostile)
 				{
 					OutReason = EIFPlacementInvalidReason::OutsideOwnedTerritory;
 					return false;
 				}
+
+				if (!IsValid(BoxTerr) || BoxTerr->GetGenericTeamId().GetId() != BuilderTeamRaw)
+				{
+					if (bIsKeep)
+					{
+						OutReason = EIFPlacementInvalidReason::OutsideOwnedTerritory;
+						return false;
+					}
+					bAllBoxesInOwnedTerritory = false;
+					continue;
+				}
+
 				if (!IsValid(Territory))
 				{
 					Territory = BoxTerr;
 				}
 				else if (Territory != BoxTerr)
 				{
+					if (bIsKeep)
+					{
+						OutReason = EIFPlacementInvalidReason::OutsideOwnedTerritory;
+						return false;
+					}
+					bAllBoxesInOwnedTerritory = false;
+				}
+			}
+
+			// Non-Keep structures may be placed on open ground outside owned territories,
+			// but never inside hostile territory or within hostile proximity buffers.
+			if (!bIsKeep && !bAllBoxesInOwnedTerritory)
+			{
+				if (IsBoxNearHostileTerritory(GS, Context.BuilderTeamId, CandBoxes, EnemyTerritoryBufferCm)
+					|| IsBoxNearHostileStructure(AllAliveStructures, Context.BuilderTeamId, CandBoxes, EnemyStructureBufferCm))
+				{
 					OutReason = EIFPlacementInvalidReason::OutsideOwnedTerritory;
 					return false;
 				}
+				OutTerritory = nullptr;
+				return true;
+			}
+
+			if (!IsValid(Territory))
+			{
+				OutReason = EIFPlacementInvalidReason::OutsideOwnedTerritory;
+				return false;
 			}
 
 			const bool bRequirePresence = Context.bRequireHeroInTerritory || Territory->IsInitiallyNeutralTerritory();
@@ -159,7 +236,7 @@ namespace IFBuildingSnapInternal
 				return false;
 			}
 
-			if (Data->StructureType == EIFStructureType::Keep && Territory->HasActiveKeep())
+			if (bIsKeep && Territory->HasActiveKeep())
 			{
 				if (!IsValid(Context.RelocatingStructure)
 					|| !Context.RelocatingStructure->IsKeep()
@@ -400,12 +477,12 @@ namespace IFBuildingSnapInternal
 		}
 
 		AIFTerritory* Territory = nullptr;
-		if (!ValidateTerritoryAndFlag(Context, GS, Scratch.CandidateBoxes, Territory, OutReason))
+		if (!ValidateTerritoryAndFlag(Context, GS, AllAliveStructures, Scratch.CandidateBoxes, Territory, OutReason))
 		{
 			return false;
 		}
 
-		if (Context.Data->StructureType != EIFStructureType::Keep)
+		if (Context.Data->StructureType != EIFStructureType::Keep && IsValid(Territory))
 		{
 			const uint8 BuilderTeamRaw = Context.BuilderTeamId.GetId();
 			const AIFStructure* const TerrKeep = Territory->GetActiveKeep();

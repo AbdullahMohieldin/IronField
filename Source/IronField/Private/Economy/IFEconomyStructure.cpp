@@ -63,12 +63,18 @@ int32 AIFEconomyStructure::GetBaseYieldPerCycle() const
 	{
 		switch (GetStructureType())
 		{
-		case EIFStructureType::Farm:     return FMath::Max(1, Config->SupplyBayBaseSuppliesPerCycle);
-		case EIFStructureType::GoldMine: return FMath::Max(1, Config->PowerExtractorBasePowerPerCycle);
-		default:                         break;
+		case EIFStructureType::GoldMine:       return FMath::Max(1, Config->SupplyBayBaseSuppliesPerCycle);
+		case EIFStructureType::PowerExtractor: return FMath::Max(1, Config->PowerExtractorBasePowerPerCycle);
+		case EIFStructureType::Farm:           return FMath::Max(1, Config->FarmBaseFoodPerCycle);
+		default:                               break;
 		}
 	}
-	return (GeneratedResource == EIFResourceType::Power) ? 12 : 15;
+	switch (GeneratedResource)
+	{
+	case EIFResourceType::Power: return 12;
+	case EIFResourceType::Food:  return 18;
+	default:                     return 15;
+	}
 }
 
 int32 AIFEconomyStructure::GetEffectiveYieldPerCycle() const

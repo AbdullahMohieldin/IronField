@@ -1083,11 +1083,11 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 				}
 			}
 		}
-		else if (StructType == EIFStructureType::Farm)
+		else if (StructType == EIFStructureType::GoldMine)
 		{
 			++OutSnapshot.FriendlySupplyBayCount;
 		}
-		else if (StructType == EIFStructureType::GoldMine)
+		else if (StructType == EIFStructureType::PowerExtractor)
 		{
 			++OutSnapshot.FriendlyPowerExtractorCount;
 		}
@@ -1171,6 +1171,10 @@ void AIFCommanderAIController::BuildBoardSnapshot(
 		{
 			if (const AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(Char))
 			{
+				if (UnitChar->IsWorkerUnit())
+				{
+					continue;
+				}
 				++OutSnapshot.FriendlyCombatUnits;
 				switch (UnitChar->GetUnitRole())
 				{
