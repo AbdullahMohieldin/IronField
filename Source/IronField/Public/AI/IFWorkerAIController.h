@@ -1,8 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AIController.h"
-#include "GenericTeamAgentInterface.h"
+#include "AI/IFOrderableAIController.h"
 #include "IFWorkerAIController.generated.h"
 
 class AIFStructure;
@@ -17,17 +16,21 @@ enum class EIFWorkerAIState : uint8
 };
 
 /**
- * Isolated non-combatant builder AI controller. Zero actor tick; driven strictly by timers.
- * Automatically dispatches idle workers to nearby friendly structures needing construction or repair,
- * registers/unregisters with AIFStructure::ActiveWorkers on arrival/departure, and ignores Attack orders.
+ * Non-combatant builder AI controller inheriting AIFOrderableAIController.
+ * Uses UIFNavFilter_GroundOnly, staggered timers, a stuck-worker watchdog (repath then release),
+ * and deterministic ReleaseCurrentStructure() cleanup on exit/death/unpossess.
  */
 UCLASS()
-class IRONFIELD_API AIFWorkerAIController : public AAIController
+class IRONFIELD_API AIFWorkerAIController : public AIFOrderableAIController
 {
 	GENERATED_BODY()
 
 public:
 	AIFWorkerAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	virtual bool CanAcceptOrder(const FIFTacticalOrder& Order) const override;
+	virtual void ReceiveOrder(const FIFTacticalOrder& Order) override;
+	virtual FName GetCurrentAIStateName() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Worker|AI")
 	void OrderMoveToLocation(const FVector& Destination);
@@ -53,10 +56,12 @@ protected:
 
 private:
 	void SetWorkerState(EIFWorkerAIState NewState);
+	void OnExitState(EIFWorkerAIState OldState);
 	void ReleaseCurrentStructure();
 	void StartStateTimer();
 	void StopStateTimer();
 	void HandleStateTick();
+	void ResetWatchdog(const APawn* ControlledPawn);
 	void TryAutoDispatchToWorkSite();
 	bool IsWithinWorkReach(const AIFStructure& Target, const APawn& ControlledPawn) const;
 	void FaceStructure(const AIFStructure& Target, APawn& ControlledPawn) const;
@@ -66,6 +71,9 @@ private:
 
 	TWeakObjectPtr<AIFStructure> AssignedStructure;
 	FVector PendingMoveDestination = FVector::ZeroVector;
+	FVector LastPolledLocation = FVector::ZeroVector;
+	int32 StuckPollCount = 0;
+	bool bStuckRepathAttempted = false;
 	FTimerHandle StateTimerHandle;
 	bool bRegisteredAsActiveWorker = false;
 };

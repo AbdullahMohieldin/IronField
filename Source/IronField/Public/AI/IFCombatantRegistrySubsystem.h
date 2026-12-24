@@ -80,6 +80,7 @@ public:
 	void GetAllStructures(TArray<AIFStructure*>& OutStructures) const;
 	void GetCharactersForTeam(FGenericTeamId TeamId, TArray<AIFBaseCharacter*>& OutCharacters) const;
 	void GetAllCharacters(TArray<AIFBaseCharacter*>& OutCharacters) const;
+	void GetSiegeEnginesForTeam(FGenericTeamId TeamId, TArray<AIFSiegeEngine*>& OutSiegeEngines) const;
 	void GetBonusZones(TArray<AIFEconomyBonusZone*>& OutBonusZones) const;
 
 	bool FindNearestHostileForRole(

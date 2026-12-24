@@ -7,8 +7,7 @@
 
 class AActor;
 class AIFProjectile;
-class AIFSiegeRamAIController;
-class AIFSiegeTowerAIController;
+class AIFSiegeEngineAIController;
 class AIFUnitAIController;
 class AIFWorkerAIController;
 class UIFSiegeCrewComponent;
@@ -179,10 +178,7 @@ public:
 	AIFWorkerAIController* GetWorkerController() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
-	AIFSiegeRamAIController* GetSiegeRamController() const;
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
-	AIFSiegeTowerAIController* GetSiegeTowerController() const;
+	AIFSiegeEngineAIController* GetSiegeEngineController() const;
 
 	UIFSiegeCrewComponent* GetAssignedSiegeCrew() const { return AssignedSiegeCrew.Get(); }
 	void SetAssignedSiegeCrew(UIFSiegeCrewComponent* CrewComp);

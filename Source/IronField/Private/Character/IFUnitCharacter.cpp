@@ -2,8 +2,7 @@
 #include "Character/IFUnitMovementComponent.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
-#include "AI/IFSiegeRamAIController.h"
-#include "AI/IFSiegeTowerAIController.h"
+#include "AI/IFSiegeEngineAIController.h"
 #include "AI/IFUnitAIController.h"
 #include "Character/IFSiegeCrewComponent.h"
 #include "AI/IFUnitCrowdSubsystem.h"
@@ -549,14 +548,9 @@ AIFWorkerAIController* AIFUnitCharacter::GetWorkerController() const
 	return Cast<AIFWorkerAIController>(GetController());
 }
 
-AIFSiegeRamAIController* AIFUnitCharacter::GetSiegeRamController() const
+AIFSiegeEngineAIController* AIFUnitCharacter::GetSiegeEngineController() const
 {
-	return Cast<AIFSiegeRamAIController>(GetController());
-}
-
-AIFSiegeTowerAIController* AIFUnitCharacter::GetSiegeTowerController() const
-{
-	return Cast<AIFSiegeTowerAIController>(GetController());
+	return Cast<AIFSiegeEngineAIController>(GetController());
 }
 
 void AIFUnitCharacter::SetAssignedSiegeCrew(UIFSiegeCrewComponent* CrewComp)

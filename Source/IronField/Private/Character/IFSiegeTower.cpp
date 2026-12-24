@@ -1,14 +1,21 @@
 #include "Character/IFSiegeTower.h"
 
-#include "AI/IFSiegeTowerAIController.h"
+#include "AI/IFNavAreas.h"
+#include "AI/IFSiegeEngineAIController.h"
+#include "AI/IFUnitCrowdSubsystem.h"
 #include "AI/NavigationSystemBase.h"
 #include "Castle/IFStructure.h"
+#include "Character/IFBaseCharacter.h"
 #include "Character/IFSiegeCrewComponent.h"
 #include "Combat/IFProjectile.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/FloatingPawnMovement.h"
+#include "NavFilters/NavigationQueryFilter.h"
 #include "NavigationSystem.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -22,7 +29,7 @@ namespace
 AIFSiegeTower::AIFSiegeTower(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	AIControllerClass = AIFSiegeTowerAIController::StaticClass();
+	AIControllerClass = AIFSiegeEngineAIController::StaticClass();
 
 	SiegeRole = EIFUnitRole::SiegeTower;
 	MaxHealth = 1200.f;
@@ -99,17 +106,25 @@ void AIFSiegeTower::BeginPlay()
 	}
 }
 
+void AIFSiegeTower::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	StopRampNavReadyPoll();
+	Super::EndPlay(EndPlayReason);
+}
+
 void AIFSiegeTower::OnEngineDestroyed()
 {
 	bBridgeLowering = false;
+	StopRampNavReadyPoll();
 
-	if (AIFSiegeTowerAIController* const TowerAI = Cast<AIFSiegeTowerAIController>(GetController()))
+	if (AIFSiegeEngineAIController* const SiegeAI = Cast<AIFSiegeEngineAIController>(GetController()))
 	{
-		TowerAI->HandleTowerDied();
+		SiegeAI->HandleEngineDied();
 	}
 
 	if (bIsDocked)
 	{
+		DisplaceInfantryOffTower();
 		if (AIFStructure* const Wall = DockedWall.Get(); IsValid(Wall))
 		{
 			Wall->SetSiegeTowerAssaultDocked(false);
@@ -120,6 +135,7 @@ void AIFSiegeTower::OnEngineDestroyed()
 	}
 	else
 	{
+		DisplaceInfantryOffTower();
 		if (IsValid(BridgeMesh))
 		{
 			BridgeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -295,6 +311,148 @@ void AIFSiegeTower::UpdateBridgeDeployment(float DeltaSeconds)
 		}
 		// Activate walkable ramp/bridge collision & rebuild Dynamic Recast NavMesh once the bridge settles flush at Z = 450 cm.
 		SetRampWalkableCollisionEnabled(true);
+		StartRampNavReadyPoll();
+	}
+}
+
+void AIFSiegeTower::StartRampNavReadyPoll()
+{
+	bRampNavReadyBroadcast = false;
+	UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return;
+	}
+	if (const UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+	{
+		RampNavBaselineRevision = Crowd->GetNavigationRevision();
+	}
+	else
+	{
+		RampNavBaselineRevision = 0;
+	}
+
+	World->GetTimerManager().SetTimer(
+		RampNavReadyTimerHandle,
+		this,
+		&AIFSiegeTower::PollRampNavReady,
+		0.20f,
+		true,
+		0.20f);
+}
+
+void AIFSiegeTower::StopRampNavReadyPoll()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RampNavReadyTimerHandle);
+	}
+}
+
+void AIFSiegeTower::PollRampNavReady()
+{
+	if (bRampNavReadyBroadcast || !IsAlive() || !bIsDocked)
+	{
+		StopRampNavReadyPoll();
+		return;
+	}
+
+	UWorld* const World = GetWorld();
+	AIFStructure* const Wall = DockedWall.Get();
+	if (!IsValid(World) || !IsValid(Wall) || !Wall->IsStructureAlive())
+	{
+		StopRampNavReadyPoll();
+		return;
+	}
+
+	if (const UIFUnitCrowdSubsystem* const Crowd = World->GetSubsystem<UIFUnitCrowdSubsystem>())
+	{
+		if (Crowd->GetNavigationRevision() <= RampNavBaselineRevision)
+		{
+			return;
+		}
+	}
+
+	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const ANavigationData* const NavData = IsValid(NavSys) ? NavSys->GetDefaultNavDataInstance() : nullptr;
+	if (!IsValid(NavData))
+	{
+		return;
+	}
+
+	const FVector RampFootRaw = GetActorTransform().TransformPosition(FVector(-320.f, 0.f, 0.f));
+	const FVector WallDeckRaw = Wall->GetActorLocation() + FVector(0.f, 0.f, 450.f);
+	FNavLocation RampFootNav;
+	FNavLocation WallDeckNav;
+	const FSharedConstNavQueryFilter InfantryFilter = UNavigationQueryFilter::GetQueryFilter<UIFNavFilter_Infantry>(*NavData);
+	if (!NavData->ProjectPoint(RampFootRaw, RampFootNav, FVector(200.f, 200.f, 150.f), InfantryFilter)
+		|| !NavData->ProjectPoint(WallDeckRaw, WallDeckNav, FVector(200.f, 200.f, 150.f), InfantryFilter))
+	{
+		return;
+	}
+
+	FPathFindingQuery Query(this, *NavData, RampFootNav.Location, WallDeckNav.Location, InfantryFilter);
+	if (NavSys->TestPathSync(Query, EPathFindingMode::Regular))
+	{
+		bRampNavReadyBroadcast = true;
+		StopRampNavReadyPoll();
+		OnSiegeRampNavReady.Broadcast(this);
+	}
+}
+
+void AIFSiegeTower::DisplaceInfantryOffTower()
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return;
+	}
+
+	const FBox ExpandedBounds = GetComponentsBoundingBox(true).ExpandBy(FVector(80.f, 80.f, 140.f));
+	const float GroundZ = GetActorLocation().Z;
+	const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const ANavigationData* const NavData = IsValid(NavSys) ? NavSys->GetDefaultNavDataInstance() : nullptr;
+	const FSharedConstNavQueryFilter GroundFilter = IsValid(NavData)
+		? UNavigationQueryFilter::GetQueryFilter<UIFNavFilter_GroundOnly>(*NavData)
+		: nullptr;
+	const FVector RearDir = -GetActorForwardVector().GetSafeNormal2D();
+	const FVector SafeFallbackBase = GetActorLocation() + (RearDir.IsNearlyZero() ? FVector(-1.f, 0.f, 0.f) : RearDir) * 380.f;
+
+	for (TActorIterator<AIFBaseCharacter> It(World); It; ++It)
+	{
+		AIFBaseCharacter* const Character = *It;
+		if (!IsValid(Character) || !Character->IsAlive())
+		{
+			continue;
+		}
+
+		UCharacterMovementComponent* const MoveComp = Character->GetCharacterMovement();
+		const UPrimitiveComponent* const BasedComp = IsValid(MoveComp) ? Cast<UPrimitiveComponent>(MoveComp->GetMovementBaseObject()) : nullptr;
+		const bool bBasedOnTower = IsValid(BasedComp) && BasedComp->GetOwner() == this;
+		const FVector CharLoc = Character->GetActorLocation();
+		const bool bInsideRampBounds = ExpandedBounds.IsInside(CharLoc) && CharLoc.Z > GroundZ + 60.f;
+		if (!bBasedOnTower && !bInsideRampBounds)
+		{
+			continue;
+		}
+
+		FVector SafeLoc(CharLoc.X, CharLoc.Y, GroundZ + Character->GetSimpleCollisionHalfHeight() + 5.f);
+		if (IsValid(NavData))
+		{
+			FNavLocation Projected;
+			const FVector Probe = bInsideRampBounds ? SafeFallbackBase : FVector(CharLoc.X, CharLoc.Y, GroundZ);
+			if (NavData->ProjectPoint(Probe, Projected, FVector(300.f, 300.f, 150.f), GroundFilter))
+			{
+				SafeLoc = Projected.Location + FVector(0.f, 0.f, Character->GetSimpleCollisionHalfHeight() + 5.f);
+			}
+		}
+
+		if (IsValid(MoveComp))
+		{
+			MoveComp->StopMovementImmediately();
+			MoveComp->SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr));
+		}
+		Character->SetActorLocation(SafeLoc, false, nullptr, ETeleportType::TeleportPhysics);
 	}
 }
 

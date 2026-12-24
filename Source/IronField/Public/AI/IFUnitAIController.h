@@ -1,8 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/IFOrderableAIController.h"
 #include "AI/IFUnitCrowdSubsystem.h"
-#include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "TimerManager.h"
 #include "IFUnitAIController.generated.h"
@@ -24,22 +24,41 @@ enum class EIFUnitAIState : uint8
 	Dead
 };
 
+UENUM(BlueprintType)
+enum class EIFUnitFSMState : uint8
+{
+	IdleGuard,
+	MoveToSlot,
+	FollowLeader,
+	EngageTarget,
+	Dead
+};
+
 /**
- * Owns the unit's order, async path request, and combat state. Detour and Character Movement
- * handle steering and swept capsule movement for both teams.
+ * Unified zero-tick infantry/combat unit AI controller (covers regular units and Neutral Garrisons).
+ * Uses UCrowdFollowingComponent with UIFNavFilter_Infantry and a deterministic 5-state FSM
+ * (IdleGuard, MoveToSlot, FollowLeader, EngageTarget, Dead).
  */
 UCLASS()
-class IRONFIELD_API AIFUnitAIController : public AAIController
+class IRONFIELD_API AIFUnitAIController : public AIFOrderableAIController
 {
 	GENERATED_BODY()
 
 public:
 	AIFUnitAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	virtual bool CanAcceptOrder(const FIFTacticalOrder& Order) const override;
+	virtual void ReceiveOrder(const FIFTacticalOrder& Order) override;
+	virtual FName GetCurrentAIStateName() const override;
+
 	AIFUnitCharacter* GetUnit() const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
-	EIFUnitAIState GetUnitAIState() const { return CurrentState; }
+	EIFUnitFSMState GetFSMState() const { return FSMState; }
+
+	// Legacy state accessor preserved for Commander AI and RecruitmentSubsystem until migrated.
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
+	EIFUnitAIState GetUnitAIState() const;
 
 	FVector GetAssignedSlot() const;
 	AActor* GetCurrentCombatTarget() const { return CurrentTarget.Get(); }
@@ -54,7 +73,6 @@ public:
 	void ResumeFromSiegeCrew();
 	void HandleUnitDied();
 
-	virtual ETeamAttitude::Type GetTeamAttitudeTowards(const AActor& Other) const override;
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 
 protected:
@@ -71,8 +89,14 @@ private:
 		bool bProjected;
 	};
 
-	void EnterIdle();
-	void EnterEngaging(AActor* Target, bool bIsExplicitAttack);
+	void TransitionToState(EIFUnitFSMState NextState);
+	void OnExitState(EIFUnitFSMState State);
+	void OnEnterState(EIFUnitFSMState State);
+
+	void EnterIdleGuard();
+	void EnterMoveToSlot(const FVector& Destination, float FacingYaw, float CohesiveSpeedOverride, bool bProjectedSlot, bool bIsAttackMove, bool bIsReturning);
+	void EnterFollowLeader(AActor* LeaderActor, const FVector& LocalOffset);
+	void EnterEngageTarget(AActor* Target, bool bIsExplicitAttack);
 	void SetCombatTarget(AActor* Target);
 	void ResumePostCombatState();
 	void FinishAtCurrentPosition();
@@ -104,21 +128,31 @@ private:
 	FVector ComputeFollowWorldSlot(const AActor& Leader) const;
 	void IssueApproachMove(AActor& Target, AIFUnitCharacter& Unit);
 	const FIFUnitAITuningConfig& GetAITuning() const;
+	float GetIdleIntervalSeconds() const;
+	float GetCombatIntervalSeconds() const;
 	void ResetUnitSpeedToDefault();
 	void SetDesiredFacingYaw(float YawDegrees);
 	void RestoreMovementFacing();
-	uint32 GetNavigationRevision() const;
 
 	TWeakObjectPtr<AIFUnitCharacter> ControlledUnit;
-	TWeakObjectPtr<UIFUnitCrowdSubsystem> Crowd;
-	EIFUnitAIState CurrentState = EIFUnitAIState::Idle;
-	EIFUnitAIState ReturnState = EIFUnitAIState::Returning;
+	EIFUnitFSMState FSMState = EIFUnitFSMState::IdleGuard;
+	EIFUnitFSMState ReturnFSMState = EIFUnitFSMState::IdleGuard;
+	TOptional<EIFUnitFSMState> QueuedFSMState;
+	bool bIsTransitioning = false;
 
 	FVector AssignedSlot = FVector::ZeroVector;
 	float TargetFacingYaw = 0.f;
+	float CohesiveSpeedToApply = 0.f;
+	bool bSlotIsProjected = false;
+	bool bReturningToPost = false;
+	bool bAttackMove = false;
+	bool bResumeAttackMoveAfterCombat = false;
+
 	FVector SavedPostLocation = FVector::ZeroVector;
 	float SavedPostFacingYaw = 0.f;
 	FVector EngagementAnchor = FVector::ZeroVector;
+	float GuardAcquireRadiusCm = 0.f;
+	float GuardLeashRadiusCm = 0.f;
 
 	TWeakObjectPtr<AActor> FollowLeader;
 	FVector FollowLocalOffset = FVector::ZeroVector;
@@ -126,10 +160,12 @@ private:
 	FVector LastHeadingSampleLoc = FVector::ZeroVector;
 	float SmoothedLeaderHeadingYaw = 0.f;
 
+	TWeakObjectPtr<AActor> PendingCombatTarget;
 	TWeakObjectPtr<AActor> CurrentTarget;
 	FVector LastKnownTargetLocation = FVector::ZeroVector;
 	TOptional<FVector> LastApproachTargetLocation;
 	bool bExplicitAttackOrder = false;
+	bool bPendingExplicitAttack = false;
 	bool bAtAttackPosition = false;
 
 	TOptional<FTravelGoal> TravelGoal;
@@ -137,7 +173,6 @@ private:
 	FAIRequestID ActiveMoveRequestId = FAIRequestID::InvalidRequest;
 	uint32 PendingPathQueryId = INVALID_NAVQUERYID;
 	uint32 RequestedNavRevision = 0;
-	uint32 ActiveNavRevision = 0;
 	uint32 FailedNavRevision = 0;
 	FVector ActiveGoalLocation = FVector::ZeroVector;
 	float ActiveAcceptance = 0.f;

@@ -1,6 +1,8 @@
 #include "Economy/IFRecruitmentSubsystem.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFOrderTypes.h"
+#include "AI/IFSquadCommandSubsystem.h"
 #include "AI/IFUnitAIController.h"
 #include "AIController.h"
 #include "Castle/IFBarracksStructure.h"
@@ -1043,10 +1045,18 @@ AIFBaseCharacter* UIFRecruitmentSubsystem::SpawnRecruitedUnit(
 		const int32 SlotIdx = RallyCounter++;
 		FVector RallyLocation = FVector::ZeroVector;
 		float RallyFacingYaw = 0.f;
-		if (AIFUnitAIController* const UnitAI = UnitChar->GetUnitController();
-			IsValid(UnitAI) && ComputeNonOverlappingRallyPoint(Producer, *UnitChar, SlotIdx, RallyLocation, RallyFacingYaw))
+		if (ComputeNonOverlappingRallyPoint(Producer, *UnitChar, SlotIdx, RallyLocation, RallyFacingYaw))
 		{
-			UnitAI->ExecuteMoveOrder(RallyLocation, RallyFacingYaw);
+			if (UIFSquadCommandSubsystem* const SquadCmd = GetWorld() ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr; IsValid(SquadCmd))
+			{
+				FIFTacticalOrder RallyOrder;
+				RallyOrder.Source = EIFTacticalOrderSource::SystemAuto;
+				RallyOrder.Type = EIFOrderType::MoveTo;
+				RallyOrder.TargetLocation = RallyLocation;
+				RallyOrder.FacingYaw = RallyFacingYaw;
+				AActor* Recipient[1] = { UnitChar };
+				SquadCmd->DispatchOrder(FGenericTeamId(TeamId), Recipient, RallyOrder);
+			}
 		}
 	}
 	return SpawnedUnit;

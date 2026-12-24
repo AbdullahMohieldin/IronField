@@ -1,6 +1,8 @@
 #include "AI/IFWorkerAIController.h"
 
+#include "AI/IFAIDeveloperSettings.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFNavAreas.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
 #include "Engine/World.h"
@@ -10,30 +12,100 @@
 
 namespace
 {
-	constexpr float WorkerIdlePollSeconds = 0.5f;
 	constexpr float WorkerActivePollSeconds = 0.25f;
 	constexpr float WorkerMoveArrivalToleranceCm = 110.f;
 	constexpr float WorkerStandArrivalToleranceCm = 160.f;
 	constexpr float WorkerSurfaceArrivalToleranceCm = 200.f;
+	constexpr float WorkerStuckMoveThresholdCm = 25.f;
+	constexpr int32 WorkerStuckRepathPolls = 3;
+	constexpr int32 WorkerStuckReleasePolls = 6;
 }
 
 AIFWorkerAIController::AIFWorkerAIController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	PrimaryActorTick.bCanEverTick = false;
-	PrimaryActorTick.bStartWithTickEnabled = false;
+	DefaultNavigationFilterClass = UIFNavFilter_GroundOnly::StaticClass();
+}
+
+FName AIFWorkerAIController::GetCurrentAIStateName() const
+{
+	switch (WorkerState)
+	{
+	case EIFWorkerAIState::Idle:             return TEXT("Idle");
+	case EIFWorkerAIState::MovingToPoint:    return TEXT("MovingToPoint");
+	case EIFWorkerAIState::MovingToWorkSite: return TEXT("MovingToWorkSite");
+	case EIFWorkerAIState::Working:          return TEXT("Working");
+	default:                                 return NAME_None;
+	}
+}
+
+bool AIFWorkerAIController::CanAcceptOrder(const FIFTacticalOrder& Order) const
+{
+	const APawn* const ControlledPawn = GetPawn();
+	if (!IsValid(ControlledPawn))
+	{
+		return false;
+	}
+	if (const AIFBaseCharacter* const BaseChar = Cast<AIFBaseCharacter>(ControlledPawn);
+		IsValid(BaseChar) && !BaseChar->IsAlive())
+	{
+		return false;
+	}
+
+	switch (Order.Type)
+	{
+	case EIFOrderType::MoveTo:
+	case EIFOrderType::Stop:
+		return true;
+
+	case EIFOrderType::WorkStructure:
+	{
+		const AIFStructure* const Target = Cast<AIFStructure>(Order.TargetActor.Get());
+		return IsValid(Target) && (Target->NeedsAnyWorker() || Target->CanStartRepair());
+	}
+
+	default:
+		return false;
+	}
+}
+
+void AIFWorkerAIController::ReceiveOrder(const FIFTacticalOrder& Order)
+{
+	Super::ReceiveOrder(Order);
+
+	switch (Order.Type)
+	{
+	case EIFOrderType::MoveTo:
+		OrderMoveToLocation(Order.TargetLocation);
+		break;
+
+	case EIFOrderType::WorkStructure:
+		if (AIFStructure* const Target = Cast<AIFStructure>(Order.TargetActor.Get()))
+		{
+			if (!Target->NeedsAnyWorker() && Target->CanStartRepair())
+			{
+				Target->StartRepair();
+			}
+			OrderWorkOnStructure(Target);
+		}
+		break;
+
+	case EIFOrderType::Stop:
+		StopMovement();
+		ReleaseCurrentStructure();
+		SetWorkerState(EIFWorkerAIState::Idle);
+		break;
+
+	default:
+		break;
+	}
 }
 
 void AIFWorkerAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
-
-	if (const IGenericTeamAgentInterface* const TeamAgent = Cast<IGenericTeamAgentInterface>(InPawn))
-	{
-		SetGenericTeamId(TeamAgent->GetGenericTeamId());
-	}
-
-	SetWorkerState(EIFWorkerAIState::Idle);
+	WorkerState = EIFWorkerAIState::Idle;
+	ResetWatchdog(InPawn);
 	StartStateTimer();
 }
 
@@ -70,8 +142,10 @@ void AIFWorkerAIController::OrderMoveToLocation(const FVector& Destination)
 
 	ReleaseCurrentStructure();
 	PendingMoveDestination = Destination;
+	ResetWatchdog(ControlledPawn);
+	SyncNavigationRevision();
 	SetWorkerState(EIFWorkerAIState::MovingToPoint);
-	MoveToLocation(Destination, WorkerMoveArrivalToleranceCm * 0.5f, true, true, false, true);
+	MoveToLocation(Destination, WorkerMoveArrivalToleranceCm * 0.5f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
 }
 
 void AIFWorkerAIController::OrderWorkOnStructure(AIFStructure* TargetStructure)
@@ -99,6 +173,7 @@ void AIFWorkerAIController::OrderWorkOnStructure(AIFStructure* TargetStructure)
 			TargetStructure->RegisterActiveWorker(ControlledPawn);
 			bRegisteredAsActiveWorker = true;
 		}
+		ResetWatchdog(ControlledPawn);
 		SetWorkerState(EIFWorkerAIState::Working);
 		return;
 	}
@@ -109,9 +184,11 @@ void AIFWorkerAIController::OrderWorkOnStructure(AIFStructure* TargetStructure)
 		bRegisteredAsActiveWorker = false;
 	}
 
+	ResetWatchdog(ControlledPawn);
+	SyncNavigationRevision();
 	SetWorkerState(EIFWorkerAIState::MovingToWorkSite);
 	const FVector StandLoc = TargetStructure->GetWorkerStandLocation(ControlledPawn);
-	MoveToLocation(StandLoc, 60.f, true, true, false, true);
+	MoveToLocation(StandLoc, 60.f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
 }
 
 void AIFWorkerAIController::SetWorkerState(EIFWorkerAIState NewState)
@@ -120,8 +197,22 @@ void AIFWorkerAIController::SetWorkerState(EIFWorkerAIState NewState)
 	{
 		return;
 	}
+	OnExitState(WorkerState);
 	WorkerState = NewState;
 	StartStateTimer();
+}
+
+void AIFWorkerAIController::OnExitState(EIFWorkerAIState OldState)
+{
+	if (OldState == EIFWorkerAIState::Working)
+	{
+		ReleaseCurrentStructure();
+	}
+	else if (OldState == EIFWorkerAIState::MovingToWorkSite && AssignedStructure.IsValid())
+	{
+		// Keep AssignedStructure only when transitioning into Working; otherwise handled by caller.
+	}
+	ResetWatchdog(GetPawn());
 }
 
 void AIFWorkerAIController::ReleaseCurrentStructure()
@@ -137,25 +228,22 @@ void AIFWorkerAIController::ReleaseCurrentStructure()
 	AssignedStructure.Reset();
 }
 
+void AIFWorkerAIController::ResetWatchdog(const APawn* ControlledPawn)
+{
+	StuckPollCount = 0;
+	bStuckRepathAttempted = false;
+	LastPolledLocation = IsValid(ControlledPawn) ? ControlledPawn->GetActorLocation() : FVector::ZeroVector;
+}
+
 void AIFWorkerAIController::StartStateTimer()
 {
-	UWorld* const World = GetWorld();
-	if (!IsValid(World))
-	{
-		return;
-	}
-
+	const UIFAIDeveloperSettings* const Settings = UIFAIDeveloperSettings::Get();
+	const float IdleInterval = Settings ? FMath::Max(0.05f, Settings->IdleTickInterval) : 0.5f;
 	const float Interval = (WorkerState == EIFWorkerAIState::Idle)
-		? WorkerIdlePollSeconds
+		? IdleInterval
 		: WorkerActivePollSeconds;
 
-	World->GetTimerManager().SetTimer(
-		StateTimerHandle,
-		this,
-		&AIFWorkerAIController::HandleStateTick,
-		Interval,
-		true,
-		Interval);
+	SetStaggeredTimer(StateTimerHandle, this, &AIFWorkerAIController::HandleStateTick, Interval);
 }
 
 void AIFWorkerAIController::StopStateTimer()
@@ -183,6 +271,16 @@ void AIFWorkerAIController::HandleStateTick()
 		return;
 	}
 
+	const bool bNavChanged = HasNavigationRevisionChanged();
+	if (bNavChanged)
+	{
+		SyncNavigationRevision();
+	}
+
+	const FVector CurrentLoc = ControlledPawn->GetActorLocation();
+	const bool bMadeProgress = FVector::DistSquared2D(CurrentLoc, LastPolledLocation) >= FMath::Square(WorkerStuckMoveThresholdCm);
+	LastPolledLocation = CurrentLoc;
+
 	switch (WorkerState)
 	{
 	case EIFWorkerAIState::Idle:
@@ -190,10 +288,35 @@ void AIFWorkerAIController::HandleStateTick()
 		break;
 
 	case EIFWorkerAIState::MovingToPoint:
-		if (FVector::Dist2D(ControlledPawn->GetActorLocation(), PendingMoveDestination) <= WorkerMoveArrivalToleranceCm
-			|| GetMoveStatus() == EPathFollowingStatus::Idle)
+		if (FVector::Dist2D(CurrentLoc, PendingMoveDestination) <= WorkerMoveArrivalToleranceCm)
 		{
 			SetWorkerState(EIFWorkerAIState::Idle);
+			break;
+		}
+		if (bNavChanged)
+		{
+			StuckPollCount = 0;
+			MoveToLocation(PendingMoveDestination, WorkerMoveArrivalToleranceCm * 0.5f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
+			break;
+		}
+		if (!bMadeProgress || GetMoveStatus() == EPathFollowingStatus::Idle)
+		{
+			++StuckPollCount;
+			if (!bStuckRepathAttempted && StuckPollCount >= WorkerStuckRepathPolls)
+			{
+				bStuckRepathAttempted = true;
+				MoveToLocation(PendingMoveDestination, WorkerMoveArrivalToleranceCm * 0.5f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
+			}
+			else if (StuckPollCount >= WorkerStuckReleasePolls)
+			{
+				StopMovement();
+				SetWorkerState(EIFWorkerAIState::Idle);
+			}
+		}
+		else
+		{
+			StuckPollCount = 0;
+			bStuckRepathAttempted = false;
 		}
 		break;
 
@@ -216,10 +339,32 @@ void AIFWorkerAIController::HandleStateTick()
 			bRegisteredAsActiveWorker = true;
 			SetWorkerState(EIFWorkerAIState::Working);
 		}
-		else if (GetMoveStatus() == EPathFollowingStatus::Idle)
+		else if (bNavChanged)
 		{
+			StuckPollCount = 0;
 			const FVector StandLoc = Target->GetWorkerStandLocation(ControlledPawn);
-			MoveToLocation(StandLoc, 60.f, true, true, false, true);
+			MoveToLocation(StandLoc, 60.f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
+		}
+		else if (!bMadeProgress || GetMoveStatus() == EPathFollowingStatus::Idle)
+		{
+			++StuckPollCount;
+			if (!bStuckRepathAttempted && StuckPollCount >= WorkerStuckRepathPolls)
+			{
+				bStuckRepathAttempted = true;
+				const FVector StandLoc = Target->GetWorkerStandLocation(ControlledPawn);
+				MoveToLocation(StandLoc, 60.f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
+			}
+			else if (StuckPollCount >= WorkerStuckReleasePolls)
+			{
+				StopMovement();
+				ReleaseCurrentStructure();
+				SetWorkerState(EIFWorkerAIState::Idle);
+			}
+		}
+		else
+		{
+			StuckPollCount = 0;
+			bStuckRepathAttempted = false;
 		}
 		break;
 	}
@@ -243,6 +388,8 @@ void AIFWorkerAIController::HandleStateTick()
 		break;
 	}
 	}
+
+	DrawUnitDebugText();
 }
 
 void AIFWorkerAIController::TryAutoDispatchToWorkSite()

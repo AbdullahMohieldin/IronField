@@ -1,7 +1,8 @@
 #include "Castle/IFStructurePlacementService.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
-#include "AI/IFUnitAIController.h"
+#include "AI/IFOrderTypes.h"
+#include "AI/IFSquadCommandSubsystem.h"
 #include "Castle/IFBuildingSnapInternal.h"
 #include "Castle/IFBuildingSnapSolver.h"
 #include "Castle/IFPlacementGhost.h"
@@ -221,9 +222,15 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 
 		if (AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(Pawn))
 		{
-			if (AIFUnitAIController* const UnitAI = UnitChar->GetUnitController(); IsValid(UnitAI))
+			if (UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>(); IsValid(SquadCmd))
 			{
-				UnitAI->ExecuteMoveOrder(Request.DestinationFeet, Request.Yaw);
+				FIFTacticalOrder NudgeOrder;
+				NudgeOrder.Source = EIFTacticalOrderSource::SystemAuto;
+				NudgeOrder.Type = EIFOrderType::MoveTo;
+				NudgeOrder.TargetLocation = Request.DestinationFeet;
+				NudgeOrder.FacingYaw = Request.Yaw;
+				AActor* Recipient[1] = { UnitChar };
+				SquadCmd->DispatchOrder(TeamId, Recipient, NudgeOrder);
 			}
 		}
 	}
