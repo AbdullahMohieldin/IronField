@@ -4,7 +4,7 @@
 #include "Castle/IFStructure.h"
 #include "IFGuardTower.generated.h"
 
-class AIFTowerProjectile;
+class AIFProjectile;
 class USceneComponent;
 
 /**
@@ -23,6 +23,7 @@ public:
 	float GetAttackRange() const { return AttackRange; }
 
 protected:
+	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::GuardTower; }
 	virtual float GetRangeRingRadiusCm() const override { return AttackRange; }
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetPaths) const override;
@@ -48,7 +49,7 @@ protected:
 
 	/** Projectile Blueprint or C++ class spawned from MuzzlePoint when firing. */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Guard Tower|Combat")
-	TSubclassOf<AIFTowerProjectile> ProjectileClass;
+	TSubclassOf<AIFProjectile> ProjectileClass;
 
 private:
 	void StartFireTimer();

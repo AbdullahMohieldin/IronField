@@ -8,7 +8,6 @@
 
 class UBorder;
 class UButton;
-class UHorizontalBox;
 class UIFBuildCardWidget;
 class UIFStructureDataAsset;
 class UIFUIStyleDataAsset;
@@ -56,6 +55,7 @@ public:
 	FOnIFBuildPaletteStructureSelected OnStructureSelected;
 
 protected:
+	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI")
@@ -76,6 +76,34 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> VerdictPillText;
 
+	// Designer-authored category tabs in WBP_BuildPalette.
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> DefenseTabButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> DefenseTabFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> DefenseTabLabel;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> EconomyTabButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> EconomyTabFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> EconomyTabLabel;
+
+	UPROPERTY(meta = (BindWidget))
+	TObjectPtr<UButton> SiegeTabButton;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> SiegeTabFrame;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SiegeTabLabel;
+
 private:
 	UFUNCTION()
 	void HandleDefenseTabClicked();
@@ -89,7 +117,6 @@ private:
 	void HandleCardClicked(UIFStructureDataAsset* StructureData);
 	bool DoesOrderedListMatch(const TArray<TObjectPtr<UIFStructureDataAsset>>& Ordered) const;
 
-	void EnsureCategoryTabs();
 	void RebuildVisibleCategoryRow();
 	void RefreshCategoryTabVisuals() const;
 	static EIFBuildCategory GetStructureCategory(EIFStructureType StructureType);
@@ -103,38 +130,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UIFBuildCardWidget>> SpawnedCards;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UHorizontalBox> CategoryTabsRow;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UButton> DefenseTabButton;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UButton> EconomyTabButton;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UButton> SiegeTabButton;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> DefenseTabFrame;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> EconomyTabFrame;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> SiegeTabFrame;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> DefenseTabLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> EconomyTabLabel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> SiegeTabLabel;
-
 	TArray<TWeakObjectPtr<UIFStructureDataAsset>> PopulatedAssets;
 	TWeakObjectPtr<const UIFUIStyleDataAsset> CachedStyle;
 	EIFBuildCategory ActiveCategory = EIFBuildCategory::Defense;
-	bool bTabsInjected = false;
 };

@@ -6,6 +6,8 @@
 #include "Combat/IFTeamTypes.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/ScrollBox.h"
@@ -19,6 +21,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "Stats/IFHealthComponent.h"
+#include "UI/IFRecruitCardWidget.h"
 #include "UI/IFRecruitQueueChip.h"
 #include "UI/IFUIStyleDataAsset.h"
 
@@ -41,10 +44,6 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	InitBtn(DemolishStructureButton);
 	InitBtn(RepairStructureButton);
 	InitBtn(ToggleGateButton);
-	InitBtn(RecruitCombatUnitButton);
-	InitBtn(RecruitMarksmanUnitButton);
-	InitBtn(RecruitBruteUnitButton);
-	InitBtn(RecruitSiegeUnitButton);
 	InitBtn(CancelRecruitButton);
 	if (IsValid(CancelRecruitButton))
 	{
@@ -67,22 +66,6 @@ void UIFStructureActionBarWidget::NativeConstruct()
 	{
 		ToggleGateButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleToggleGateClicked);
 	}
-	if (IsValid(RecruitCombatUnitButton))
-	{
-		RecruitCombatUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked);
-	}
-	if (IsValid(RecruitMarksmanUnitButton))
-	{
-		RecruitMarksmanUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitMarksmanUnitClicked);
-	}
-	if (IsValid(RecruitBruteUnitButton))
-	{
-		RecruitBruteUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitBruteUnitClicked);
-	}
-	if (IsValid(RecruitSiegeUnitButton))
-	{
-		RecruitSiegeUnitButton->OnClicked.AddUniqueDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSiegeUnitClicked);
-	}
 }
 
 void UIFStructureActionBarWidget::NativeDestruct()
@@ -104,26 +87,18 @@ void UIFStructureActionBarWidget::NativeDestruct()
 	{
 		ToggleGateButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleToggleGateClicked);
 	}
-	if (IsValid(RecruitCombatUnitButton))
-	{
-		RecruitCombatUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked);
-	}
-	if (IsValid(RecruitMarksmanUnitButton))
-	{
-		RecruitMarksmanUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitMarksmanUnitClicked);
-	}
-	if (IsValid(RecruitBruteUnitButton))
-	{
-		RecruitBruteUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitBruteUnitClicked);
-	}
-	if (IsValid(RecruitSiegeUnitButton))
-	{
-		RecruitSiegeUnitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleRecruitSiegeUnitClicked);
-	}
 	if (IsValid(CancelRecruitButton))
 	{
 		CancelRecruitButton->OnClicked.RemoveDynamic(this, &UIFStructureActionBarWidget::HandleCancelRecruitClicked);
 	}
+	for (UIFRecruitCardWidget* const Card : RecruitCardPool)
+	{
+		if (IsValid(Card))
+		{
+			Card->OnRecruitCardClicked.Unbind();
+		}
+	}
+	RecruitCardPool.Reset();
 	for (UIFRecruitQueueChip* const Chip : QueueChipPool)
 	{
 		if (IsValid(Chip))
@@ -329,18 +304,15 @@ void UIFStructureActionBarWidget::ClearStructure()
 	{
 		RepairStructureButton->SetVisibility(ESlateVisibility::Collapsed);
 	}
-	UButton* const RecruitButtons[4] = {
-		RecruitCombatUnitButton.Get(),
-		RecruitMarksmanUnitButton.Get(),
-		RecruitBruteUnitButton.Get(),
-		RecruitSiegeUnitButton.Get()
-	};
-	for (int32 i = 0; i < 4; ++i)
+	if (IsValid(RecruitCardsBox))
 	{
-		BoundRecruitUnitIds[i] = NAME_None;
-		if (IsValid(RecruitButtons[i]))
+		RecruitCardsBox->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	for (UIFRecruitCardWidget* const Card : RecruitCardPool)
+	{
+		if (IsValid(Card))
 		{
-			RecruitButtons[i]->SetVisibility(ESlateVisibility::Collapsed);
+			Card->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
 	if (IsValid(RecruitQueueText))
@@ -391,19 +363,6 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 		RecruitQueueHeader->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
-	UButton* const RecruitButtons[4] = {
-		RecruitCombatUnitButton.Get(),
-		RecruitMarksmanUnitButton.Get(),
-		RecruitBruteUnitButton.Get(),
-		RecruitSiegeUnitButton.Get()
-	};
-	UTextBlock* const RecruitLabels[4] = {
-		RecruitCombatUnitLabel.Get(),
-		RecruitMarksmanUnitLabel.Get(),
-		RecruitBruteUnitLabel.Get(),
-		RecruitSiegeUnitLabel.Get()
-	};
-
 	if (IsValid(RecruitQueueText))
 	{
 		RecruitQueueText->SetVisibility(bShowCombatUnitRecruit ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -416,17 +375,20 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 	if (!bShowCombatUnitRecruit)
 	{
 		RefreshQueuedSlots(nullptr, nullptr);
+		if (IsValid(RecruitCardsBox))
+		{
+			RecruitCardsBox->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		for (UIFRecruitCardWidget* const Card : RecruitCardPool)
+		{
+			if (IsValid(Card))
+			{
+				Card->SetVisibility(ESlateVisibility::Collapsed);
+			}
+		}
 		if (IsValid(CancelRecruitButton))
 		{
 			CancelRecruitButton->SetVisibility(ESlateVisibility::Collapsed);
-		}
-		for (int32 i = 0; i < 4; ++i)
-		{
-			BoundRecruitUnitIds[i] = NAME_None;
-			if (IsValid(RecruitButtons[i]))
-			{
-				RecruitButtons[i]->SetVisibility(ESlateVisibility::Collapsed);
-			}
 		}
 		return;
 	}
@@ -447,121 +409,28 @@ void UIFStructureActionBarWidget::RefreshRecruitmentStatus()
 	const int32 BalanceSupplies = IsValid(Economy) ? Economy->GetBalance(TeamId, EIFResourceType::Supplies) : 0;
 	const int32 BalancePower = IsValid(Economy) ? Economy->GetBalance(TeamId, EIFResourceType::Power) : 0;
 
-	UImage* const RecruitIcons[4] = {
-		RecruitIcon0.Get(), RecruitIcon1.Get(), RecruitIcon2.Get(), RecruitIcon3.Get()
-	};
-	UBorder* const RecruitFrames[4] = {
-		RecruitFrame0.Get(), RecruitFrame1.Get(), RecruitFrame2.Get(), RecruitFrame3.Get()
-	};
-	UBorder* const RecruitOutlines[4] = {
-		RecruitOutline0.Get(), RecruitOutline1.Get(), RecruitOutline2.Get(), RecruitOutline3.Get()
-	};
-	UTextBlock* const RecruitSuppliesTexts[4] = {
-		RecruitSuppliesCost0.Get(), RecruitSuppliesCost1.Get(), RecruitSuppliesCost2.Get(), RecruitSuppliesCost3.Get()
-	};
-	UTextBlock* const RecruitPowerTexts[4] = {
-		RecruitPowerCost0.Get(), RecruitPowerCost1.Get(), RecruitPowerCost2.Get(), RecruitPowerCost3.Get()
-	};
-
-	for (int32 i = 0; i < 4; ++i)
+	if (IsValid(RecruitCardsBox) && RecruitCardClass)
 	{
-		if (i < AvailableDefs.Num())
+		RecruitCardsBox->SetVisibility(AvailableDefs.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		for (int32 i = 0; i < AvailableDefs.Num(); ++i)
 		{
+			UIFRecruitCardWidget* const Card = AcquireRecruitCard(i);
+			if (!IsValid(Card))
+			{
+				continue;
+			}
 			const FIFUnitProductionDefinition& Def = AvailableDefs[i];
-			BoundRecruitUnitIds[i] = Def.UnitId;
-
 			const int32 SuppliesShortfall = FMath::Max(0, Def.Cost.Supplies - BalanceSupplies);
 			const int32 PowerShortfall = FMath::Max(0, Def.Cost.Power - BalancePower);
-			const bool bAffordable = (SuppliesShortfall == 0 && PowerShortfall == 0);
-			const float ContentOpacity = bAffordable ? 1.f : 0.55f;
-
-			if (IsValid(RecruitButtons[i]))
-			{
-				RecruitButtons[i]->SetVisibility(ESlateVisibility::Visible);
-				RecruitButtons[i]->SetIsEnabled(true);
-
-				FString ShortfallLabel;
-				if (SuppliesShortfall > 0)
-				{
-					ShortfallLabel = FString::Printf(TEXT("Need %d Supplies"), SuppliesShortfall);
-				}
-				if (PowerShortfall > 0)
-				{
-					if (!ShortfallLabel.IsEmpty())
-					{
-						ShortfallLabel.Append(TEXT(", "));
-					}
-					ShortfallLabel.Append(FString::Printf(TEXT("Need %d Power"), PowerShortfall));
-				}
-				RecruitButtons[i]->SetToolTipText(
-					ShortfallLabel.IsEmpty() ? FText::GetEmpty() : FText::FromString(ShortfallLabel));
-			}
-
-			if (IsValid(RecruitLabels[i]))
-			{
-				const FString ConciseName = Def.DisplayName.IsEmpty()
-					? Def.UnitId.ToString()
-					: Def.DisplayName.ToString();
-				RecruitLabels[i]->SetText(FText::FromString(ConciseName));
-				RecruitLabels[i]->SetRenderOpacity(ContentOpacity);
-				if (IsValid(Style))
-				{
-					RecruitLabels[i]->SetFont(Style->MakeSansFont(TEXT("SemiBold"), 10.f, 0));
-					RecruitLabels[i]->SetColorAndOpacity(FLinearColor::White);
-				}
-			}
-
-			if (IsValid(Style))
-			{
-				if (IsValid(RecruitIcons[i]))
-				{
-					if (UTexture2D* const RoleIcon = Style->GetRoleIcon(Def.UnitRole); IsValid(RoleIcon))
-					{
-						RecruitIcons[i]->SetBrushFromTexture(RoleIcon, false);
-						RecruitIcons[i]->SetVisibility(ESlateVisibility::HitTestInvisible);
-					}
-					else
-					{
-						RecruitIcons[i]->SetVisibility(ESlateVisibility::Collapsed);
-					}
-					RecruitIcons[i]->SetColorAndOpacity(FLinearColor::White);
-					RecruitIcons[i]->SetRenderOpacity(ContentOpacity);
-				}
-				if (IsValid(RecruitFrames[i]))
-				{
-					RecruitFrames[i]->SetBrush(Style->MakeRoundedBrush(
-						bAffordable ? Style->SurfaceIronElevated : Style->SurfaceDisabled, FLinearColor::Transparent));
-				}
-				if (IsValid(RecruitOutlines[i]))
-				{
-					RecruitOutlines[i]->SetBrush(Style->MakeRoundedBrush(FLinearColor::Transparent, Style->BorderIronSubtle));
-				}
-				if (IsValid(RecruitSuppliesTexts[i]))
-				{
-					RecruitSuppliesTexts[i]->SetVisibility(Def.Cost.Supplies > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-					RecruitSuppliesTexts[i]->SetText(FText::FromString(FString::Printf(TEXT("%dS"), Def.Cost.Supplies)));
-					RecruitSuppliesTexts[i]->SetFont(Style->MakeSansFont(TEXT("SemiBold"), 9.5f, 0));
-					RecruitSuppliesTexts[i]->SetColorAndOpacity(FSlateColor(
-						SuppliesShortfall > 0 ? Style->NetNegativeColor : FLinearColor::White));
-					RecruitSuppliesTexts[i]->SetRenderOpacity(1.f);
-				}
-				if (IsValid(RecruitPowerTexts[i]))
-				{
-					RecruitPowerTexts[i]->SetVisibility(Def.Cost.Power > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-					RecruitPowerTexts[i]->SetText(FText::FromString(FString::Printf(TEXT("%dP"), Def.Cost.Power)));
-					RecruitPowerTexts[i]->SetFont(Style->MakeSansFont(TEXT("SemiBold"), 9.5f, 0));
-					RecruitPowerTexts[i]->SetColorAndOpacity(FSlateColor(
-						PowerShortfall > 0 ? Style->NetNegativeColor : FLinearColor::White));
-					RecruitPowerTexts[i]->SetRenderOpacity(1.f);
-				}
-			}
+			Card->SetupCard(Def, Style);
+			Card->SetAffordability(SuppliesShortfall == 0 && PowerShortfall == 0, SuppliesShortfall, PowerShortfall);
+			Card->SetVisibility(ESlateVisibility::Visible);
 		}
-		else
+		for (int32 HiddenIdx = AvailableDefs.Num(); HiddenIdx < RecruitCardPool.Num(); ++HiddenIdx)
 		{
-			BoundRecruitUnitIds[i] = NAME_None;
-			if (IsValid(RecruitButtons[i]))
+			if (UIFRecruitCardWidget* const HiddenCard = RecruitCardPool[HiddenIdx]; IsValid(HiddenCard))
 			{
-				RecruitButtons[i]->SetVisibility(ESlateVisibility::Collapsed);
+				HiddenCard->SetVisibility(ESlateVisibility::Collapsed);
 			}
 		}
 	}
@@ -739,35 +608,6 @@ void UIFStructureActionBarWidget::HandleToggleGateClicked()
 	ReturnFocusToViewport();
 }
 
-void UIFStructureActionBarWidget::DispatchRecruitSlot(int32 SlotIndex)
-{
-	if (SlotIndex >= 0 && SlotIndex < 4 && !BoundRecruitUnitIds[SlotIndex].IsNone())
-	{
-		OnRecruitUnitRequested.ExecuteIfBound(BoundRecruitUnitIds[SlotIndex]);
-	}
-	ReturnFocusToViewport();
-}
-
-void UIFStructureActionBarWidget::HandleRecruitCombatUnitClicked()
-{
-	DispatchRecruitSlot(0);
-}
-
-void UIFStructureActionBarWidget::HandleRecruitMarksmanUnitClicked()
-{
-	DispatchRecruitSlot(1);
-}
-
-void UIFStructureActionBarWidget::HandleRecruitBruteUnitClicked()
-{
-	DispatchRecruitSlot(2);
-}
-
-void UIFStructureActionBarWidget::HandleRecruitSiegeUnitClicked()
-{
-	DispatchRecruitSlot(3);
-}
-
 void UIFStructureActionBarWidget::RefreshQueuedSlots(const UIFRecruitmentSubsystem* Recruit, const AIFStructure* Structure)
 {
 	if (!IsValid(RecruitQueuedSlots))
@@ -825,6 +665,44 @@ void UIFStructureActionBarWidget::RefreshQueuedSlots(const UIFRecruitmentSubsyst
 	}
 }
 
+void UIFStructureActionBarWidget::HandleRecruitCardClicked(FName UnitId)
+{
+	if (!UnitId.IsNone())
+	{
+		OnRecruitUnitRequested.ExecuteIfBound(UnitId);
+	}
+	ReturnFocusToViewport();
+}
+
+UIFRecruitCardWidget* UIFStructureActionBarWidget::AcquireRecruitCard(int32 PoolIndex)
+{
+	if (RecruitCardPool.IsValidIndex(PoolIndex))
+	{
+		return RecruitCardPool[PoolIndex];
+	}
+
+	if (!RecruitCardClass || !IsValid(RecruitCardsBox))
+	{
+		return nullptr;
+	}
+
+	UIFRecruitCardWidget* const Card = CreateWidget<UIFRecruitCardWidget>(this, RecruitCardClass);
+	if (!IsValid(Card))
+	{
+		return nullptr;
+	}
+
+	Card->OnRecruitCardClicked.BindUObject(this, &UIFStructureActionBarWidget::HandleRecruitCardClicked);
+	if (UHorizontalBoxSlot* const CardSlot = Cast<UHorizontalBoxSlot>(RecruitCardsBox->AddChild(Card)))
+	{
+		CardSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+		CardSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	RecruitCardPool.Add(Card);
+	return Card;
+}
+
 UIFRecruitQueueChip* UIFStructureActionBarWidget::AcquireQueueChip(int32 PoolIndex)
 {
 	if (QueueChipPool.IsValidIndex(PoolIndex))
@@ -855,11 +733,15 @@ UIFRecruitQueueChip* UIFStructureActionBarWidget::AcquireQueueChip(int32 PoolInd
 
 void UIFStructureActionBarWidget::HandleCancelRecruitClicked()
 {
-	if (UWorld* const World = GetWorld())
+	AIFStructure* const Structure = BoundStructure.Get();
+	if (IsValid(Structure))
 	{
-		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
+		if (UWorld* const World = GetWorld())
 		{
-			Recruit->CancelActiveRecruitment(IFTeamUtils::GetActorTeamId(GetOwningPlayerPawn()).GetId(), BoundStructure.Get());
+			if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
+			{
+				Recruit->CancelActiveRecruitment(Structure->GetGenericTeamId().GetId(), Structure);
+			}
 		}
 	}
 	ReturnFocusToViewport();
@@ -867,11 +749,15 @@ void UIFStructureActionBarWidget::HandleCancelRecruitClicked()
 
 void UIFStructureActionBarWidget::HandleCancelQueuedRecruitClicked(int32 EntryId)
 {
-	if (const UWorld* const World = GetWorld())
+	AIFStructure* const Structure = BoundStructure.Get();
+	if (IsValid(Structure))
 	{
-		if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
+		if (const UWorld* const World = GetWorld())
 		{
-			Recruit->CancelRecruitment(IFTeamUtils::GetActorTeamId(GetOwningPlayerPawn()).GetId(), BoundStructure.Get(), EntryId);
+			if (UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>())
+			{
+				Recruit->CancelRecruitment(Structure->GetGenericTeamId().GetId(), Structure, EntryId);
+			}
 		}
 	}
 	ReturnFocusToViewport();

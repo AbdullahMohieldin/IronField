@@ -1,6 +1,5 @@
 #include "Castle/IFPlacementGhost.h"
 
-#include "Castle/IFBuildingComponent.h"
 #include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Components/DecalComponent.h"
@@ -12,11 +11,8 @@
 
 AIFPlacementGhost::AIFPlacementGhost()
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = false;
 	PrimaryActorTick.bStartWithTickEnabled = false;
-	PrimaryActorTick.bTickEvenWhenPaused = false;
-	// Run after AIFTacticalCameraRig pans/zooms so the ghost never lags 1 frame behind the camera.
-	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 
 	GhostRoot = CreateDefaultSubobject<USceneComponent>(TEXT("GhostRoot"));
 	SetRootComponent(GhostRoot);
@@ -45,11 +41,6 @@ AIFPlacementGhost::AIFPlacementGhost()
 	RangeRingPreviewDecal->SetVisibility(false);
 
 	SetActorHiddenInGame(true);
-}
-
-void AIFPlacementGhost::SetOwningBuildingComponent(UIFBuildingComponent* InOwnerComponent)
-{
-	OwningBuildingComponent = InOwnerComponent;
 }
 
 void AIFPlacementGhost::BeginPreview(
@@ -122,17 +113,13 @@ void AIFPlacementGhost::BeginPreview(
 		RangeRingMID,
 		LastRangeRingSourceMat);
 
-	bPreviewActive = true;
 	SetActorHiddenInGame(false);
-	SetActorTickEnabled(true);
 }
 
 void AIFPlacementGhost::EndPreview()
 {
-	bPreviewActive = false;
 	bHasAppliedTransform = false;
 	bHasAppliedMaterial = false;
-	SetActorTickEnabled(false);
 	SetActorHiddenInGame(true);
 
 	if (IsValid(PrimaryPreviewMesh))
@@ -185,25 +172,5 @@ void AIFPlacementGhost::UpdatePreviewTransformAndValidity(const FVector& WorldLo
 				PrimaryPreviewMesh->SetMaterial(MatIdx, Mat);
 			}
 		}
-	}
-}
-
-void AIFPlacementGhost::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-
-	if (!bPreviewActive)
-	{
-		SetActorTickEnabled(false);
-		return;
-	}
-
-	if (UIFBuildingComponent* const Building = OwningBuildingComponent.Get())
-	{
-		Building->UpdatePlacementPreview();
-	}
-	else
-	{
-		EndPreview();
 	}
 }

@@ -33,10 +33,6 @@
 
 namespace
 {
-	const FName TagStructureGateDoorway(TEXT("GateDoorway"));
-	const FName TagStructureWalkableDeck(TEXT("WalkableDeck"));
-	const FName TagStructureWalkableRamp(TEXT("WalkableRamp"));
-
 	bool IsWalkableDecalStructure(EIFStructureType Type)
 	{
 		return Type == EIFStructureType::WallSegment
@@ -51,15 +47,15 @@ EIFCollisionRole AIFStructure::ResolveCollisionBoxRole(const UBoxComponent* Box)
 	{
 		return EIFCollisionRole::SolidUnwalkable;
 	}
-	if (Box->ComponentHasTag(TagStructureGateDoorway))
+	if (Box->ComponentHasTag(IFStructureTags::GateDoorway))
 	{
 		return EIFCollisionRole::GateDoorway;
 	}
-	if (Box->ComponentHasTag(TagStructureWalkableDeck))
+	if (Box->ComponentHasTag(IFStructureTags::WalkableDeck))
 	{
 		return EIFCollisionRole::WalkableDeck;
 	}
-	if (Box->ComponentHasTag(TagStructureWalkableRamp))
+	if (Box->ComponentHasTag(IFStructureTags::WalkableRamp))
 	{
 		return EIFCollisionRole::WalkableRamp;
 	}
@@ -209,7 +205,7 @@ void AIFStructure::BeginPlay()
 
 	if (IsValid(InitialSupportWall) && InitialSupportWall != this)
 	{
-		SetSupportWall(InitialSupportWall);
+		SetHostStructure(InitialSupportWall);
 	}
 
 	if (IsUnderConstruction())
@@ -220,7 +216,6 @@ void AIFStructure::BeginPlay()
 	if (IsStructureActive())
 	{
 		OnStructureActivated();
-		ScheduleStartingWorkersIfNeeded();
 	}
 
 	if (IsStructureAlive())
@@ -241,7 +236,6 @@ void AIFStructure::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	ActiveWorkers.Reset();
 	if (UWorld* const World = GetWorld())
 	{
-		World->GetTimerManager().ClearTimer(StartingWorkersTimerHandle);
 		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
 		{
 			Registry->UnregisterStructure(this);
@@ -354,24 +348,6 @@ float AIFStructure::GetHorizontalSurfaceDistance(const FVector& FromLocation) co
 	return FVector::Dist2D(FromLocation, ClosestPoint);
 }
 
-void AIFStructure::ComputeWorldCollisionBoxes(
-	const UIFStructureDataAsset* Data,
-	const FVector& Location,
-	float YawDeg,
-	TArray<FIFWorldCollisionBox>& OutBoxes)
-{
-	IFStructureBounds::ComputeWorldCollisionBoxes(Data, Location, YawDeg, OutBoxes);
-}
-
-void AIFStructure::ComputeWorldConnectors(
-	const UIFStructureDataAsset* Data,
-	const FVector& Location,
-	float YawDeg,
-	TArray<FIFWorldConnector>& OutWorldConnectors)
-{
-	IFStructureBounds::ComputeWorldConnectors(Data, Location, YawDeg, OutWorldConnectors);
-}
-
 void AIFStructure::GetWorldCollisionBoxes(TArray<FIFWorldCollisionBox>& OutBoxes) const
 {
 	if (!CachedWorldBoxes.IsEmpty())
@@ -453,11 +429,6 @@ void AIFStructure::SetHostStructure(AIFStructure* InHost)
 	}
 }
 
-void AIFStructure::SetSupportWall(AIFStructure* InSupportWall)
-{
-	SetHostStructure(InSupportWall);
-}
-
 void AIFStructure::ClearAttachedDependents()
 {
 	TArray<TWeakObjectPtr<AIFStructure>> DependentsCopy = MoveTemp(DependentAttachedStructures);
@@ -524,6 +495,8 @@ void AIFStructure::RelocateStructure(const FVector& NewLocation, float NewYaw, A
 	{
 		return;
 	}
+
+	ClearAttachedDependents();
 
 	if (IsValid(StructureMesh))
 	{

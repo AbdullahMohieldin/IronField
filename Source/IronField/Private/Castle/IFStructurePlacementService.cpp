@@ -65,7 +65,7 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 	}
 
 	TArray<FIFWorldCollisionBox> CandidateBoxes;
-	AIFStructure::ComputeWorldCollisionBoxes(StructureData, Location, YawDegrees, CandidateBoxes);
+	IFStructureBounds::ComputeWorldCollisionBoxes(StructureData, Location, YawDegrees, CandidateBoxes);
 	if (CandidateBoxes.IsEmpty())
 	{
 		return;
@@ -254,10 +254,10 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 	}
 
 	AIFTerritory* ValidTerritory = Request.PreValidatedTerritory;
-	if (!IsValid(ValidTerritory))
+	if (!Request.bSkipValidation)
 	{
 		const AActor* ResolvedGroundActor = Request.GroundActor;
-		const UPrimitiveComponent* ResolvedGroundComponent = nullptr;
+		const UPrimitiveComponent* ResolvedGroundComponent = Request.GroundComponent;
 		FVector ResolvedGroundNormal = Request.GroundNormal;
 		if (!IsValid(ResolvedGroundActor) && !CandidateSnap->bSnapped)
 		{
@@ -282,8 +282,7 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 			World,
 			Request.TeamId,
 			nullptr,
-			Scratch.AllAliveStructures,
-			Scratch.FriendlyStructures);
+			Scratch);
 
 		FIFPlacementValidationContext ValidationCtx;
 		ValidationCtx.World = World;
@@ -295,7 +294,6 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 		ValidationCtx.GroundNormal = ResolvedGroundNormal;
 		ValidationCtx.MaxPlacementSlopeDegrees = Request.MaxPlacementSlopeDegrees;
 		ValidationCtx.BuilderTeamId = Request.TeamId;
-		ValidationCtx.bRequireHeroInTerritory = Request.bRequireHeroInTerritory;
 		ValidationCtx.RelocatingStructure = nullptr;
 		ValidationCtx.PlacementGhost = Request.PlacementGhost;
 
@@ -364,20 +362,16 @@ AIFStructure* FIFStructurePlacementService::TryPlaceStructureForTeam(
 		return nullptr;
 	}
 
-	// InitializeStructure and SetHostStructure/SetSupportWall must run before FinishSpawning because AIFStructure::BeginPlay reads data, team, and territory.
+	// InitializeStructure and SetHostStructure must run before FinishSpawning because AIFStructure::BeginPlay reads data, team, and territory.
 	NewStructure->InitializeStructure(StructureData, Request.TeamId, ValidTerritory, true);
 	AIFStructure* const ResolvedHost = IsValid(Request.HostStructure)
 		? Request.HostStructure
 		: CandidateSnap->HostStructure.Get();
 	if (IsValid(ResolvedHost) && !IsValid(SwappedWall))
 	{
-		if (StructureData->StructureType == EIFStructureType::WallStairs)
+		if (StructureData->StructureType == EIFStructureType::WallStairs || IsValid(Request.HostStructure))
 		{
-			NewStructure->SetSupportWall(ResolvedHost);
-		}
-		else if (IsValid(Request.HostStructure))
-		{
-			NewStructure->SetHostStructure(Request.HostStructure);
+			NewStructure->SetHostStructure(ResolvedHost);
 		}
 	}
 	NudgeFriendlyPawnsOutOfFootprint(World, Request.TeamId, StructureData, CandidateSnap->Location, CandidateSnap->YawDegrees, Request.PlayerPawn);

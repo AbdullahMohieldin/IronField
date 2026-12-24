@@ -7,6 +7,7 @@
 #include "GenericTeamAgentInterface.h"
 
 class AActor;
+class AIFEconomyBonusZone;
 class AIFPlacementGhost;
 class AIFStructure;
 class AIFTerritory;
@@ -16,6 +17,8 @@ class UWorld;
 
 struct IRONFIELD_API FIFSnapSolverScratch
 {
+	TArray<AIFStructure*> AllStructuresQuery;
+	TArray<AIFEconomyBonusZone*> BonusZonesQuery;
 	TArray<const AIFStructure*> AllAliveStructures;
 	TArray<const AIFStructure*> FriendlyStructures;
 	TArray<FIFWorldCollisionBox> CandidateBoxes;
@@ -51,7 +54,6 @@ struct IRONFIELD_API FIFPlacementValidationContext
 	FVector GroundNormal = FVector::UpVector;
 	float MaxPlacementSlopeDegrees = 25.f;
 	FGenericTeamId BuilderTeamId = FGenericTeamId::NoTeam;
-	bool bRequireHeroInTerritory = false;
 	const AIFStructure* RelocatingStructure = nullptr;
 	const AIFPlacementGhost* PlacementGhost = nullptr;
 };
@@ -62,6 +64,13 @@ struct IRONFIELD_API FIFPlacementValidationContext
 class IRONFIELD_API FIFBuildingSnapSolver
 {
 public:
+	static void GatherAliveStructures(
+		const UWorld* World,
+		FGenericTeamId BuilderTeamId,
+		const AIFStructure* IgnoredStructure,
+		FIFSnapSolverScratch& Scratch);
+
+	// Compatibility overload for legacy IFCommanderBaseBuilder until the AI rebuild removes it.
 	static void GatherAliveStructures(
 		const UWorld* World,
 		FGenericTeamId BuilderTeamId,

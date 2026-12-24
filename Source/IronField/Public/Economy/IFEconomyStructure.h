@@ -46,33 +46,9 @@ protected:
 	EIFResourceType GeneratedResource = EIFResourceType::Supplies;
 
 	/** Active yield multiplier from an overlapping matching Bonus Pad (1.0 = no bonus pad). */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Economy|Structure")
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Economy|Structure")
 	float BonusZoneMultiplier = 1.f;
 
 private:
 	void NotifyEconomyNetRatesChanged() const;
-};
-
-UCLASS()
-class IRONFIELD_API AIFFarmStructure : public AIFEconomyStructure
-{
-	GENERATED_BODY()
-
-public:
-	AIFFarmStructure();
-
-protected:
-	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::GoldMine; }
-};
-
-UCLASS()
-class IRONFIELD_API AIFGoldMineStructure : public AIFEconomyStructure
-{
-	GENERATED_BODY()
-
-public:
-	AIFGoldMineStructure();
-
-protected:
-	virtual EIFStructureType GetDefaultStructureType() const override { return EIFStructureType::PowerExtractor; }
 };

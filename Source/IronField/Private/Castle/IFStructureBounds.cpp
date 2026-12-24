@@ -19,11 +19,7 @@ namespace IFStructureBounds
 {
 	namespace
 	{
-		const FName TagGateDoorway(TEXT("GateDoorway"));
-		const FName TagWalkableDeck(TEXT("WalkableDeck"));
-		const FName TagWalkableRamp(TEXT("WalkableRamp"));
 		const FName NameInteractionBox(TEXT("InteractionBox"));
-		const FName NameSelectionRing(TEXT("SelectionRing"));
 
 		TMap<TWeakObjectPtr<const UClass>, FIFStructureBlueprintLayout> GBlueprintLayoutCache;
 
@@ -77,15 +73,15 @@ namespace IFStructureBounds
 			Entry.LocalCenter = Box->GetRelativeLocation();
 			Entry.HalfExtent = Box->GetUnscaledBoxExtent();
 			Entry.LocalRotation = Box->GetRelativeRotation();
-			if (Box->ComponentHasTag(TagGateDoorway))
+			if (Box->ComponentHasTag(IFStructureTags::GateDoorway))
 			{
 				Entry.Role = EIFCollisionRole::GateDoorway;
 			}
-			else if (Box->ComponentHasTag(TagWalkableDeck))
+			else if (Box->ComponentHasTag(IFStructureTags::WalkableDeck))
 			{
 				Entry.Role = EIFCollisionRole::WalkableDeck;
 			}
-			else if (Box->ComponentHasTag(TagWalkableRamp))
+			else if (Box->ComponentHasTag(IFStructureTags::WalkableRamp))
 			{
 				Entry.Role = EIFCollisionRole::WalkableRamp;
 			}
@@ -180,7 +176,7 @@ namespace IFStructureBounds
 					else if (!Layout.PrimaryMesh.IsValid())
 					{
 						if (const UStaticMeshComponent* const MeshComp = Cast<UStaticMeshComponent>(Node->ComponentTemplate);
-							IsValid(MeshComp) && MeshComp->GetFName() != NameSelectionRing && IsValid(MeshComp->GetStaticMesh()))
+							IsValid(MeshComp) && IsValid(MeshComp->GetStaticMesh()))
 						{
 							Layout.PrimaryMesh = MeshComp->GetStaticMesh();
 							Layout.PrimaryMeshRelativeTransform = MeshComp->GetRelativeTransform();

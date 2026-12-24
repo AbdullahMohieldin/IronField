@@ -313,6 +313,7 @@ namespace
 	bool TrySnapToBonusPad(
 		const FIFSnapQuery& Query,
 		float FreeYawDegrees,
+		FIFSnapSolverScratch& Scratch,
 		FIFSnapResult& OutResult)
 	{
 		if (!IsValid(Query.World) || !IsValid(Query.Data) || Query.BonusPadSnapRadiusCm <= 0.f)
@@ -332,13 +333,13 @@ namespace
 		const AIFEconomyBonusZone* BestPad = nullptr;
 		float BestDistSq = MaxDistSq;
 
-		TArray<AIFEconomyBonusZone*> BonusZones;
+		Scratch.BonusZonesQuery.Reset();
 		if (const UIFCombatantRegistrySubsystem* const Registry = Query.World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
 		{
-			Registry->GetBonusZones(BonusZones);
+			Registry->GetBonusZones(Scratch.BonusZonesQuery);
 		}
 
-		for (const AIFEconomyBonusZone* const Pad : BonusZones)
+		for (const AIFEconomyBonusZone* const Pad : Scratch.BonusZonesQuery)
 		{
 			if (!IsValid(Pad) || Pad->GetResourceType() != TargetResource)
 			{
@@ -463,38 +464,50 @@ void FIFBuildingSnapSolver::GatherAliveStructures(
 	const UWorld* World,
 	FGenericTeamId BuilderTeamId,
 	const AIFStructure* IgnoredStructure,
-	TArray<const AIFStructure*>& OutAllAlive,
-	TArray<const AIFStructure*>& OutFriendly)
+	FIFSnapSolverScratch& Scratch)
 {
-	OutAllAlive.Reset();
-	OutFriendly.Reset();
+	Scratch.AllAliveStructures.Reset();
+	Scratch.FriendlyStructures.Reset();
 
 	if (!IsValid(World))
 	{
 		return;
 	}
 
-	TArray<AIFStructure*> AllStructures;
+	Scratch.AllStructuresQuery.Reset();
 	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
 	{
-		Registry->GetAllStructures(AllStructures);
+		Registry->GetAllStructures(Scratch.AllStructuresQuery);
 	}
 
 	const uint8 BuilderTeamRaw = BuilderTeamId.GetId();
 	const bool bHasBuilderTeam = BuilderTeamId != FGenericTeamId::NoTeam;
-	for (const AIFStructure* const Struct : AllStructures)
+	for (const AIFStructure* const Struct : Scratch.AllStructuresQuery)
 	{
 		if (!IsValid(Struct) || Struct == IgnoredStructure || !Struct->IsStructureAlive())
 		{
 			continue;
 		}
 
-		OutAllAlive.Add(Struct);
+		Scratch.AllAliveStructures.Add(Struct);
 		if (bHasBuilderTeam && Struct->GetGenericTeamId().GetId() == BuilderTeamRaw)
 		{
-			OutFriendly.Add(Struct);
+			Scratch.FriendlyStructures.Add(Struct);
 		}
 	}
+}
+
+void FIFBuildingSnapSolver::GatherAliveStructures(
+	const UWorld* World,
+	FGenericTeamId BuilderTeamId,
+	const AIFStructure* IgnoredStructure,
+	TArray<const AIFStructure*>& OutAllAlive,
+	TArray<const AIFStructure*>& OutFriendly)
+{
+	FIFSnapSolverScratch Scratch;
+	GatherAliveStructures(World, BuilderTeamId, IgnoredStructure, Scratch);
+	OutAllAlive = MoveTemp(Scratch.AllAliveStructures);
+	OutFriendly = MoveTemp(Scratch.FriendlyStructures);
 }
 
 FIFSnapResult FIFBuildingSnapSolver::SolvePlacementTransform(
@@ -528,7 +541,7 @@ FIFSnapResult FIFBuildingSnapSolver::SolvePlacementTransform(
 	}
 
 	FIFSnapResult PadSnapResult;
-	if (TrySnapToBonusPad(Query, FreeYaw, PadSnapResult))
+	if (TrySnapToBonusPad(Query, FreeYaw, Scratch, PadSnapResult))
 	{
 		return PadSnapResult;
 	}
@@ -567,8 +580,8 @@ bool FIFBuildingSnapSolver::DoFootprintsOverlap2D(
 
 	TArray<FIFWorldCollisionBox> BoxesA;
 	TArray<FIFWorldCollisionBox> BoxesB;
-	AIFStructure::ComputeWorldCollisionBoxes(DataA, LocA, YawA, BoxesA);
-	AIFStructure::ComputeWorldCollisionBoxes(DataB, LocB, YawB, BoxesB);
+	IFStructureBounds::ComputeWorldCollisionBoxes(DataA, LocA, YawA, BoxesA);
+	IFStructureBounds::ComputeWorldCollisionBoxes(DataB, LocB, YawB, BoxesB);
 
 	for (const FIFWorldCollisionBox& A : BoxesA)
 	{

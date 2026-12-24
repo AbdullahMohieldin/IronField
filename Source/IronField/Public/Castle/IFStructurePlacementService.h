@@ -9,6 +9,7 @@ class AIFPlacementGhost;
 class AIFStructure;
 class AIFTerritory;
 class UIFStructureDataAsset;
+class UPrimitiveComponent;
 class UWorld;
 
 struct IRONFIELD_API FIFStructurePlacementRequest
@@ -21,12 +22,12 @@ struct IRONFIELD_API FIFStructurePlacementRequest
 	AIFStructure* HostStructure = nullptr;
 	const FIFSnapResult* PreSolvedSnap = nullptr;
 	const AActor* GroundActor = nullptr;
+	const UPrimitiveComponent* GroundComponent = nullptr;
 	FVector GroundNormal = FVector::UpVector;
 	const AIFPlacementGhost* PlacementGhost = nullptr;
 	AActor* PlayerPawn = nullptr;
-	bool bRequireHeroInTerritory = false;
 	float MaxPlacementSlopeDegrees = 25.f;
-	// Optional pre-validated territory from UIFBuildingComponent::UpdatePlacementPreview to skip redundant validation.
+	bool bSkipValidation = false;
 	AIFTerritory* PreValidatedTerritory = nullptr;
 };
 

@@ -229,7 +229,7 @@ namespace IFBuildingSnapInternal
 				return false;
 			}
 
-			const bool bRequirePresence = Context.bRequireHeroInTerritory || Territory->IsInitiallyNeutralTerritory();
+			const bool bRequirePresence = Territory->IsInitiallyNeutralTerritory();
 			if (bRequirePresence && !Territory->HasFriendlyBuildPresence(Context.BuilderTeamId, Context.PlayerPawn))
 			{
 				OutReason = EIFPlacementInvalidReason::HeroNotInTerritory;
@@ -465,7 +465,7 @@ namespace IFBuildingSnapInternal
 		}
 
 		Scratch.CandidateBoxes.Reset();
-		AIFStructure::ComputeWorldCollisionBoxes(
+		IFStructureBounds::ComputeWorldCollisionBoxes(
 			Context.Data,
 			Context.Candidate->Location,
 			Context.Candidate->YawDegrees,

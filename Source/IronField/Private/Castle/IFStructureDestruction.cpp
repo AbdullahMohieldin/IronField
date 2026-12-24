@@ -24,7 +24,6 @@
 #include "NiagaraSystem.h"
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
 #include "Stats/IFHealthComponent.h"
-#include "TimerManager.h"
 
 void AIFStructure::HandleHealthDepleted(AActor*)
 {
@@ -38,6 +37,7 @@ void AIFStructure::HandleStructureDestroyedInternal(AActor* KillerActor)
 		return;
 	}
 
+	SetSiegeTowerAssaultDocked(false);
 	CancelRepair();
 	if (AIFStructure* const Host = HostStructure.Get(); IsValid(Host))
 	{
@@ -282,28 +282,16 @@ void AIFStructure::ApplyRuinVisualForTopology(EIFWallRuinType NewRuinType, int32
 	StructureMesh->SetHiddenInGame(false, true);
 	StructureMesh->SetVisibility(true, true);
 
-	if (ShouldUsePassableRuinCollision())
-	{
-		StructureMesh->SetCollisionObjectType(ECC_WorldStatic);
-		StructureMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		StructureMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-		StructureMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-		StructureMesh->SetGenerateOverlapEvents(false);
-		StructureMesh->SetCanEverAffectNavigation(false);
-	}
-	else
-	{
-		StructureMesh->SetCollisionObjectType(ECC_WorldStatic);
-		StructureMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		StructureMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-		StructureMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-		StructureMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-		StructureMesh->SetGenerateOverlapEvents(false);
-		StructureMesh->CanCharacterStepUpOn = ECB_Yes;
-		const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Default, 0.f);
-		StructureMesh->SetWalkableSlopeOverride(SlopeOverride);
-		StructureMesh->SetCanEverAffectNavigation(true);
-	}
+	StructureMesh->SetCollisionObjectType(ECC_WorldStatic);
+	StructureMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	StructureMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	StructureMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	StructureMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	StructureMesh->SetGenerateOverlapEvents(false);
+	StructureMesh->CanCharacterStepUpOn = ECB_Yes;
+	const FWalkableSlopeOverride SlopeOverride(WalkableSlope_Default, 0.f);
+	StructureMesh->SetWalkableSlopeOverride(SlopeOverride);
+	StructureMesh->SetCanEverAffectNavigation(true);
 	FNavigationSystem::UpdateComponentData(*StructureMesh);
 	FNavigationSystem::UpdateActorAndComponentData(*this);
 }
@@ -334,53 +322,6 @@ void AIFStructure::EnterBreachedRubbleState()
 	RefreshBreachRunTopology();
 }
 
-void AIFStructure::RestoreFromBreachedRubble()
-{
-	if (!bIsBreachedRubble)
-	{
-		return;
-	}
-	bIsBreachedRubble = false;
-	WallRuinType = EIFWallRuinType::Isolated;
-
-	if (UWorld* const World = GetWorld())
-	{
-		if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
-		{
-			Registry->UnregisterBreachedStructure(this);
-			Registry->RegisterStructure(this);
-		}
-	}
-
-	if (IsValid(StructureMesh) && IsValid(IntactMeshCached))
-	{
-		StructureMesh->SetStaticMesh(IntactMeshCached);
-	}
-
-	if (IsValid(HealthComponent))
-	{
-		HealthComponent->InitializeHealth(HealthComponent->GetMaxHealth());
-	}
-
-	SetStructureState(EIFStructureState::Active);
-	bReceivedCombatDamage = false;
-
-	if (IsValid(PerceptionStimuliSource))
-	{
-		PerceptionStimuliSource->RegisterWithPerceptionSystem();
-	}
-
-	ApplyTeamMaterialPalette();
-	bFootprintConfigured = false;
-	ApplyFootprintConfiguration();
-	EnforceCameraIgnoreOnVisuals();
-	RebuildWorldBoundsCache();
-	RefreshOverheadWidget();
-	OnStructureActivated();
-
-	IFWallRuinTopology::RefreshNeighborsOfRestored(this);
-}
-
 void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
 {
 	if (!IsValid(FracturedGeometryCollection) || !IsValid(StructureMesh))
@@ -399,18 +340,7 @@ void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
 	SpawnTransform.SetScale3D(SpawnTransform.GetScale3D() * FVector(0.98f, 0.98f, 1.0f));
 	SpawnTransform.AddToTranslation(FVector(0.f, 0.f, 18.f));
 
-	// Capture live faction materials from StructureMesh BEFORE FinishSpawning.
-	auto ExtractSemanticToken = [](const FString& NameStr) -> FString
-	{
-		if (NameStr.Contains(TEXT("Armor")))  { return TEXT("Armor"); }
-		if (NameStr.Contains(TEXT("Accent"))) { return TEXT("Accent"); }
-		if (NameStr.Contains(TEXT("Glow")))   { return TEXT("Glow"); }
-		if (NameStr.Contains(TEXT("Flag")) || NameStr.Contains(TEXT("Banner"))) { return TEXT("Banner"); }
-		if (NameStr.Contains(TEXT("Detail")) || NameStr.Contains(TEXT("Gold"))) { return TEXT("Detail"); }
-		if (NameStr.Contains(TEXT("Core")) || NameStr.Contains(TEXT("Plinth"))) { return TEXT("Core"); }
-		return FString();
-	};
-
+	// Capture live faction materials from StructureMesh via DA_FactionRegistry.StructureSlotMaterials (exact slot-name lookup).
 	const UStaticMesh* const IntactStaticMesh = StructureMesh->GetStaticMesh();
 	const TArray<FStaticMaterial>* const StaticMatsPtr = IsValid(IntactStaticMesh)
 		? &IntactStaticMesh->GetStaticMaterials()
@@ -419,6 +349,26 @@ void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
 	const FIFFactionConfig* const FactionCfg = IsValid(FactionRegistry)
 		? &FactionRegistry->GetFactionConfig(TeamID)
 		: nullptr;
+
+	TMap<const UMaterialInterface*, FName> MaterialToSlotName;
+	if (IsValid(FactionRegistry))
+	{
+		auto IndexConfig = [&MaterialToSlotName](const FIFFactionConfig& Cfg)
+		{
+			for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : Cfg.StructureSlotMaterials)
+			{
+				if (IsValid(Pair.Value))
+				{
+					MaterialToSlotName.FindOrAdd(Pair.Value.Get(), Pair.Key);
+				}
+			}
+		};
+		for (const TPair<uint8, FIFFactionConfig>& FactionPair : FactionRegistry->Factions)
+		{
+			IndexConfig(FactionPair.Value);
+		}
+		IndexConfig(FactionRegistry->NeutralConfig);
+	}
 
 	const int32 AssetMatCount = FracturedGeometryCollection->Materials.Num();
 	TArray<UMaterialInterface*> ResolvedMaterials;
@@ -430,56 +380,27 @@ void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
 		{
 			continue;
 		}
-		if (DefaultDestMat->GetName().Contains(TEXT("FracturedStoneInternal")))
+
+		UMaterialInterface* LiveMat = nullptr;
+		if (FactionCfg != nullptr)
 		{
-			ResolvedMaterials[DestIdx] = DefaultDestMat;
-			continue;
+			if (const FName* const SlotKey = MaterialToSlotName.Find(DefaultDestMat))
+			{
+				if (const TObjectPtr<UMaterialInterface>* const FoundMat = FactionCfg->StructureSlotMaterials.Find(*SlotKey);
+					FoundMat && IsValid(*FoundMat))
+				{
+					LiveMat = FoundMat->Get();
+				}
+			}
 		}
 
-		const FString DestMatName = DefaultDestMat->GetName();
-		const FString DestToken = ExtractSemanticToken(DestMatName);
-		UMaterialInterface* LiveMat = nullptr;
-
-		if (StaticMatsPtr != nullptr)
+		if (!IsValid(LiveMat) && StaticMatsPtr != nullptr)
 		{
-			int32 MatchedSrcSlotIdx = INDEX_NONE;
 			for (int32 SrcIdx = 0; SrcIdx < StaticMatsPtr->Num(); ++SrcIdx)
 			{
 				if ((*StaticMatsPtr)[SrcIdx].MaterialInterface == DefaultDestMat)
 				{
-					MatchedSrcSlotIdx = SrcIdx;
-					break;
-				}
-			}
-			if (MatchedSrcSlotIdx == INDEX_NONE)
-			{
-				for (int32 SrcIdx = 0; SrcIdx < StaticMatsPtr->Num(); ++SrcIdx)
-				{
-					const FStaticMaterial& SrcMat = (*StaticMatsPtr)[SrcIdx];
-					const FString SrcSlotStr = SrcMat.MaterialSlotName.ToString();
-					const FString SrcAssetName = IsValid(SrcMat.MaterialInterface) ? SrcMat.MaterialInterface->GetName() : FString();
-					if ((!SrcAssetName.IsEmpty() && SrcAssetName.Equals(DestMatName, ESearchCase::IgnoreCase))
-						|| (!SrcSlotStr.IsEmpty() && DestMatName.Contains(SrcSlotStr))
-						|| (!DestToken.IsEmpty() && ExtractSemanticToken(SrcSlotStr) == DestToken))
-					{
-						MatchedSrcSlotIdx = SrcIdx;
-						break;
-					}
-				}
-			}
-			if (MatchedSrcSlotIdx != INDEX_NONE)
-			{
-				LiveMat = StructureMesh->GetMaterial(MatchedSrcSlotIdx);
-			}
-		}
-
-		if (!IsValid(LiveMat) && FactionCfg != nullptr && !DestToken.IsEmpty())
-		{
-			for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : FactionCfg->StructureSlotMaterials)
-			{
-				if (IsValid(Pair.Value) && ExtractSemanticToken(Pair.Key.ToString()) == DestToken)
-				{
-					LiveMat = Pair.Value.Get();
+					LiveMat = StructureMesh->GetMaterial(SrcIdx);
 					break;
 				}
 			}
@@ -583,28 +504,5 @@ void AIFStructure::SpawnFracturedDestructionDebris(AActor* KillerActor) const
 		return;
 	}
 	SinkComp->RegisterComponent();
-
-	TWeakObjectPtr<AGeometryCollectionActor> WeakDebris(DebrisActor);
-	TWeakObjectPtr<UIFDebrisSinkComponent> WeakSink(SinkComp);
-	FTimerHandle SinkDelayHandle;
-	World->GetTimerManager().SetTimer(
-		SinkDelayHandle,
-		FTimerDelegate::CreateLambda([WeakDebris, WeakSink, SinkDuration]()
-		{
-			AGeometryCollectionActor* const Debris = WeakDebris.Get();
-			UIFDebrisSinkComponent* const Sink = WeakSink.Get();
-			if (!IsValid(Debris) || !IsValid(Sink))
-			{
-				return;
-			}
-			if (UGeometryCollectionComponent* const Comp = Debris->GetGeometryCollectionComponent())
-			{
-				Comp->SetSimulatePhysics(false);
-				Comp->SetEnableGravity(false);
-				Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			}
-			Sink->StartSink(SinkDuration, 130.f);
-		}),
-		RestDuration,
-		false);
+	SinkComp->StartDelayedSink(RestDuration, SinkDuration, 130.f);
 }

@@ -7,7 +7,6 @@
 #include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameState.h"
 #include "Economy/IFEconomySubsystem.h"
-#include "Economy/IFRecruitmentSubsystem.h"
 #include "Engine/World.h"
 #include "Siege/IFSiegeEngine.h"
 #include "Stats/IFHealthComponent.h"
@@ -35,7 +34,7 @@ void AIFStructure::StartConstructionRamp()
 	}
 	ApplyConstructionVisualProgress(0.f);
 	UpdateOverheadWidgetVisibility();
-	SetActorTickEnabled(true);
+	SetActorTickEnabled(GetActiveWorkerCount() > 0);
 }
 
 void AIFStructure::TickConstructionStep(float DeltaSeconds)
@@ -232,12 +231,11 @@ FIFResourceBundle AIFStructure::ComputeRepairCost() const
 
 bool AIFStructure::CanStartRepair() const
 {
-	const bool bCanRepairBreached = bIsBreachedRubble && bAllowBreachedRepair;
-	if ((!IsStructureAlive() && !bCanRepairBreached) || IsUnderConstruction() || bIsRepairing || !IsValid(HealthComponent))
+	if (!IsStructureAlive() || IsUnderConstruction() || bIsRepairing || !IsValid(HealthComponent))
 	{
 		return false;
 	}
-	if (!bCanRepairBreached && HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 1.f)
+	if (HealthComponent->GetCurrentHealth() >= HealthComponent->GetMaxHealth() - 1.f)
 	{
 		return false;
 	}
@@ -272,22 +270,44 @@ bool AIFStructure::StartRepair()
 		return false;
 	}
 
-	const float MissingHP = bIsBreachedRubble
-		? HealthComponent->GetMaxHealth()
-		: FMath::Max(0.f, HealthComponent->GetMaxHealth() - HealthComponent->GetCurrentHealth());
+	const float MissingHP = FMath::Max(0.f, HealthComponent->GetMaxHealth() - HealthComponent->GetCurrentHealth());
 	const float Duration = FMath::Max(1.f, RepairDurationSeconds);
 	RepairElapsedSeconds = 0.f;
 	RepairHealRatePerSec = MissingHP / Duration;
 	bIsRepairing = true;
 
-	World->GetTimerManager().SetTimer(
-		RepairTimerHandle,
-		this,
-		&AIFStructure::TickRepairStep,
-		0.25f,
-		true,
-		0.25f);
+	if (GetActiveWorkerCount() > 0)
+	{
+		StartRepairTimer();
+	}
 	return true;
+}
+
+void AIFStructure::StartRepairTimer()
+{
+	UWorld* const World = GetWorld();
+	if (!IsValid(World) || !bIsRepairing || !IsStructureAlive())
+	{
+		return;
+	}
+	if (!World->GetTimerManager().IsTimerActive(RepairTimerHandle))
+	{
+		World->GetTimerManager().SetTimer(
+			RepairTimerHandle,
+			this,
+			&AIFStructure::TickRepairStep,
+			0.25f,
+			true,
+			0.25f);
+	}
+}
+
+void AIFStructure::StopRepairTimer()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RepairTimerHandle);
+	}
 }
 
 void AIFStructure::CancelRepair()
@@ -295,15 +315,12 @@ void AIFStructure::CancelRepair()
 	bIsRepairing = false;
 	RepairElapsedSeconds = 0.f;
 	RepairHealRatePerSec = 0.f;
-	if (UWorld* const World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(RepairTimerHandle);
-	}
+	StopRepairTimer();
 }
 
 void AIFStructure::TickRepairStep()
 {
-	if (!bIsRepairing || (!IsStructureAlive() && !bIsBreachedRubble) || !IsValid(HealthComponent))
+	if (!bIsRepairing || !IsStructureAlive() || !IsValid(HealthComponent))
 	{
 		CancelRepair();
 		return;
@@ -313,20 +330,11 @@ void AIFStructure::TickRepairStep()
 	const float SpeedMultiplier = GetEffectiveWorkerSpeedMultiplier();
 	if (SpeedMultiplier <= 0.f)
 	{
+		StopRepairTimer();
 		return;
 	}
 	const float EffectiveStepSeconds = StepSeconds * SpeedMultiplier;
 	RepairElapsedSeconds += EffectiveStepSeconds;
-
-	if (bIsBreachedRubble)
-	{
-		if (RepairElapsedSeconds >= RepairDurationSeconds)
-		{
-			CancelRepair();
-			RestoreFromBreachedRubble();
-		}
-		return;
-	}
 
 	HealthComponent->ApplyHealing(RepairHealRatePerSec * EffectiveStepSeconds);
 
@@ -366,6 +374,14 @@ void AIFStructure::RegisterActiveWorker(AActor* Worker)
 	{
 		ActiveWorkers.Add(WeakWorker);
 	}
+	if (IsUnderConstruction() && IsStructureAlive())
+	{
+		SetActorTickEnabled(true);
+	}
+	if (bIsRepairing && IsStructureAlive())
+	{
+		StartRepairTimer();
+	}
 }
 
 void AIFStructure::UnregisterActiveWorker(AActor* Worker)
@@ -373,12 +389,23 @@ void AIFStructure::UnregisterActiveWorker(AActor* Worker)
 	if (!Worker)
 	{
 		PruneActiveWorkers();
-		return;
 	}
-	ActiveWorkers.RemoveAll([Worker](const TWeakObjectPtr<AActor>& Entry)
+	else
 	{
-		return !Entry.IsValid() || Entry.Get() == Worker;
-	});
+		ActiveWorkers.RemoveAll([Worker](const TWeakObjectPtr<AActor>& Entry)
+		{
+			return !Entry.IsValid() || Entry.Get() == Worker;
+		});
+	}
+
+	if (ActiveWorkers.IsEmpty())
+	{
+		StopRepairTimer();
+		if (!WantsActorTick())
+		{
+			SetActorTickEnabled(false);
+		}
+	}
 }
 
 int32 AIFStructure::GetActiveWorkerCount() const
@@ -406,7 +433,7 @@ bool AIFStructure::NeedsWorkerConstruction() const
 
 bool AIFStructure::NeedsWorkerRepair() const
 {
-	return bIsRepairing && (IsStructureAlive() || bIsBreachedRubble);
+	return bIsRepairing && IsStructureAlive();
 }
 
 bool AIFStructure::NeedsAnyWorker() const
@@ -436,37 +463,4 @@ FVector AIFStructure::GetWorkerStandLocation(const AActor* Worker) const
 
 	constexpr float WorkerStandOffsetCm = 75.f;
 	return SurfacePt + OutwardDir * WorkerStandOffsetCm;
-}
-
-void AIFStructure::ScheduleStartingWorkersIfNeeded()
-{
-	if (!IsKeep() || bInitializedFromSpawn || bStartingWorkersSpawned || TeamID.GetId() == IFTeamIds::Neutral)
-	{
-		return;
-	}
-	if (UWorld* const World = GetWorld(); IsValid(World) && !World->GetTimerManager().IsTimerActive(StartingWorkersTimerHandle))
-	{
-		World->GetTimerManager().SetTimer(
-			StartingWorkersTimerHandle,
-			this,
-			&AIFStructure::SpawnStartingWorkersForKeep,
-			0.25f,
-			false);
-	}
-}
-
-void AIFStructure::SpawnStartingWorkersForKeep()
-{
-	if (bStartingWorkersSpawned || !IsKeep() || !IsStructureAlive() || !IsStructureActive() || TeamID.GetId() == IFTeamIds::Neutral)
-	{
-		return;
-	}
-	UWorld* const World = GetWorld();
-	UIFRecruitmentSubsystem* const Recruit = IsValid(World) ? World->GetSubsystem<UIFRecruitmentSubsystem>() : nullptr;
-	if (!IsValid(Recruit))
-	{
-		return;
-	}
-	bStartingWorkersSpawned = true;
-	Recruit->SpawnStartingWorkersForKeep(this);
 }

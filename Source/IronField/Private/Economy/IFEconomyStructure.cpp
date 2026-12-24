@@ -1,10 +1,10 @@
 #include "Economy/IFEconomyStructure.h"
 
+#include "AI/IFCombatantRegistrySubsystem.h"
 #include "Economy/IFEconomyBonusZone.h"
 #include "Economy/IFEconomyConfig.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 
 AIFEconomyStructure::AIFEconomyStructure()
 {
@@ -99,9 +99,14 @@ void AIFEconomyStructure::RefreshBonusZoneMultiplier()
 	const FVector StructureLocation = GetActorLocation();
 	float BestMultiplier = 1.f;
 
-	for (TActorIterator<AIFEconomyBonusZone> It(World); It; ++It)
+	TArray<AIFEconomyBonusZone*> BonusZones;
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
 	{
-		const AIFEconomyBonusZone* const Zone = *It;
+		Registry->GetBonusZones(BonusZones);
+	}
+
+	for (const AIFEconomyBonusZone* const Zone : BonusZones)
+	{
 		if (!IsValid(Zone) || Zone->GetResourceType() != GeneratedResource)
 		{
 			continue;
@@ -124,14 +129,4 @@ void AIFEconomyStructure::NotifyEconomyNetRatesChanged() const
 			Economy->RefreshAllTeamNetRates();
 		}
 	}
-}
-
-AIFFarmStructure::AIFFarmStructure()
-{
-	GeneratedResource = EIFResourceType::Supplies;
-}
-
-AIFGoldMineStructure::AIFGoldMineStructure()
-{
-	GeneratedResource = EIFResourceType::Power;
 }

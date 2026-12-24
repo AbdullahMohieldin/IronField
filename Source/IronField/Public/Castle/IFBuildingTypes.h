@@ -122,7 +122,7 @@ struct IRONFIELD_API FIFWorldConnector
 	FVector2D WorldOutwardNormal = FVector2D(1.f, 0.f);
 };
 
-struct IRONFIELD_API FIFSnapResult
+struct FIFSnapResult
 {
 	bool bSnapped = false;
 	FVector Location = FVector::ZeroVector;
@@ -135,3 +135,10 @@ struct IRONFIELD_API FIFSnapResult
 	bool bWallToGateSwap = false;
 	TWeakObjectPtr<AIFStructure> SwappedWallStructure;
 };
+
+namespace IFStructureTags
+{
+	inline const FName GateDoorway(TEXT("GateDoorway"));
+	inline const FName WalkableDeck(TEXT("WalkableDeck"));
+	inline const FName WalkableRamp(TEXT("WalkableRamp"));
+}
