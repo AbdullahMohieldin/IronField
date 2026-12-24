@@ -4,16 +4,14 @@
 #include "Combat/IFTeamTypes.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
 #include "Components/UniformGridSlot.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "UI/IFBuildCardWidget.h"
 #include "UI/IFUIStyleDataAsset.h"
 
@@ -34,6 +32,29 @@ namespace
 		EIFStructureType::BatteringRam,
 		EIFStructureType::SiegeTower
 	};
+}
+
+void UIFBuildPaletteWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	SetIsFocusable(false);
+	if (IsValid(DefenseTabButton))
+	{
+		DefenseTabButton->SetClickMethod(EButtonClickMethod::DownAndUp);
+		DefenseTabButton->OnClicked.AddUniqueDynamic(this, &UIFBuildPaletteWidget::HandleDefenseTabClicked);
+	}
+	if (IsValid(EconomyTabButton))
+	{
+		EconomyTabButton->SetClickMethod(EButtonClickMethod::DownAndUp);
+		EconomyTabButton->OnClicked.AddUniqueDynamic(this, &UIFBuildPaletteWidget::HandleEconomyTabClicked);
+	}
+	if (IsValid(SiegeTabButton))
+	{
+		SiegeTabButton->SetClickMethod(EButtonClickMethod::DownAndUp);
+		SiegeTabButton->OnClicked.AddUniqueDynamic(this, &UIFBuildPaletteWidget::HandleSiegeTabClicked);
+	}
+	RefreshCategoryTabVisuals();
 }
 
 void UIFBuildPaletteWidget::NativeDestruct()
@@ -65,7 +86,7 @@ void UIFBuildPaletteWidget::PopulateFromBuildables(
 	}
 
 	ApplyShelfVisuals();
-	EnsureCategoryTabs();
+	RefreshCategoryTabVisuals();
 
 	TArray<TObjectPtr<UIFStructureDataAsset>> Ordered;
 	Ordered.Reserve(Buildables.Num());
@@ -148,104 +169,6 @@ void UIFBuildPaletteWidget::HandleSiegeTabClicked()
 	{
 		FSlateApplication::Get().SetAllUserFocusToGameViewport();
 	}
-}
-
-void UIFBuildPaletteWidget::EnsureCategoryTabs()
-{
-	if (bTabsInjected || !IsValid(CardsGrid))
-	{
-		return;
-	}
-
-	CategoryTabsRow = NewObject<UHorizontalBox>(this, TEXT("BuildCategoryTabsRow"));
-	if (!IsValid(CategoryTabsRow))
-	{
-		return;
-	}
-
-	auto MakeTab = [this](const TCHAR* Name, const TCHAR* Text, TObjectPtr<UButton>& OutBtn, TObjectPtr<UBorder>& OutFrame, TObjectPtr<UTextBlock>& OutLabel)
-	{
-		OutBtn = NewObject<UButton>(this, FName(FString::Printf(TEXT("%sTabBtn"), Name)));
-		OutFrame = NewObject<UBorder>(this, FName(FString::Printf(TEXT("%sTabFrame"), Name)));
-		OutLabel = NewObject<UTextBlock>(this, FName(FString::Printf(TEXT("%sTabLabel"), Name)));
-		if (!IsValid(OutBtn) || !IsValid(OutFrame) || !IsValid(OutLabel))
-		{
-			return;
-		}
-		OutBtn->SetClickMethod(EButtonClickMethod::DownAndUp);
-		if (const UIFUIStyleDataAsset* const Style = CachedStyle.Get(); IsValid(Style))
-		{
-			OutBtn->SetStyle(Style->MakeInvisibleButtonStyle());
-		}
-		OutFrame->SetPadding(FMargin(10.f, 3.f));
-		OutLabel->SetText(FText::FromString(Text));
-		OutLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
-		OutFrame->SetContent(OutLabel);
-		OutBtn->SetContent(OutFrame);
-
-		if (UHorizontalBoxSlot* const TabSlot = CategoryTabsRow->AddChildToHorizontalBox(OutBtn))
-		{
-			TabSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
-			TabSlot->SetVerticalAlignment(VAlign_Center);
-		}
-	};
-
-	MakeTab(TEXT("Defense"), TEXT("Defense"), DefenseTabButton, DefenseTabFrame, DefenseTabLabel);
-	MakeTab(TEXT("Economy"), TEXT("Economy"), EconomyTabButton, EconomyTabFrame, EconomyTabLabel);
-	MakeTab(TEXT("Siege"),   TEXT("Siege"),   SiegeTabButton,   SiegeTabFrame,   SiegeTabLabel);
-
-	if (IsValid(DefenseTabButton))
-	{
-		DefenseTabButton->OnClicked.AddUniqueDynamic(this, &UIFBuildPaletteWidget::HandleDefenseTabClicked);
-	}
-	if (IsValid(EconomyTabButton))
-	{
-		EconomyTabButton->OnClicked.AddUniqueDynamic(this, &UIFBuildPaletteWidget::HandleEconomyTabClicked);
-	}
-	if (IsValid(SiegeTabButton))
-	{
-		SiegeTabButton->OnClicked.AddUniqueDynamic(this, &UIFBuildPaletteWidget::HandleSiegeTabClicked);
-	}
-
-	// Safely insert CategoryTabsRow above CardsGrid without breaking existing WBP BindWidget hierarchy.
-	UPanelWidget* const ParentPanel = CardsGrid->GetParent();
-	if (UVerticalBox* const ParentVBox = Cast<UVerticalBox>(ParentPanel))
-	{
-		const int32 GridIdx = ParentVBox->GetChildIndex(CardsGrid);
-		TArray<UWidget*> SavedChildren;
-		for (int32 i = GridIdx; i < ParentVBox->GetChildrenCount(); ++i)
-		{
-			SavedChildren.Add(ParentVBox->GetChildAt(i));
-		}
-		for (UWidget* const Child : SavedChildren)
-		{
-			ParentVBox->RemoveChild(Child);
-		}
-		if (UVerticalBoxSlot* const TabsSlot = ParentVBox->AddChildToVerticalBox(CategoryTabsRow))
-		{
-			TabsSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
-		}
-		for (UWidget* const Child : SavedChildren)
-		{
-			ParentVBox->AddChildToVerticalBox(Child);
-		}
-	}
-	else if (IsValid(PaletteFrameBorder) && PaletteFrameBorder->GetContent() == CardsGrid)
-	{
-		UVerticalBox* const WrapperBox = NewObject<UVerticalBox>(this, TEXT("PaletteTabsWrapper"));
-		if (IsValid(WrapperBox))
-		{
-			PaletteFrameBorder->SetContent(WrapperBox);
-			if (UVerticalBoxSlot* const TabsSlot = WrapperBox->AddChildToVerticalBox(CategoryTabsRow))
-			{
-				TabsSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
-			}
-			WrapperBox->AddChildToVerticalBox(CardsGrid);
-		}
-	}
-
-	bTabsInjected = true;
-	RefreshCategoryTabVisuals();
 }
 
 void UIFBuildPaletteWidget::RebuildVisibleCategoryRow()
@@ -355,9 +278,23 @@ void UIFBuildPaletteWidget::RefreshAffordability()
 		return;
 	}
 
-	const int32 BalanceSupplies = Economy->GetBalance(IFTeamIds::TeamA, EIFResourceType::Supplies);
-	const int32 BalancePower = Economy->GetBalance(IFTeamIds::TeamA, EIFResourceType::Power);
-	const int32 BalanceFood = Economy->GetBalance(IFTeamIds::TeamA, EIFResourceType::Food);
+	uint8 PlayerTeamId = IFTeamIds::TeamA;
+	if (const APlayerController* const PC = GetOwningPlayer(); IsValid(PC))
+	{
+		FGenericTeamId ResolvedTeam = IFTeamUtils::GetActorTeamId(PC->GetPawn());
+		if (ResolvedTeam == FGenericTeamId::NoTeam)
+		{
+			ResolvedTeam = IFTeamUtils::GetActorTeamId(PC);
+		}
+		if (ResolvedTeam != FGenericTeamId::NoTeam)
+		{
+			PlayerTeamId = ResolvedTeam.GetId();
+		}
+	}
+
+	const int32 BalanceSupplies = Economy->GetBalance(PlayerTeamId, EIFResourceType::Supplies);
+	const int32 BalancePower = Economy->GetBalance(PlayerTeamId, EIFResourceType::Power);
+	const int32 BalanceFood = Economy->GetBalance(PlayerTeamId, EIFResourceType::Food);
 
 	for (UIFBuildCardWidget* const Card : SpawnedCards)
 	{

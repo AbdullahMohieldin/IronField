@@ -5,7 +5,6 @@
 #include "IFPlacementGhost.generated.h"
 
 class UDecalComponent;
-class UIFBuildingComponent;
 class UIFStructureDataAsset;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -15,7 +14,7 @@ class UStaticMeshComponent;
 
 /**
  * Translucent placement preview actor for Tactical Build Mode.
- * Zero idle tick: actor tick is enabled ONLY while placement mode is active.
+ * Pure visual actor (zero tick): driven by UIFBuildingComponent::TickComponent during placement mode.
  */
 UCLASS()
 class IRONFIELD_API AIFPlacementGhost : public AActor
@@ -24,8 +23,6 @@ class IRONFIELD_API AIFPlacementGhost : public AActor
 
 public:
 	AIFPlacementGhost();
-
-	void SetOwningBuildingComponent(UIFBuildingComponent* InOwnerComponent);
 
 	void BeginPreview(
 		const UIFStructureDataAsset* InStructureData,
@@ -40,8 +37,6 @@ public:
 	void SetPreviewMeshVisible(bool bVisible);
 
 	void UpdatePreviewTransformAndValidity(const FVector& WorldLocation, float YawDegrees, bool bIsValidPlacement);
-
-	virtual void Tick(float DeltaSeconds) override;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Build|Ghost")
@@ -63,14 +58,12 @@ private:
 	TWeakObjectPtr<UMaterialInterface> LastRangeRingSourceMat;
 	float RangeRingRadiusCm = 0.f;
 
-	TWeakObjectPtr<UIFBuildingComponent> OwningBuildingComponent;
 	TWeakObjectPtr<UMaterialInterface> ValidMaterial;
 	TWeakObjectPtr<UMaterialInterface> InvalidMaterial;
 
 	FVector CurrentFootprintExtent = FVector(150.f, 150.f, 150.f);
 	FVector LastAppliedLocation = FVector::ZeroVector;
 	float LastAppliedYaw = 0.f;
-	bool bPreviewActive = false;
 	bool bHasAppliedTransform = false;
 	bool bLastValidityState = false;
 	bool bHasAppliedMaterial = false;

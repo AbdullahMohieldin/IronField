@@ -1,8 +1,8 @@
 #include "Castle/IFGuardTower.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
-#include "Castle/IFTowerProjectile.h"
 #include "Character/IFBaseCharacter.h"
+#include "Combat/IFProjectile.h"
 #include "Combat/IFProjectilePoolSubsystem.h"
 #include "Components/DecalComponent.h"
 #include "Components/SceneComponent.h"
@@ -11,6 +11,7 @@
 #include "Core/IFGameTypes.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "Siege/IFSiegeEngine.h"
 #include "TimerManager.h"
 
 AIFGuardTower::AIFGuardTower()
@@ -29,7 +30,7 @@ AIFGuardTower::AIFGuardTower()
 	MuzzlePoint->SetupAttachment(VisualRoot);
 	// Muzzle height (664 cm, emitter cap on SM_Citadel_GuardTower) is authored on BP_Structure_GuardTower's MuzzlePoint.
 
-	ProjectileClass = AIFTowerProjectile::StaticClass();
+	ProjectileClass = AIFProjectile::StaticClass();
 }
 
 void AIFGuardTower::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -44,8 +45,8 @@ void AIFGuardTower::GatherStructureAssetPaths(TArray<FSoftObjectPath>& OutAssetP
 
 	const UClass* const SpawnClass = IsValid(ProjectileClass)
 		? ProjectileClass.Get()
-		: AIFTowerProjectile::StaticClass();
-	if (const AIFTowerProjectile* const DefaultProj = IsValid(SpawnClass) ? Cast<AIFTowerProjectile>(SpawnClass->GetDefaultObject()) : nullptr)
+		: AIFProjectile::StaticClass();
+	if (const AIFProjectile* const DefaultProj = IsValid(SpawnClass) ? Cast<AIFProjectile>(SpawnClass->GetDefaultObject()) : nullptr)
 	{
 		DefaultProj->GatherProjectileAssetPaths(OutAssetPaths);
 	}
@@ -133,19 +134,47 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		return;
 	}
 
-	TArray<TPair<float, AIFBaseCharacter*>> Candidates;
+	struct FTargetCandidate
+	{
+		float DistSq = 0.f;
+		AActor* Actor = nullptr;
+		float AimOffsetZ = 55.f;
+	};
+
+	TArray<FTargetCandidate> Candidates;
 	Candidates.Reserve(Overlaps.Num());
 
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
-		AIFBaseCharacter* const Candidate = Cast<AIFBaseCharacter>(Overlap.GetActor());
-		if (!IsValid(Candidate) || Candidate->IsDead() || !IFTeamUtils::AreHostile(this, Candidate))
+		AActor* const OverlapActor = Overlap.GetActor();
+		if (!IsValid(OverlapActor) || !IFTeamUtils::AreHostile(this, OverlapActor))
 		{
 			continue;
 		}
 
-		const float DistSq = FVector::DistSquared2D(Origin, Candidate->GetActorLocation());
-		Candidates.Emplace(DistSq, Candidate);
+		float AimOffsetZ = 55.f;
+		if (const AIFBaseCharacter* const CandidateChar = Cast<AIFBaseCharacter>(OverlapActor))
+		{
+			if (CandidateChar->IsDead())
+			{
+				continue;
+			}
+		}
+		else if (const AIFSiegeEngine* const CandidateSiege = Cast<AIFSiegeEngine>(OverlapActor))
+		{
+			if (!CandidateSiege->IsAlive())
+			{
+				continue;
+			}
+			AimOffsetZ = 110.f;
+		}
+		else
+		{
+			continue;
+		}
+
+		const float DistSq = FVector::DistSquared2D(Origin, OverlapActor->GetActorLocation());
+		Candidates.Add({ DistSq, OverlapActor, AimOffsetZ });
 	}
 
 	if (Candidates.IsEmpty())
@@ -153,16 +182,17 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		return;
 	}
 
-	Candidates.Sort([](const TPair<float, AIFBaseCharacter*>& A, const TPair<float, AIFBaseCharacter*>& B)
+	Candidates.Sort([](const FTargetCandidate& A, const FTargetCandidate& B)
 	{
-		return A.Key < B.Key;
+		return A.DistSq < B.DistSq;
 	});
 
 	// MuzzlePoint is a native subobject and always valid on spawned towers; actor origin is only a defensive fallback.
 	const FVector MuzzleLocation = IsValid(MuzzlePoint)
 		? MuzzlePoint->GetComponentLocation()
 		: GetActorLocation();
-	AIFBaseCharacter* BestTarget = nullptr;
+	AActor* BestTarget = nullptr;
+	float BestAimOffsetZ = 55.f;
 
 	TArray<AIFStructure*> FriendlyStructures;
 	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
@@ -181,25 +211,25 @@ void AIFGuardTower::TryFireAtNearestHostile()
 		}
 	}
 
-	for (const TPair<float, AIFBaseCharacter*>& Pair : Candidates)
+	for (const FTargetCandidate& Cand : Candidates)
 	{
-		AIFBaseCharacter* const Candidate = Pair.Value;
-		const FVector CandidateChest = Candidate->GetActorLocation() + FVector(0.f, 0.f, 55.f);
+		const FVector CandidateAim = Cand.Actor->GetActorLocation() + FVector(0.f, 0.f, Cand.AimOffsetZ);
 
 		FCollisionQueryParams TraceParams = BaseTraceParams;
-		TraceParams.AddIgnoredActor(Candidate);
+		TraceParams.AddIgnoredActor(Cand.Actor);
 
 		FHitResult Hit;
 		if (!World->SweepSingleByChannel(
 			Hit,
 			MuzzleLocation,
-			CandidateChest,
+			CandidateAim,
 			FQuat::Identity,
 			ECC_Visibility,
 			FCollisionShape::MakeSphere(14.f),
 			TraceParams))
 		{
-			BestTarget = Candidate;
+			BestTarget = Cand.Actor;
+			BestAimOffsetZ = Cand.AimOffsetZ;
 			break;
 		}
 	}
@@ -212,13 +242,13 @@ void AIFGuardTower::TryFireAtNearestHostile()
 	TSubclassOf<AIFProjectile> SpawnClass = ProjectileClass.Get();
 	if (!IsValid(SpawnClass))
 	{
-		SpawnClass = AIFTowerProjectile::StaticClass();
+		SpawnClass = AIFProjectile::StaticClass();
 	}
 
 	const AIFProjectile* const DefaultProj = Cast<AIFProjectile>(SpawnClass->GetDefaultObject());
 	const float BoltSpeed = IsValid(DefaultProj) ? FMath::Max(DefaultProj->GetProjectileSpeed(), 400.f) : 2200.f;
 
-	const FVector TargetChest = BestTarget->GetActorLocation() + FVector(0.f, 0.f, 55.f);
+	const FVector TargetChest = BestTarget->GetActorLocation() + FVector(0.f, 0.f, BestAimOffsetZ);
 
 	// Linear target-velocity lead prediction (clamped safely) so moving targets are hit reliably.
 	const float DistToTarget = FVector::Dist(MuzzleLocation, TargetChest);

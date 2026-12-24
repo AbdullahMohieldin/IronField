@@ -63,9 +63,6 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> PowerCostBadge;
 
-	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> ShortfallText;
-
 private:
 	UFUNCTION()
 	void HandleClicked();
@@ -77,7 +74,6 @@ private:
 	void HandleUnhovered();
 
 	void RefreshVisualState();
-	static FText GetConciseCardLabel(const UIFStructureDataAsset* Data);
 
 	TWeakObjectPtr<UIFStructureDataAsset> StructureData;
 	TWeakObjectPtr<const UIFUIStyleDataAsset> CachedStyle;

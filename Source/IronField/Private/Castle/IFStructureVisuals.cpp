@@ -25,19 +25,11 @@ void AIFStructure::RefreshOverheadWidget()
 	{
 		OverheadWidget->BindToVitalComponents(HealthComponent, nullptr);
 
-		FLinearColor BarColor = NeutralHealthBarColor;
+		FLinearColor BarColor = FLinearColor::White;
 		const uint8 RawTeamId = TeamID.GetId();
 		if (const UIFFactionRegistryDataAsset* const Registry = AIFGameState::ResolveFactionRegistry(GetWorld()))
 		{
 			BarColor = Registry->GetFactionConfig(RawTeamId).HealthBarColor;
-		}
-		else if (RawTeamId == IFTeamIds::TeamA)
-		{
-			BarColor = TeamAHealthBarColor;
-		}
-		else if (RawTeamId == IFTeamIds::TeamB)
-		{
-			BarColor = TeamBHealthBarColor;
 		}
 		OverheadWidget->SetHealthBarColor(BarColor);
 	}

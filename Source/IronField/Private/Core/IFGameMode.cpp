@@ -49,10 +49,31 @@ void AIFGameMode::BeginPlay()
 			FMath::Max(TerritoryHealIntervalSeconds, 0.25f),
 			true);
 
-		// Initial territory registration completes during BeginPlay; arm elimination checks next tick.
+		// Initial territory registration completes during BeginPlay; spawn starting workers and arm elimination checks next tick.
 		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
 			InitializeRandomizedHomeTerritories();
+			if (UWorld* const W = GetWorld())
+			{
+				UIFRecruitmentSubsystem* const Recruit = W->GetSubsystem<UIFRecruitmentSubsystem>();
+				const UIFCombatantRegistrySubsystem* const Registry = W->GetSubsystem<UIFCombatantRegistrySubsystem>();
+				if (IsValid(Recruit) && IsValid(Registry))
+				{
+					TArray<AIFStructure*> AllStructures;
+					Registry->GetAllStructures(AllStructures);
+					for (AIFStructure* const Struct : AllStructures)
+					{
+						if (IsValid(Struct)
+							&& Struct->IsKeep()
+							&& Struct->IsStructureAlive()
+							&& Struct->IsStructureActive()
+							&& Struct->GetGenericTeamId().GetId() != IFTeamIds::Neutral)
+						{
+							Recruit->SpawnStartingWorkersForKeep(Struct);
+						}
+					}
+				}
+			}
 			if (AIFGameState* const GS = GetGameState<AIFGameState>(); IsValid(GS))
 			{
 				GS->MarkMatchInitialized();

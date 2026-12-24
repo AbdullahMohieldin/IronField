@@ -14,11 +14,6 @@
 #include "NavAreas/NavArea_Null.h"
 #include "TimerManager.h"
 
-namespace
-{
-	const FName TagGateDoorway(TEXT("GateDoorway"));
-}
-
 AIFGateDoor::AIFGateDoor()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -130,7 +125,7 @@ bool AIFGateDoor::IsDoorwayBlockerBox(const UBoxComponent* Box) const
 	{
 		return false;
 	}
-	if (Box->ComponentHasTag(TagGateDoorway))
+	if (Box->ComponentHasTag(IFStructureTags::GateDoorway))
 	{
 		return true;
 	}
@@ -348,32 +343,16 @@ void AIFGateDoor::Tick(float DeltaSeconds)
 
 void AIFGateDoor::ApplyDoorLeafPose(float Alpha)
 {
-	if (bUseHingedSwing)
-	{
-		const float SwingYaw = OpenSwingAngleDegrees * Alpha;
-		if (IsValid(LeftDoorPivot))
-		{
-			LeftDoorPivot->SetRelativeLocation(FVector(-DoorHingeOffsetXCm, DoorPivotOffsetYCm, 0.f));
-			LeftDoorPivot->SetRelativeRotation(FRotator(0.f, -SwingYaw, 0.f));
-		}
-		if (IsValid(RightDoorPivot))
-		{
-			RightDoorPivot->SetRelativeLocation(FVector(DoorHingeOffsetXCm, DoorPivotOffsetYCm, 0.f));
-			RightDoorPivot->SetRelativeRotation(FRotator(0.f, SwingYaw, 0.f));
-		}
-		return;
-	}
-
-	const float OffsetX = ClosedDoorOffsetXCm + OpenSlideDistanceCm * Alpha;
+	const float SwingYaw = OpenSwingAngleDegrees * Alpha;
 	if (IsValid(LeftDoorPivot))
 	{
-		LeftDoorPivot->SetRelativeLocation(FVector(-OffsetX, DoorPivotOffsetYCm, 0.f));
-		LeftDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
+		LeftDoorPivot->SetRelativeLocation(FVector(-DoorHingeOffsetXCm, DoorPivotOffsetYCm, 0.f));
+		LeftDoorPivot->SetRelativeRotation(FRotator(0.f, -SwingYaw, 0.f));
 	}
 	if (IsValid(RightDoorPivot))
 	{
-		RightDoorPivot->SetRelativeLocation(FVector(OffsetX, DoorPivotOffsetYCm, 0.f));
-		RightDoorPivot->SetRelativeRotation(FRotator::ZeroRotator);
+		RightDoorPivot->SetRelativeLocation(FVector(DoorHingeOffsetXCm, DoorPivotOffsetYCm, 0.f));
+		RightDoorPivot->SetRelativeRotation(FRotator(0.f, SwingYaw, 0.f));
 	}
 }
 

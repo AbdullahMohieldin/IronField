@@ -17,11 +17,12 @@ class AIFStructure;
 class AIFTerritory;
 class UIFStructureDataAsset;
 class UMaterialInterface;
+class UPrimitiveComponent;
 class UStaticMesh;
 
 /**
  * Controller-owned castle building, placement, snapping, rotation, and structure management component.
- * Zero idle tick: ghost actor ticks only while placement mode is active.
+ * Zero idle tick: component tick (TG_PostUpdateWork) is enabled ONLY while placement mode is active.
  */
 UCLASS(ClassGroup = (IronField), meta = (BlueprintSpawnableComponent))
 class IRONFIELD_API UIFBuildingComponent : public UActorComponent
@@ -50,9 +51,6 @@ public:
 	bool BeginBuildPlacement(UIFStructureDataAsset* StructureData);
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Build")
-	bool BeginBuildPlacementByType(EIFStructureType StructureType);
-
-	UFUNCTION(BlueprintCallable, Category = "IronField|Build")
 	void CancelBuildPlacement();
 
 	UFUNCTION(BlueprintCallable, Category = "IronField|Build")
@@ -71,13 +69,7 @@ public:
 	bool IsCurrentPlacementValid() const { return bIsCurrentPlacementValid; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Build")
-	bool IsCurrentPlacementSnapped() const { return IsInBuildPlacementMode() && bIsCurrentlySnapped; }
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Build")
 	EIFPlacementSnapState GetCurrentSnapState() const { return CurrentSnapState; }
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Build")
-	bool IsSnappedToBonusPad() const { return IsInBuildPlacementMode() && CachedSnapResult.bSnappedToBonusPad; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Build")
 	float GetSnappedBonusPadMultiplier() const { return CachedSnapResult.BonusPadMultiplier; }
@@ -90,9 +82,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Build")
 	UIFStructureDataAsset* GetActiveBuildData() const { return ActiveBuildData.Get(); }
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Build")
-	UIFStructureDataAsset* GetBuildableStructureByType(EIFStructureType StructureType) const;
 
 	const TArray<TObjectPtr<UIFStructureDataAsset>>& GetLoadedBuildableStructures() const { return BuildableStructuresHard; }
 
@@ -114,14 +103,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "IronField|Build")
 	bool RepairSelectedStructure();
 
-	UFUNCTION(BlueprintPure, Category = "IronField|Build|Selection")
-	class AIFGateDoor* ResolveGateDoorForStructure(AIFStructure* TargetStructure) const;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	// Invoked by AIFPlacementGhost::Tick ONLY while placement mode is active.
 	void UpdatePlacementPreview();
 
 protected:
-	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
@@ -151,9 +137,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build", meta = (ClampMin = "0.0", ClampMax = "89.0"))
 	float MaxPlacementSlopeDegrees = 25.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Build")
-	bool bRequireHeroInTerritory = false;
-
 private:
 	UFUNCTION()
 	void HandleSelectedStructureDestroyed(AIFStructure* DestroyedStructure, AActor* KillerActor);
@@ -182,6 +165,8 @@ private:
 	TWeakObjectPtr<AIFStructure> LastSnapHostStructure;
 	TWeakObjectPtr<AIFTerritory> LastValidBuildTerritory;
 	TWeakObjectPtr<AActor> LastGroundActor;
+	TWeakObjectPtr<UPrimitiveComponent> LastGroundComponent;
+	TWeakObjectPtr<AActor> RegisteredTickCameraRig;
 
 	TArray<FHitResult> GroundTraceScratchHits;
 	FIFSnapSolverScratch SolverScratch;

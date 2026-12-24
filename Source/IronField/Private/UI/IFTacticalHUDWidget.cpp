@@ -408,8 +408,7 @@ void UIFTacticalHUDWidget::HandleSelectedStructureChanged(AIFStructure* Selected
 
 	if (IsValid(StructureActionBarWidget))
 	{
-		const UIFBuildingComponent* const Building = BoundBuildingComponent.Get();
-		AIFGateDoor* const GateDoor = IsValid(Building) ? Building->ResolveGateDoorForStructure(SelectedStructure) : nullptr;
+		AIFGateDoor* const GateDoor = IsValid(SelectedStructure) ? Cast<AIFGateDoor>(SelectedStructure) : nullptr;
 		StructureActionBarWidget->BindToStructure(SelectedStructure, GateDoor);
 	}
 
@@ -475,7 +474,7 @@ void UIFTacticalHUDWidget::HandleToggleGateRequested()
 {
 	if (const UIFBuildingComponent* const Building = BoundBuildingComponent.Get())
 	{
-		if (AIFGateDoor* const GateDoor = Building->ResolveGateDoorForStructure(Building->GetSelectedStructure()))
+		if (AIFGateDoor* const GateDoor = Cast<AIFGateDoor>(Building->GetSelectedStructure()); IsValid(GateDoor) && GateDoor->IsStructureAlive())
 		{
 			GateDoor->ToggleGateOpen();
 			if (IsValid(StructureActionBarWidget))

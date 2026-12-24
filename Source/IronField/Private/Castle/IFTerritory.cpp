@@ -12,10 +12,7 @@
 #include "Core/IFGameTypes.h"
 #include "Core/IFLog.h"
 #include "Economy/IFEconomySubsystem.h"
-#include "Engine/AssetManager.h"
-#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NavigationSystem.h"
@@ -127,33 +124,31 @@ void AIFTerritory::BeginPlay()
 		// Seed any characters already standing inside the flag zone at BeginPlay.
 		TArray<AActor*> InitialOverlaps;
 		FlagCaptureZone->GetOverlappingActors(InitialOverlaps, AIFBaseCharacter::StaticClass());
+		bool bHasHostileOverlap = false;
 		for (AActor* const OverlapActor : InitialOverlaps)
 		{
 			if (AIFBaseCharacter* const Char = Cast<AIFBaseCharacter>(OverlapActor); IsValid(Char) && Char->IsAlive())
 			{
 				OverlappingCharacters.Add(Char);
+				const uint8 CharTeam = Char->GetGenericTeamId().GetId();
+				if (CharTeam != IFTeamIds::Neutral && CharTeam != TeamID.GetId())
+				{
+					bHasHostileOverlap = true;
+				}
 			}
 		}
-		if (!OverlappingCharacters.IsEmpty())
+		if (bHasHostileOverlap)
 		{
 			StartCaptureTimer();
 		}
 	}
 
-	DiscoverPrePlacedStructures();
-	RequestTerritoryAssets();
 	ApplyFactionVisuals();
 }
 
 void AIFTerritory::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopCaptureTimer();
-
-	if (TerritoryAssetsLoadHandle.IsValid())
-	{
-		TerritoryAssetsLoadHandle->CancelHandle();
-		TerritoryAssetsLoadHandle.Reset();
-	}
 
 	if (IsValid(FlagCaptureZone))
 	{
@@ -389,7 +384,7 @@ void AIFTerritory::GetOwnedStructures(TArray<AIFStructure*>& OutStructures) cons
 void AIFTerritory::SetTerritoryOwner(FGenericTeamId NewTeamID, bool bPreserveStructures)
 {
 	const FGenericTeamId PreviousTeam = TeamID;
-	if (PreviousTeam == NewTeamID && bPreserveStructures)
+	if (PreviousTeam == NewTeamID)
 	{
 		return;
 	}
@@ -458,7 +453,11 @@ void AIFTerritory::HandleFlagZoneBeginOverlap(
 	}
 
 	OverlappingCharacters.Add(Char);
-	StartCaptureTimer();
+	const uint8 CharTeam = Char->GetGenericTeamId().GetId();
+	if (CaptureProgress > 0.f || (CharTeam != IFTeamIds::Neutral && CharTeam != TeamID.GetId()))
+	{
+		StartCaptureTimer();
+	}
 }
 
 void AIFTerritory::HandleFlagZoneEndOverlap(
@@ -560,6 +559,7 @@ void AIFTerritory::TickFlagCapture()
 {
 	// Prune invalid or dead characters so corpses never capture or contest.
 	TMap<uint8, int32> CountsByTeam;
+	bool bHasHostileInside = false;
 	for (auto It = OverlappingCharacters.CreateIterator(); It; ++It)
 	{
 		const AIFBaseCharacter* const Char = It->Get();
@@ -573,6 +573,10 @@ void AIFTerritory::TickFlagCapture()
 		if (CharTeam == IFTeamIds::Neutral)
 		{
 			continue;
+		}
+		if (CharTeam != TeamID.GetId())
+		{
+			bHasHostileInside = true;
 		}
 		int32& TeamCount = CountsByTeam.FindOrAdd(CharTeam);
 		++TeamCount;
@@ -652,10 +656,7 @@ void AIFTerritory::TickFlagCapture()
 				SetTerritoryOwner(DominantTeam, /*bPreserveStructures*/ true);
 				UpdateFlagRingMaterial();
 				OnCaptureProgressChanged.Broadcast(this, CaptureState, CapturingTeamID.GetId(), CaptureProgress);
-				if (OverlappingCharacters.IsEmpty())
-				{
-					StopCaptureTimer();
-				}
+				StopCaptureTimer();
 				return;
 			}
 		}
@@ -688,8 +689,8 @@ void AIFTerritory::TickFlagCapture()
 		OnCaptureProgressChanged.Broadcast(this, CaptureState, CapturingTeamID.GetId(), CaptureProgress);
 	}
 
-	// Zero Idle Tick: shut down timer when zone is empty and no progress remains.
-	if (OverlappingCharacters.IsEmpty() && CaptureProgress <= 0.f)
+	// Zero Idle Tick: shut down the 20 Hz timer whenever no progress remains and no hostile team is inside.
+	if (CaptureProgress <= 0.f && !bHasHostileInside)
 	{
 		StopCaptureTimer();
 	}
@@ -836,51 +837,4 @@ FLinearColor AIFTerritory::GetTeamRingColor(FGenericTeamId InTeamID) const
 		return Registry->GetFactionConfig(InTeamID).TerritoryRingColor;
 	}
 	return FallbackRingColor;
-}
-
-void AIFTerritory::RequestTerritoryAssets()
-{
-	TArray<FSoftObjectPath> AssetPaths;
-	if (!FlagCaptureRingMaterial.IsNull())
-	{
-		AssetPaths.AddUnique(FlagCaptureRingMaterial.ToSoftObjectPath());
-	}
-
-	if (AssetPaths.IsEmpty())
-	{
-		return;
-	}
-
-	TerritoryAssetsLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
-		AssetPaths,
-		FStreamableDelegate::CreateUObject(this, &AIFTerritory::HandleTerritoryAssetsLoaded));
-}
-
-void AIFTerritory::HandleTerritoryAssetsLoaded()
-{
-	EnsureFlagRingMID();
-	UpdateFlagRingMaterial();
-}
-
-void AIFTerritory::DiscoverPrePlacedStructures()
-{
-	UWorld* const World = GetWorld();
-	if (!IsValid(World))
-	{
-		return;
-	}
-
-	for (TActorIterator<AIFStructure> It(World); It; ++It)
-	{
-		AIFStructure* const Structure = *It;
-		if (IsValid(Structure) && Structure->IsStructureAlive() && ContainsPoint2D(Structure->GetActorLocation()))
-		{
-			if (Structure->GetGenericTeamId() != TeamID)
-			{
-				UE_LOG(LogIronField, Warning, TEXT("[IF-Territory] Pre-placed %s (Team %u) inside %s (Team %u) has mismatched team."),
-					*Structure->GetName(), Structure->GetGenericTeamId().GetId(), *GetName(), TeamID.GetId());
-			}
-			RegisterStructure(Structure);
-		}
-	}
 }

@@ -18,10 +18,17 @@ public:
 	UIFDebrisSinkComponent();
 
 	void StartSink(float DurationSeconds = 1.2f, float SinkSpeedCmPerSec = 130.f);
+	void StartDelayedSink(float RestDurationSeconds, float DurationSeconds = 1.2f, float SinkSpeedCmPerSec = 130.f);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 private:
+	void HandleSinkDelayElapsed();
+
+	FTimerHandle SinkDelayHandle;
 	float SinkDurationSeconds = 1.2f;
 	float SinkSpeedCmPerSec = 130.f;
 	float ElapsedSeconds = 0.f;

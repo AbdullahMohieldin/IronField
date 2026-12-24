@@ -4,7 +4,6 @@
 #include "Castle/IFCastleTypes.h"
 #include "Combat/IFTeamTypes.h"
 #include "GameFramework/Actor.h"
-#include "UObject/SoftObjectPtr.h"
 #include "IFTerritory.generated.h"
 
 class AIFBaseCharacter;
@@ -16,7 +15,6 @@ class USceneComponent;
 class USphereComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
-struct FStreamableHandle;
 
 /**
  * Physical map zone controlled by a Faction (TeamID) that reports ownership and Keep changes
@@ -65,9 +63,6 @@ public:
 	AIFStructure* GetActiveKeep() const { return ActiveKeep.Get(); }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Territory")
-	float GetCaptureProgress() const { return CaptureProgress; }
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Territory")
 	EIFTerritoryCaptureState GetCaptureState() const { return CaptureState; }
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Territory")
@@ -78,9 +73,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Territory|Identity")
 	bool IsHomeSpawnCandidate() const { return bIsHomeSpawnCandidate; }
-
-	UFUNCTION(BlueprintPure, Category = "IronField|Territory|Visuals")
-	bool ShouldShowSquareBorderBars() const { return bShowSquareBorderBars; }
 
 	// Assigns initial match-start team ownership (updates InitialTeamID so home bases are not treated as initially neutral).
 	void AssignMatchStartOwner(FGenericTeamId NewTeamID);
@@ -184,7 +176,7 @@ protected:
 
 	/** Radial capture ring material driving CaptureProgress, BaseRingColor, FillRingColor, and IsContested. */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
-	TSoftObjectPtr<UMaterialInterface> FlagCaptureRingMaterial;
+	TObjectPtr<UMaterialInterface> FlagCaptureRingMaterial;
 
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Territory|Visuals")
 	FLinearColor FallbackRingColor = FLinearColor(0.75f, 0.78f, 0.82f, 1.0f);
@@ -218,9 +210,6 @@ private:
 	void EnsureFlagRingMID();
 	void UpdateFlagRingMaterial();
 	FLinearColor GetTeamRingColor(FGenericTeamId InTeamID) const;
-	void RequestTerritoryAssets();
-	void HandleTerritoryAssetsLoaded();
-	void DiscoverPrePlacedStructures();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> FlagRingMID;
@@ -228,14 +217,13 @@ private:
 	TArray<TWeakObjectPtr<AIFStructure>> OwnedStructures;
 	TWeakObjectPtr<AIFStructure> ActiveKeep;
 	TSet<TWeakObjectPtr<AIFBaseCharacter>> OverlappingCharacters;
-	TSharedPtr<FStreamableHandle> TerritoryAssetsLoadHandle;
 
 	FTimerHandle CaptureTimerHandle;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Territory|Capture", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Territory|Capture", meta = (AllowPrivateAccess = "true"))
 	float CaptureProgress = 0.f;
 
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Territory|Capture", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category = "IronField|Territory|Capture", meta = (AllowPrivateAccess = "true"))
 	EIFTerritoryCaptureState CaptureState = EIFTerritoryCaptureState::Idle;
 
 	FGenericTeamId CapturingTeamID = FGenericTeamId(IFTeamIds::Neutral);

@@ -46,7 +46,7 @@ void UIFBuildCardWidget::SetupCard(UIFStructureDataAsset* InStructureData, const
 
 	if (IsValid(NameText))
 	{
-		NameText->SetText(GetConciseCardLabel(InStructureData));
+		NameText->SetText(IsValid(InStructureData) ? InStructureData->DisplayName : FText::GetEmpty());
 		if (IsValid(InStyle))
 		{
 			NameText->SetFont(InStyle->MakeSansFont(TEXT("SemiBold"), 9.5f, 0));
@@ -87,7 +87,7 @@ void UIFBuildCardWidget::SetupCard(UIFStructureDataAsset* InStructureData, const
 		SuppliesCostText->SetVisibility(bHasSupplies ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		if (bHasSupplies)
 		{
-			SuppliesCostText->SetText(FText::FromString(FString::Printf(TEXT("%dG"), ResolvedCost.Supplies)));
+			SuppliesCostText->SetText(FText::FromString(FString::Printf(TEXT("%dS"), ResolvedCost.Supplies)));
 		}
 	}
 
@@ -226,12 +226,11 @@ void UIFBuildCardWidget::RefreshVisualState()
 		PowerCostText->SetRenderOpacity(1.f);
 	}
 
-	// The exact shortfall lives in the tooltip (root + hit-testable button) instead of an
-	// overflowing fourth text line inside the card; ShortfallText stays collapsed in the BP.
+	// The exact shortfall lives in the tooltip (root + hit-testable button).
 	FString ShortfallLabel;
 	if (!bIsAffordable && SuppliesShortfall > 0)
 	{
-		ShortfallLabel = FString::Printf(TEXT("Need %d Gold"), SuppliesShortfall);
+		ShortfallLabel = FString::Printf(TEXT("Need %d Supplies"), SuppliesShortfall);
 	}
 	if (!bIsAffordable && PowerShortfall > 0)
 	{
@@ -247,35 +246,5 @@ void UIFBuildCardWidget::RefreshVisualState()
 	if (IsValid(CardButton))
 	{
 		CardButton->SetToolTipText(TooltipText);
-	}
-
-	if (IsValid(ShortfallText))
-	{
-		ShortfallText->SetVisibility(ESlateVisibility::Collapsed);
-	}
-}
-
-FText UIFBuildCardWidget::GetConciseCardLabel(const UIFStructureDataAsset* Data)
-{
-	if (!IsValid(Data))
-	{
-		return FText::GetEmpty();
-	}
-
-	switch (Data->StructureType)
-	{
-	case EIFStructureType::WallSegment:    return NSLOCTEXT("IronFieldBuild", "CardWall", "Wall");
-	case EIFStructureType::WallCorner:     return NSLOCTEXT("IronFieldBuild", "CardCorner", "Bastion");
-	case EIFStructureType::Gate:           return NSLOCTEXT("IronFieldBuild", "CardGate", "Gate");
-	case EIFStructureType::GuardTower:     return NSLOCTEXT("IronFieldBuild", "CardTower", "Tower");
-	case EIFStructureType::WallStairs:     return NSLOCTEXT("IronFieldBuild", "CardStairs", "Stairs");
-	case EIFStructureType::Keep:           return NSLOCTEXT("IronFieldBuild", "CardKeep", "Keep");
-	case EIFStructureType::GoldMine:       return NSLOCTEXT("IronFieldBuild", "CardGoldMine", "Gold Mine");
-	case EIFStructureType::PowerExtractor: return NSLOCTEXT("IronFieldBuild", "CardExtractor", "Extractor");
-	case EIFStructureType::Farm:           return NSLOCTEXT("IronFieldBuild", "CardFarm", "Farm");
-	case EIFStructureType::BatteringRam:   return NSLOCTEXT("IronFieldBuild", "CardBatteringRam", "Ram");
-	case EIFStructureType::SiegeTower:     return NSLOCTEXT("IronFieldBuild", "CardSiegeTower", "Siege Ramp");
-	case EIFStructureType::Barracks:       return NSLOCTEXT("IronFieldBuild", "CardBarracks", "Barracks");
-	default:                               return Data->DisplayName;
 	}
 }
