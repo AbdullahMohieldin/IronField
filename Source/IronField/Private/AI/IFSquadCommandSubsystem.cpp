@@ -404,6 +404,50 @@ bool UIFSquadCommandSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	return Super::ShouldCreateSubsystem(Outer) && IsValid(World) && World->IsGameWorld();
 }
 
+FIFFormationModifiers FIFFormationModifiers::GetForFormation(EIFTacticalFormationType FormationType)
+{
+	FIFFormationModifiers Mod;
+	switch (FormationType)
+	{
+	case EIFTacticalFormationType::Line:
+		Mod.DamageDealtMultiplier = 1.15f;
+		Mod.DamageTakenMultiplier = 1.15f;
+		Mod.MoveSpeedMultiplier = 1.10f;
+		Mod.DisplayName = NSLOCTEXT("IronFieldFormation", "LineName", "LINE");
+		Mod.BuffSummaryText = NSLOCTEXT("IronFieldFormation", "LineBuff", "+15% DMG  +10% SPD");
+		Mod.DebuffSummaryText = NSLOCTEXT("IronFieldFormation", "LineDebuff", "+15% DMG TAKEN");
+		Mod.TooltipText = NSLOCTEXT("IronFieldFormation", "LineTooltip",
+			"Line Formation — Offensive Skirmish\nBuffs: +15% Damage Dealt, +10% Move Speed\nDebuff: +15% Damage Taken");
+		break;
+
+	case EIFTacticalFormationType::Square:
+		Mod.DamageDealtMultiplier = 1.00f;
+		Mod.DamageTakenMultiplier = 0.85f;
+		Mod.MoveSpeedMultiplier = 0.90f;
+		Mod.DisplayName = NSLOCTEXT("IronFieldFormation", "SquareName", "SQUARE");
+		Mod.BuffSummaryText = NSLOCTEXT("IronFieldFormation", "SquareBuff", "-15% DMG TAKEN");
+		Mod.DebuffSummaryText = NSLOCTEXT("IronFieldFormation", "SquareDebuff", "-10% SPD");
+		Mod.TooltipText = NSLOCTEXT("IronFieldFormation", "SquareTooltip",
+			"Square Formation — Shield Wall\nBuff: -15% Damage Taken\nDebuff: -10% Move Speed");
+		break;
+
+	case EIFTacticalFormationType::Circle:
+		Mod.DamageDealtMultiplier = 0.85f;
+		Mod.DamageTakenMultiplier = 0.75f;
+		Mod.MoveSpeedMultiplier = 0.80f;
+		Mod.DisplayName = NSLOCTEXT("IronFieldFormation", "CircleName", "CIRCLE");
+		Mod.BuffSummaryText = NSLOCTEXT("IronFieldFormation", "CircleBuff", "-25% DMG TAKEN");
+		Mod.DebuffSummaryText = NSLOCTEXT("IronFieldFormation", "CircleDebuff", "-15% DMG  -20% SPD");
+		Mod.TooltipText = NSLOCTEXT("IronFieldFormation", "CircleTooltip",
+			"Circle Formation — Fortified Defense\nBuff: -25% Damage Taken\nDebuffs: -15% Damage Dealt, -20% Move Speed");
+		break;
+
+	default:
+		break;
+	}
+	return Mod;
+}
+
 FIFOrderDispatchResult UIFSquadCommandSubsystem::DispatchOrder(
 	FGenericTeamId TeamId,
 	TConstArrayView<AActor*> Recipients,
@@ -894,6 +938,7 @@ bool UIFSquadCommandSubsystem::BuildFormationPlan(
 	{
 		OutPlan.Center += Slot.Location;
 	}
+	OutPlan.FormationType = Request.FormationType;
 	OutPlan.Center /= OutPlan.Slots.Num();
 	if (!Request.bIsDrag && !Request.bOverrideFacingYaw && OutPlan.Members.Num() > 1)
 	{
@@ -918,6 +963,7 @@ bool UIFSquadCommandSubsystem::CommitFormationPlan(FGenericTeamId TeamId, const 
 		if (IsValid(Unit) && Unit->IsAlive() && Unit->GetGenericTeamId() == TeamId)
 		{
 			Unit->DetachFromSiegeCrew();
+			Unit->SetActiveFormation(Plan.FormationType);
 			const FIFFormationSlot& Slot = Plan.Slots[Index];
 			if (AIFUnitAIController* Controller = Unit->GetUnitController(); IsValid(Controller))
 			{

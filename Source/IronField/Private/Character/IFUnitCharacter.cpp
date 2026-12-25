@@ -514,12 +514,38 @@ void AIFUnitCharacter::SetDesiredMoveSpeed(float SpeedCmPerSec)
 		: UnscaledDesiredMoveSpeed;
 	if (UCharacterMovementComponent* const Movement = GetCharacterMovement())
 	{
-		const float ClampedSpeed = FMath::Max(EffectiveBase * GetTeamMoveSpeedMultiplier() * GetSlowTerrainSpeedMultiplier(), 50.f);
+		const float ClampedSpeed = FMath::Max(
+			EffectiveBase * GetTeamMoveSpeedMultiplier() * GetSlowTerrainSpeedMultiplier() * GetFormationMoveSpeedMultiplier(),
+			50.f);
 		if (!FMath::IsNearlyEqual(Movement->MaxWalkSpeed, ClampedSpeed, 1.f))
 		{
 			Movement->MaxWalkSpeed = ClampedSpeed;
 		}
 	}
+}
+
+void AIFUnitCharacter::SetActiveFormation(EIFTacticalFormationType NewFormation)
+{
+	if (ActiveFormationType != NewFormation)
+	{
+		ActiveFormationType = NewFormation;
+		SetDesiredMoveSpeed(UnscaledDesiredMoveSpeed);
+	}
+}
+
+float AIFUnitCharacter::GetFormationDamageDealtMultiplier() const
+{
+	return IsWorkerUnit() ? 1.f : FIFFormationModifiers::GetForFormation(ActiveFormationType).DamageDealtMultiplier;
+}
+
+float AIFUnitCharacter::GetFormationDamageTakenMultiplier() const
+{
+	return IsWorkerUnit() ? 1.f : FIFFormationModifiers::GetForFormation(ActiveFormationType).DamageTakenMultiplier;
+}
+
+float AIFUnitCharacter::GetFormationMoveSpeedMultiplier() const
+{
+	return IsWorkerUnit() ? 1.f : FIFFormationModifiers::GetForFormation(ActiveFormationType).MoveSpeedMultiplier;
 }
 
 void AIFUnitCharacter::SetCohesiveMarchSpeedOverride(float SpeedCmPerSec)
@@ -911,7 +937,7 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 	Params.OwnerActor = this;
 	Params.InstigatorController = GetController();
 	Params.TeamID = GetGenericTeamId();
-	Params.BaseDamage = RangedAttackConfig.ProjectileDamage;
+	Params.BaseDamage = RangedAttackConfig.ProjectileDamage * GetFormationDamageDealtMultiplier();
 	Params.StructureDamageMultiplier = RangedAttackConfig.StructureDamageMultiplier;
 	Params.SplashRadiusCm = SplashRadius;
 	Params.LaunchVelocity = LaunchVelocity;

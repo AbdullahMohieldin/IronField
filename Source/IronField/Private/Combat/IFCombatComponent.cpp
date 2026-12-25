@@ -1034,10 +1034,13 @@ void UIFCombatComponent::ProcessHit(AActor* Target, const FVector& HitLocation)
 		InstigatorController = OwnerPawn->GetController();
 	}
 	float OutgoingDamage = Step->Damage;
-	if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>();
-		IsValid(Economy) && OwnerCharacter.IsValid())
+	if (OwnerCharacter.IsValid())
 	{
-		OutgoingDamage *= Economy->GetCombatDamageMultiplier(OwnerCharacter->GetGenericTeamId().GetId());
+		if (const UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>(); IsValid(Economy))
+		{
+			OutgoingDamage *= Economy->GetCombatDamageMultiplier(OwnerCharacter->GetGenericTeamId().GetId());
+		}
+		OutgoingDamage *= OwnerCharacter->GetFormationDamageDealtMultiplier();
 	}
 	const TSubclassOf<UDamageType> DamageTypeClass = Step->bCausesHeavyStagger
 		? TSubclassOf<UDamageType>(UIFHeavyMeleeDamageType::StaticClass())

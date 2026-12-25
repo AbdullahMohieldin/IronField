@@ -168,6 +168,7 @@ void AIFUnitAIController::ReceiveOrder(const FIFTacticalOrder& Order)
 	{
 	case EIFOrderType::MoveTo:
 		Unit->DetachFromSiegeCrew();
+		Unit->SetActiveFormation(Order.Formation);
 		EnterMoveToSlot(Order.TargetLocation, Order.FacingYaw, Order.CohesiveMarchSpeed, true, false, false);
 		break;
 
@@ -180,6 +181,7 @@ void AIFUnitAIController::ReceiveOrder(const FIFTacticalOrder& Order)
 			break;
 		}
 		Unit->DetachFromSiegeCrew();
+		Unit->SetActiveFormation(Order.Formation);
 		EnterMoveToSlot(Order.TargetLocation, Order.FacingYaw, Order.CohesiveMarchSpeed, true, true, false);
 		break;
 
@@ -190,11 +192,13 @@ void AIFUnitAIController::ReceiveOrder(const FIFTacticalOrder& Order)
 
 	case EIFOrderType::FollowActor:
 		Unit->DetachFromSiegeCrew();
+		Unit->SetActiveFormation(Order.Formation);
 		ExecuteFollowOrder(Order.TargetActor.Get(), Order.TargetLocation);
 		break;
 
 	case EIFOrderType::GuardAnchor:
 		Unit->DetachFromSiegeCrew();
+		Unit->SetActiveFormation(Order.Formation);
 		SavedPostLocation = Order.TargetLocation.IsNearlyZero() ? Unit->GetCrowdAgentLocation() : Order.TargetLocation;
 		SavedPostFacingYaw = FRotator::NormalizeAxis(Order.FacingYaw);
 		if (Order.LeashRadiusCm > 0.f)

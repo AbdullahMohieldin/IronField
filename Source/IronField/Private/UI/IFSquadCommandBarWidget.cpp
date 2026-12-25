@@ -57,14 +57,17 @@ void UIFSquadCommandBarWidget::NativeConstruct()
 	if (IsValid(LineFormationButton))
 	{
 		LineFormationButton->OnClicked.AddUniqueDynamic(this, &UIFSquadCommandBarWidget::HandleLineClicked);
+		LineFormationButton->SetToolTipText(FIFFormationModifiers::GetForFormation(EIFTacticalFormationType::Line).TooltipText);
 	}
 	if (IsValid(SquareFormationButton))
 	{
 		SquareFormationButton->OnClicked.AddUniqueDynamic(this, &UIFSquadCommandBarWidget::HandleSquareClicked);
+		SquareFormationButton->SetToolTipText(FIFFormationModifiers::GetForFormation(EIFTacticalFormationType::Square).TooltipText);
 	}
 	if (IsValid(CircleFormationButton))
 	{
 		CircleFormationButton->OnClicked.AddUniqueDynamic(this, &UIFSquadCommandBarWidget::HandleCircleClicked);
+		CircleFormationButton->SetToolTipText(FIFFormationModifiers::GetForFormation(EIFTacticalFormationType::Circle).TooltipText);
 	}
 	if (IsValid(OpenBuildButton))
 	{
@@ -224,6 +227,7 @@ void UIFSquadCommandBarWidget::SetActiveFormation(EIFTacticalFormationType Activ
 	ApplyFormationButtonVisual(LineFormationFrame, LineFormationOutline, LineFormationIcon, LineFormationLabel, ActiveType == EIFTacticalFormationType::Line);
 	ApplyFormationButtonVisual(SquareFormationFrame, SquareFormationOutline, SquareFormationIcon, SquareFormationLabel, ActiveType == EIFTacticalFormationType::Square);
 	ApplyFormationButtonVisual(CircleFormationFrame, CircleFormationOutline, CircleFormationIcon, CircleFormationLabel, ActiveType == EIFTacticalFormationType::Circle);
+	RefreshFormationStatsStrip(ActiveType);
 }
 
 UIFRoleChipWidget* UIFSquadCommandBarWidget::AcquireRoleChip(int32 PoolIndex)
@@ -336,6 +340,54 @@ void UIFSquadCommandBarWidget::ApplySquadBarVisuals()
 	ApplyFormationIcon(SquareFormationIcon, Style->IconFormSquare);
 	ApplyFormationIcon(CircleFormationIcon, Style->IconFormCircle);
 	ApplyReleaseCrewVisuals();
+	RefreshFormationStatsStrip(CurrentFormation);
+}
+
+void UIFSquadCommandBarWidget::RefreshFormationStatsStrip(EIFTacticalFormationType ActiveType) const
+{
+	const FIFFormationModifiers Mod = FIFFormationModifiers::GetForFormation(ActiveType);
+	const UIFUIStyleDataAsset* const Style = CachedStyle.Get();
+
+	if (IsValid(FormationStatsBorder) && IsValid(Style))
+	{
+		FormationStatsBorder->SetBrush(Style->MakeRoundedBrush(Style->SurfaceIronElevated, Style->BorderIronSubtle));
+	}
+	if (IsValid(FormationNameText))
+	{
+		FormationNameText->SetText(Mod.DisplayName);
+		if (IsValid(Style))
+		{
+			FormationNameText->SetFont(Style->MakeSansFont(TEXT("Bold"), 9.5f, 30));
+			FormationNameText->SetColorAndOpacity(FSlateColor(Style->ModeActiveUnderlineColor));
+		}
+	}
+	if (IsValid(FormationBuffText))
+	{
+		FormationBuffText->SetText(Mod.BuffSummaryText);
+		if (IsValid(Style))
+		{
+			FormationBuffText->SetFont(Style->MakeSansFont(TEXT("SemiBold"), 9.5f, 10));
+			FormationBuffText->SetColorAndOpacity(FSlateColor(Style->NetPositiveColor));
+		}
+	}
+	if (IsValid(FormationStatsDivider))
+	{
+		FormationStatsDivider->SetText(FText::FromString(TEXT("|")));
+		if (IsValid(Style))
+		{
+			FormationStatsDivider->SetFont(Style->MakeSansFont(TEXT("SemiBold"), 9.5f, 0));
+			FormationStatsDivider->SetColorAndOpacity(FSlateColor(Style->TextStoneSecondary));
+		}
+	}
+	if (IsValid(FormationDebuffText))
+	{
+		FormationDebuffText->SetText(Mod.DebuffSummaryText);
+		if (IsValid(Style))
+		{
+			FormationDebuffText->SetFont(Style->MakeSansFont(TEXT("SemiBold"), 9.5f, 10));
+			FormationDebuffText->SetColorAndOpacity(FSlateColor(Style->NetNegativeColor));
+		}
+	}
 }
 
 void UIFSquadCommandBarWidget::ApplyFormationButtonVisual(

@@ -487,8 +487,9 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 	const bool bIsHeavyStagger = DamageEvent.DamageTypeClass != nullptr
 		&& DamageEvent.DamageTypeClass->IsChildOf(UIFHeavyMeleeDamageType::StaticClass());
 
-	Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
-	const float ActualDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
+	const float ModifiedDamage = DamageAmount * GetFormationDamageTakenMultiplier();
+	Super::TakeDamage(ModifiedDamage, DamageEvent, EventInstigator, DamageCauser);
+	const float ActualDamage = HealthComponent->ApplyDamage(ModifiedDamage, InstigatorActor);
 
 	if (ActualDamage > 0.f)
 	{

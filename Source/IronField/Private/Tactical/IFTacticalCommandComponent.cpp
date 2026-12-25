@@ -531,6 +531,14 @@ void UIFTacticalCommandComponent::SetActiveFormationType(EIFTacticalFormationTyp
 		OnFormationTypeChanged.Broadcast(ActiveFormationType);
 	}
 
+	for (const TWeakObjectPtr<AIFUnitCharacter>& UnitPtr : SelectionState.GetSelectedUnits())
+	{
+		if (AIFUnitCharacter* const Unit = UnitPtr.Get(); IsValid(Unit) && Unit->IsAlive())
+		{
+			Unit->SetActiveFormation(ActiveFormationType);
+		}
+	}
+
 	if (bIsTacticalModeActive && bIsFormationDragging)
 	{
 		UpdateFormationDragPreview();
