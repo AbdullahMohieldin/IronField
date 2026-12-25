@@ -97,7 +97,14 @@ public:
 	const TArray<TWeakObjectPtr<AIFSiegeEngine>>& GetSelectedSiegeEngines() const { return SelectionState.GetSelectedSiegeEngines(); }
 
 	AActor* GetTacticalCameraRigActor() const;
+	AIFTacticalCameraRig* GetTacticalCameraRig() const { return TacticalCameraRig; }
 	UIFTacticalHUDWidget* GetTacticalHUDWidget() const { return TacticalHUDWidget; }
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Tactical|Camera")
+	void FocusCameraOnWorldLocation(const FVector& WorldLocation, bool bSnapImmediate = false);
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Tactical|Orders")
+	bool IssueMinimapMoveOrder(const FVector& WorldXYLocation);
 
 protected:
 	virtual void BeginPlay() override;

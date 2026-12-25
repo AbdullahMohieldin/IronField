@@ -2333,6 +2333,83 @@ AActor* UIFTacticalCommandComponent::GetTacticalCameraRigActor() const
 	return TacticalCameraRig;
 }
 
+void UIFTacticalCommandComponent::FocusCameraOnWorldLocation(const FVector& WorldLocation, bool bSnapImmediate)
+{
+	if (!bIsTacticalModeActive)
+	{
+		EnterTacticalMode();
+	}
+
+	if (!bIsTacticalModeActive || !IsValid(TacticalCameraRig))
+	{
+		return;
+	}
+
+	CancelMarqueeSelection();
+	CancelFormationDragPreview();
+
+	if (bSnapImmediate)
+	{
+		TacticalCameraRig->SnapFocusToLocation(WorldLocation);
+	}
+	else
+	{
+		TacticalCameraRig->FocusOnLocation(WorldLocation);
+	}
+}
+
+bool UIFTacticalCommandComponent::IssueMinimapMoveOrder(const FVector& WorldXYLocation)
+{
+	if (!bIsTacticalModeActive)
+	{
+		return false;
+	}
+
+	PruneInvalidUnits();
+	if (SelectionState.IsSelectionEmpty())
+	{
+		return false;
+	}
+
+	UWorld* const World = GetWorld();
+	if (!IsValid(World))
+	{
+		return false;
+	}
+
+	FVector ResolvedLocation = WorldXYLocation;
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	const APawn* const PlayerPawn = IsValid(PC) ? PC->GetPawn() : nullptr;
+	if (IsValid(PlayerPawn))
+	{
+		ResolvedLocation.Z = PlayerPawn->GetActorLocation().Z;
+	}
+
+	// Project XY onto terrain/world static surface so orders land on valid ground height.
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFMinimapMoveGround), false);
+	if (IsValid(TacticalCameraRig))
+	{
+		QueryParams.AddIgnoredActor(TacticalCameraRig);
+	}
+	FCollisionObjectQueryParams GroundParams;
+	GroundParams.AddObjectTypesToQuery(ECC_WorldStatic);
+
+	FHitResult Hit;
+	const FVector TraceStart(WorldXYLocation.X, WorldXYLocation.Y, 6000.f);
+	const FVector TraceEnd(WorldXYLocation.X, WorldXYLocation.Y, -4000.f);
+	if (World->LineTraceSingleByObjectType(Hit, TraceStart, TraceEnd, GroundParams, QueryParams) && Hit.bBlockingHit)
+	{
+		ResolvedLocation = Hit.ImpactPoint;
+	}
+
+	CancelFormationDragPreview();
+	FormationDragStartPoint = ResolvedLocation;
+	FormationDragCurrentPoint = ResolvedLocation;
+	bIsFormationDragging = false;
+	IssueFormationMoveOrder();
+	return true;
+}
+
 UIFBuildingComponent* UIFTacticalCommandComponent::GetBuildingComponent() const
 {
 	const AIFPlayerController* const PC = GetOwningPlayerController();

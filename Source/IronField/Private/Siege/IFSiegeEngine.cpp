@@ -407,7 +407,18 @@ float AIFSiegeEngine::TakeDamage(
 		InstigatorActor = EventInstigator->GetPawn();
 	}
 
-	return HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
+	const float AppliedDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
+	if (AppliedDamage > 0.f)
+	{
+		if (const UWorld* const World = GetWorld())
+		{
+			if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+			{
+				Registry->OnAnySiegeDamaged.Broadcast(this, InstigatorActor, AppliedDamage);
+			}
+		}
+	}
+	return AppliedDamage;
 }
 
 void AIFSiegeEngine::HandleHealthChanged(float)

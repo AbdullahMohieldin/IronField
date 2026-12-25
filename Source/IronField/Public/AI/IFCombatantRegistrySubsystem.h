@@ -13,6 +13,8 @@ class AIFSiegeEngine;
 class AIFStructure;
 
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnAnyStructureDamaged, AIFStructure* /*Structure*/, AActor* /*InstigatorActor*/, float /*DamageAmount*/);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnAnyCharacterDamaged, AIFBaseCharacter* /*Character*/, AActor* /*InstigatorActor*/, float /*DamageAmount*/);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnAnySiegeDamaged, AIFSiegeEngine* /*SiegeEngine*/, AActor* /*InstigatorActor*/, float /*DamageAmount*/);
 
 /**
  * Zero-tick world registry of alive combatants (characters + destructible structures) indexed by team.
@@ -45,8 +47,10 @@ public:
 	void UnregisterCommanderController(AIFCommanderAIController* Controller);
 	AIFCommanderAIController* FindCommanderControllerForTeam(FGenericTeamId TeamId) const;
 
-	/** World-scoped structure damage broadcast (replaces the former AIFStructure static delegate). */
+	/** World-scoped damage broadcasts for AI interrupts and HUD attack alerts. */
 	FOnAnyStructureDamaged OnAnyStructureDamaged;
+	FOnAnyCharacterDamaged OnAnyCharacterDamaged;
+	FOnAnySiegeDamaged OnAnySiegeDamaged;
 
 	static bool IsValidHostileTarget(FGenericTeamId SourceTeamId, const AActor* Candidate);
 
@@ -81,6 +85,7 @@ public:
 	void GetCharactersForTeam(FGenericTeamId TeamId, TArray<AIFBaseCharacter*>& OutCharacters) const;
 	void GetAllCharacters(TArray<AIFBaseCharacter*>& OutCharacters) const;
 	void GetSiegeEnginesForTeam(FGenericTeamId TeamId, TArray<AIFSiegeEngine*>& OutSiegeEngines) const;
+	void GetAllSiegeEngines(TArray<AIFSiegeEngine*>& OutSiegeEngines) const;
 	void GetBonusZones(TArray<AIFEconomyBonusZone*>& OutBonusZones) const;
 
 	bool FindNearestHostileForRole(

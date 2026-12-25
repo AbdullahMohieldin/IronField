@@ -490,15 +490,26 @@ float AIFBaseCharacter::TakeDamage(float DamageAmount, struct FDamageEvent const
 	Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
 	const float ActualDamage = HealthComponent->ApplyDamage(DamageAmount, InstigatorActor);
 
-	if (ActualDamage > 0.f && IsAlive())
+	if (ActualDamage > 0.f)
 	{
-		if (IsValid(CombatComponent))
+		if (const UWorld* const World = GetWorld())
 		{
-			CombatComponent->PlayDirectionalHitReact(DamageCauser, EventInstigator, bIsHeavyStagger);
+			if (UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+			{
+				Registry->OnAnyCharacterDamaged.Broadcast(this, InstigatorActor, ActualDamage);
+			}
 		}
-		if (IsValid(InstigatorActor))
+
+		if (IsAlive())
 		{
-			OnDamagedByActor(InstigatorActor);
+			if (IsValid(CombatComponent))
+			{
+				CombatComponent->PlayDirectionalHitReact(DamageCauser, EventInstigator, bIsHeavyStagger);
+			}
+			if (IsValid(InstigatorActor))
+			{
+				OnDamagedByActor(InstigatorActor);
+			}
 		}
 	}
 

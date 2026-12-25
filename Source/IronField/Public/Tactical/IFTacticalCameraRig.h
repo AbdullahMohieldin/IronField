@@ -41,9 +41,21 @@ public:
 	void SetYawInput(float InYawInput);
 	void SetMarqueeSelectionActive(bool bActive);
 	void FocusOnLocation(const FVector& WorldLocation);
+	void SnapFocusToLocation(const FVector& WorldLocation);
 	void ClearControlInputs();
 
 	bool IsTacticalCameraActive() const { return bIsTacticalActive; }
+	float GetCurrentArmLength() const;
+	void GetResolvedArenaBoundsXY(FVector2D& OutMin, FVector2D& OutMax) const;
+
+	/** Resolves world XY playable bounds identically to this rig (CameraBoundsVolume -> NavMeshBounds -> Fallback). */
+	static bool ComputeArenaBoundsXY(
+		const UWorld* World,
+		FVector2D& OutMin,
+		FVector2D& OutMax,
+		float NavMeshInsetCm = 500.f,
+		const FVector2D& FallbackMin = FVector2D(-22500.f, -25000.f),
+		const FVector2D& FallbackMax = FVector2D(22500.f, 25000.f));
 
 protected:
 	virtual void BeginPlay() override;
