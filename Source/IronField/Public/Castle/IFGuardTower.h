@@ -37,15 +37,15 @@ protected:
 
 	/** Maximum horizontal targeting radius for automatic ranged fire (cm). */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Guard Tower|Combat", meta = (ClampMin = "100.0", DisplayName = "Attack Range (cm)"))
-	float AttackRange = 950.f;
+	float AttackRange = 1150.f;
 
 	/** Delay between successive shots while a valid hostile target is in range (seconds). */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Guard Tower|Combat", meta = (ClampMin = "0.1", DisplayName = "Fire Interval (s)"))
-	float FireIntervalSeconds = 1.25f;
+	float FireIntervalSeconds = 1.15f;
 
 	/** Direct damage inflicted by each tower bolt on impact (HP). */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Guard Tower|Combat", meta = (ClampMin = "1.0", DisplayName = "Bolt Damage"))
-	float TowerDamage = 20.f;
+	float TowerDamage = 24.f;
 
 	/** Projectile Blueprint or C++ class spawned from MuzzlePoint when firing. */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Guard Tower|Combat")

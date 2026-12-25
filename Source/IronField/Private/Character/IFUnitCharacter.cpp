@@ -2,8 +2,7 @@
 #include "Character/IFUnitMovementComponent.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
-#include "AI/IFSiegeRamAIController.h"
-#include "AI/IFSiegeTowerAIController.h"
+#include "AI/IFSiegeEngineAIController.h"
 #include "AI/IFUnitAIController.h"
 #include "Character/IFSiegeCrewComponent.h"
 #include "AI/IFUnitCrowdSubsystem.h"
@@ -49,7 +48,7 @@ AIFUnitCharacter::AIFUnitCharacter(const FObjectInitializer& ObjectInitializer)
 	AIControllerClass = AIFUnitAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
-	StaminaComponent->ConfigureStaminaDefaults(60.f, 12.f, 1.2f);
+	StaminaComponent->ConfigureStaminaDefaults(60.f, 14.f, 1.0f);
 
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;
@@ -292,11 +291,15 @@ void AIFUnitCharacter::OnDeathStarted()
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(OverheadCullTimerHandle);
+		World->GetTimerManager().ClearTimer(RangedReleaseTimerHandle);
 		if (UIFEconomySubsystem* const Economy = World->GetSubsystem<UIFEconomySubsystem>())
 		{
 			Economy->RefreshAllTeamNetRates();
 		}
 	}
+	bIsRangedAttackPending = false;
+	PendingRangedTarget.Reset();
+	bIsPlanted = false;
 	bOverheadWidgetLogicallyVisible = false;
 	bOverheadWidgetCurrentlyShown = false;
 
@@ -549,14 +552,9 @@ AIFWorkerAIController* AIFUnitCharacter::GetWorkerController() const
 	return Cast<AIFWorkerAIController>(GetController());
 }
 
-AIFSiegeRamAIController* AIFUnitCharacter::GetSiegeRamController() const
+AIFSiegeEngineAIController* AIFUnitCharacter::GetSiegeEngineController() const
 {
-	return Cast<AIFSiegeRamAIController>(GetController());
-}
-
-AIFSiegeTowerAIController* AIFUnitCharacter::GetSiegeTowerController() const
-{
-	return Cast<AIFSiegeTowerAIController>(GetController());
+	return Cast<AIFSiegeEngineAIController>(GetController());
 }
 
 void AIFUnitCharacter::SetAssignedSiegeCrew(UIFSiegeCrewComponent* CrewComp)
@@ -701,7 +699,7 @@ bool AIFUnitCharacter::HasLineOfSightToTarget(const AActor* Target) const
 	FVector AimPoint = Target->GetActorLocation();
 	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
 	{
-		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc);
+		AimPoint = StructTarget->GetProjectileAimPoint(MuzzleLoc);
 	}
 	else if (const AIFSiegeEngine* const SiegeTarget = Cast<AIFSiegeEngine>(Target))
 	{
@@ -848,7 +846,11 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 	FVector AimPoint = Target->GetActorLocation() + (bIsMortar ? FVector(0.f, 0.f, 15.f) : FVector::ZeroVector);
 	if (const AIFStructure* const StructTarget = Cast<AIFStructure>(Target))
 	{
-		AimPoint = StructTarget->GetClosestSurfacePoint(MuzzleLoc) + (bIsMortar ? FVector(0.f, 0.f, 25.f) : FVector::ZeroVector);
+		AimPoint = StructTarget->GetProjectileAimPoint(MuzzleLoc) + (bIsMortar ? FVector(0.f, 0.f, 25.f) : FVector::ZeroVector);
+	}
+	else if (const AIFSiegeEngine* const SiegeTarget = Cast<AIFSiegeEngine>(Target))
+	{
+		AimPoint = SiegeTarget->GetClosestSurfacePoint2D(MuzzleLoc) + FVector(0.f, 0.f, 120.f);
 	}
 
 	const float Speed = FMath::Max(300.f, RangedAttackConfig.ProjectileSpeed);

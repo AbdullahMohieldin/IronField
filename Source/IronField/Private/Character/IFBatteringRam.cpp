@@ -1,6 +1,6 @@
 #include "Character/IFBatteringRam.h"
 
-#include "AI/IFSiegeRamAIController.h"
+#include "AI/IFSiegeEngineAIController.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFSiegeCrewComponent.h"
 #include "Character/IFUnitCharacter.h"
@@ -22,13 +22,13 @@ namespace
 AIFBatteringRam::AIFBatteringRam(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	AIControllerClass = AIFSiegeRamAIController::StaticClass();
+	AIControllerClass = AIFSiegeEngineAIController::StaticClass();
 
 	SiegeRole = EIFUnitRole::BatteringRam;
-	MaxHealth = 900.f;
+	MaxHealth = 950.f;
 	OverheadBarHeightCm = 360.f;
 	SelectionRingRadiusCm = 270.f;
-	DefaultMoveSpeed = 200.f;
+	DefaultMoveSpeed = 230.f;
 	TurnRateDegPerSec = 150.f;
 	CombatRadiusCm = 175.f;
 
@@ -89,9 +89,9 @@ void AIFBatteringRam::OnEngineDestroyed()
 	bStrikeActive = false;
 	PendingStrikeTarget.Reset();
 
-	if (AIFSiegeRamAIController* const RamAI = Cast<AIFSiegeRamAIController>(GetController()))
+	if (AIFSiegeEngineAIController* const SiegeAI = Cast<AIFSiegeEngineAIController>(GetController()))
 	{
-		RamAI->HandleRamDied();
+		SiegeAI->HandleEngineDied();
 	}
 }
 

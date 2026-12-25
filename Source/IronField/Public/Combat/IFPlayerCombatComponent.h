@@ -48,7 +48,7 @@ protected:
 	virtual void OnHitReactFinished() override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Combat|Stamina", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float BlockingStaminaRegenMultiplier = 0.2f;
+	float BlockingStaminaRegenMultiplier = 0.35f;
 
 private:
 	bool PlayGuardAttack();

@@ -588,6 +588,25 @@ void UIFCombatantRegistrySubsystem::GetAllCharacters(TArray<AIFBaseCharacter*>& 
 	}
 }
 
+void UIFCombatantRegistrySubsystem::GetSiegeEnginesForTeam(FGenericTeamId TeamId, TArray<AIFSiegeEngine*>& OutSiegeEngines) const
+{
+	OutSiegeEngines.Reset();
+	const TArray<TWeakObjectPtr<AIFSiegeEngine>>* const List = SiegeEnginesByTeam.Find(TeamId.GetId());
+	if (!List)
+	{
+		return;
+	}
+
+	OutSiegeEngines.Reserve(List->Num());
+	for (const TWeakObjectPtr<AIFSiegeEngine>& Ptr : *List)
+	{
+		if (AIFSiegeEngine* const Engine = Ptr.Get(); IsValid(Engine) && Engine->IsAlive())
+		{
+			OutSiegeEngines.Add(Engine);
+		}
+	}
+}
+
 void UIFCombatantRegistrySubsystem::GetBonusZones(TArray<AIFEconomyBonusZone*>& OutBonusZones) const
 {
 	OutBonusZones.Reset();

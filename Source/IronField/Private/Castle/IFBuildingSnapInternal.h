@@ -124,6 +124,25 @@ namespace IFBuildingSnapInternal
 			B.WorldRotation.Yaw);
 	}
 
+	inline bool DoesWorldBoxOverlap2D(
+		const FIFWorldCollisionBox& A,
+		const FIFWorldCollisionBox& B,
+		float XYInsetCm = DefaultBoxXYInsetCm)
+	{
+		// Inset both boxes so flush-snapped wall/bastion/gate/stair seams never self-reject,
+		// while rejecting any horizontal footprint overlap regardless of Z (prevents roof stacking).
+		const FVector2D HalfA(FMath::Max(4.f, A.HalfExtent.X - XYInsetCm), FMath::Max(4.f, A.HalfExtent.Y - XYInsetCm));
+		const FVector2D HalfB(FMath::Max(4.f, B.HalfExtent.X - XYInsetCm), FMath::Max(4.f, B.HalfExtent.Y - XYInsetCm));
+
+		return DoesOrientedBox2DOverlap(
+			FVector2D(A.WorldCenter),
+			HalfA,
+			A.WorldRotation.Yaw,
+			FVector2D(B.WorldCenter),
+			HalfB,
+			B.WorldRotation.Yaw);
+	}
+
 	inline bool IsPointInsideAnyBox2D(const FVector2D& Point, const TArray<FIFWorldCollisionBox>& Boxes)
 	{
 		for (const FIFWorldCollisionBox& Box : Boxes)

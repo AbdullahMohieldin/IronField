@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/IFOrderTypes.h"
 #include "AI/Navigation/NavigationTypes.h"
 #include "GenericTeamAgentInterface.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -9,9 +10,8 @@
 
 class AActor;
 class AIFUnitCharacter;
-class UIFArmyFormationTemplateDataAsset;
-struct FIFArmyFormationRoleBand;
-enum class EIFArmyFormationArchetype : uint8;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnIFOrderDispatched, const FIFTacticalOrder& /*Order*/, const FIFOrderDispatchResult& /*Result*/);
 
 /**
  * Builds and commits the same capsule-sized formation plans for the tactical cursor and Commander AI.
@@ -23,6 +23,14 @@ class IRONFIELD_API UIFSquadCommandSubsystem : public UWorldSubsystem
 
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+
+	FOnIFOrderDispatched OnOrderDispatched;
+
+	FIFOrderDispatchResult DispatchOrder(
+		FGenericTeamId TeamId,
+		TConstArrayView<AActor*> Recipients,
+		FIFTacticalOrder Order,
+		const FIFFormationPlacementRequest* OptionalFormationReq = nullptr);
 
 	static FVector SnapshotFormationMembers(
 		FGenericTeamId TeamId,
@@ -48,18 +56,6 @@ public:
 		EIFTacticalFormationType Formation,
 		float Spacing = 100.f);
 
-	/**
-	 * Role-banded formation order used by Enemy Commander AI army formation templates
-	 * (SiegeLine, VanguardPush, DefensiveHold). Never alters player squad ordering.
-	 */
-	bool IssueTemplatedFormationOrder(
-		FGenericTeamId TeamId,
-		const TArray<AIFUnitCharacter*>& Units,
-		const FVector& Destination,
-		float FacingYaw,
-		const UIFArmyFormationTemplateDataAsset* TemplateAsset,
-		EIFArmyFormationArchetype FallbackArchetype);
-
 	bool IssueFollowOrder(
 		FGenericTeamId TeamId,
 		const TArray<AIFUnitCharacter*>& Units,
@@ -82,9 +78,10 @@ private:
 	bool BuildFormationPlan(
 		const FIFFormationPlacementRequest& Request,
 		TConstArrayView<FIFFormationMember> Members,
-		TConstArrayView<FIFArmyFormationRoleBand> Bands,
-		FIFFormationPlan& OutPlan);
+		FIFFormationPlan& OutPlan,
+		bool bClampGroundProjectionZ);
 
+	uint32 NextOrderId = 1;
 	TArray<FNavigationProjectionWork> ProjectionWork;
 	TArray<FNavigationRaycastWork> RaycastWork;
 };

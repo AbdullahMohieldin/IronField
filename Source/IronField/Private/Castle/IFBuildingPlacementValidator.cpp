@@ -94,6 +94,11 @@ namespace IFBuildingSnapInternal
 					OutReason = EIFPlacementInvalidReason::InvalidLocation;
 					return false;
 				}
+				if (Context.GroundActor->IsA<AIFStructure>())
+				{
+					OutReason = EIFPlacementInvalidReason::BlockedByObstacle;
+					return false;
+				}
 				if (IsValid(Context.GroundComponent)
 					&& (Context.GroundComponent->ComponentHasTag(TEXT("IF_NoBuildSurface"))
 						|| Context.GroundComponent->ComponentHasTag(TEXT("IF_TacticalSeeThrough"))))
@@ -302,7 +307,7 @@ namespace IFBuildingSnapInternal
 				{
 					for (const FIFWorldCollisionBox& EB : Scratch.ExistingBoxes)
 					{
-						if (DoesWorldBoxOverlap(CB, EB))
+						if (DoesWorldBoxOverlap2D(CB, EB))
 						{
 							OutReason = EIFPlacementInvalidReason::BlockedByObstacle;
 							return false;

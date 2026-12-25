@@ -160,7 +160,7 @@ protected:
 
 	/** Radius around the flag pole within which characters contest or capture this territory (cm). */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "100.0", DisplayName = "Flag Capture Radius (cm)"))
-	float FlagCaptureRadius = 220.f;
+	float FlagCaptureRadius = 260.f;
 
 	/** Time required for an uncontested attacker to peacefully capture the flag from 0% to 100% (seconds). */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Territory|Capture", meta = (ClampMin = "1.0", DisplayName = "Capture Duration (s)"))

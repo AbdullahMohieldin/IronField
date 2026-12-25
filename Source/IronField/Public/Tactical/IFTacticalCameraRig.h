@@ -5,6 +5,7 @@
 #include "IFTacticalCameraRig.generated.h"
 
 class APawn;
+class APlayerController;
 class UCameraComponent;
 class UMaterialParameterCollection;
 class USceneComponent;
@@ -13,7 +14,8 @@ class USpringArmComponent;
 /**
  * Overhead RTS camera rig used while Tactical Command Mode is active.
  * Keeps tick disabled in Action Mode and uses undilated delta time while active
- * (and during slow-mo exit ramps) so panning, zoom, rotation and time dilation stay smooth.
+ * (and during slow-mo exit ramps) so panning, zoom, rotation, RTS drag/edge controls,
+ * and time dilation stay smooth.
  */
 UCLASS()
 class IRONFIELD_API AIFTacticalCameraRig : public AActor
@@ -25,13 +27,20 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
-	void ActivateTacticalCamera(const APawn* CommanderPawn, float InitialYaw, float InTargetTimeDilation, float InRampDurationSeconds);
+	void ActivateTacticalCamera(
+		const APawn* CommanderPawn,
+		float InitialYaw,
+		float InTargetTimeDilation,
+		float InRampDurationSeconds,
+		APlayerController* InPlayerController = nullptr);
 	void DeactivateTacticalCamera(float InRampDurationSeconds);
 	void ForceResetTimeDilation();
 
 	void SetPanInput(const FVector2D& InPanInput);
 	void AddZoomInput(float WheelDelta);
 	void SetYawInput(float InYawInput);
+	void SetMarqueeSelectionActive(bool bActive);
+	void FocusOnLocation(const FVector& WorldLocation);
 	void ClearControlInputs();
 
 	bool IsTacticalCameraActive() const { return bIsTacticalActive; }
@@ -50,37 +59,58 @@ protected:
 	TObjectPtr<UCameraComponent> TacticalCamera;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Zoom", meta = (ClampMin = "100.0"))
-	float MinArmLength = 900.f;
+	float MinArmLength = 1000.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Zoom", meta = (ClampMin = "100.0"))
-	float MaxArmLength = 2500.f;
+	float MaxArmLength = 7500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Zoom", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float DefaultZoomAlpha = 0.45f;
+	float DefaultZoomAlpha = 0.35f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Zoom", meta = (ClampMin = "0.01", ClampMax = "0.5"))
-	float ZoomStep = 0.10f;
+	float ZoomStep = 0.08f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Zoom", meta = (ClampMin = "0.1"))
-	float ZoomInterpSpeed = 12.f;
+	float ZoomInterpSpeed = 10.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Zoom")
 	bool bInvertZoom = false;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Zoom", meta = (ClampMin = "-89.0", ClampMax = "-10.0"))
-	float NearPitch = -48.f;
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Angle", meta = (ClampMin = "-89.0", ClampMax = "-10.0"))
+	float MinPitchDegrees = -75.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Zoom", meta = (ClampMin = "-89.0", ClampMax = "-10.0"))
-	float FarPitch = -65.f;
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Angle", meta = (ClampMin = "-89.0", ClampMax = "-10.0"))
+	float MaxPitchDegrees = -25.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Angle", meta = (ClampMin = "-89.0", ClampMax = "-10.0"))
+	float DefaultPitchDegrees = -52.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Angle", meta = (ClampMin = "0.1"))
+	float PitchInterpSpeed = 10.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Angle", meta = (ClampMin = "0.01"))
+	float PitchSensitivityDegPerPixel = 0.22f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "0.0"))
-	float MinPanSpeed = 1500.f;
+	float MinPanSpeed = 1800.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "0.0"))
-	float MaxPanSpeed = 2800.f;
+	float MaxPanSpeed = 7500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "0.0"))
 	float YawRotationSpeed = 110.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "0.01"))
+	float OrbitSensitivityDegPerPixel = 0.28f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement")
+	bool bEnableEdgeScroll = true;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
+	float EdgeScrollMarginPixels = 18.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
+	float FocusInterpSpeed = 10.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
 	float PanAccelerationInterpSpeed = 15.f;
@@ -95,25 +125,28 @@ protected:
 	float YawDecelerationInterpSpeed = 10.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Bounds", meta = (ClampMin = "0.0"))
-	float MaxPanRadiusFromCommander = 12000.f;
+	float MaxPanRadiusFromCommander = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Bounds", meta = (ClampMin = "0.0"))
+	float NavMeshBoundsInsetCm = 500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Bounds")
-	bool bUseWorldBoundsClamp = false;
+	bool bUseWorldBoundsClamp = true;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Bounds", meta = (EditCondition = "bUseWorldBoundsClamp"))
-	FVector2D WorldBoundsMin = FVector2D(-20000.f, -20000.f);
+	FVector2D WorldBoundsMin = FVector2D(-22500.f, -25000.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Bounds", meta = (EditCondition = "bUseWorldBoundsClamp"))
-	FVector2D WorldBoundsMax = FVector2D(20000.f, 20000.f);
+	FVector2D WorldBoundsMax = FVector2D(22500.f, 25000.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Terrain", meta = (ClampMin = "0.0"))
-	float GroundTraceUpOffset = 350.f;
+	float GroundTraceUpOffset = 1800.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Terrain", meta = (ClampMin = "0.0"))
-	float GroundTraceDownOffset = 600.f;
+	float GroundTraceDownOffset = 2200.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Terrain", meta = (ClampMin = "0.0"))
-	float MaxGroundStepHeightDelta = 250.f;
+	float MaxGroundStepHeightDelta = 1200.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Terrain", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float MinWalkableNormalZ = 0.65f;
@@ -129,23 +162,32 @@ protected:
 	float TacticalFadeInterpSpeed = 8.f;
 
 private:
+	void ResolveArenaBoundsXY();
 	void UpdateTimeDilationRamp(float RealDeltaSeconds);
 	void UpdateTacticalOcclusionMPC(float RealDeltaSeconds);
 	void WriteTacticalFadeAlphaToMPC(float Alpha);
-	void ApplyCameraZoomAndPitch();
+	void ApplyCameraZoom();
+	void ApplyCameraPitch();
 	void UpdateTerrainFollowZ(float XYLocationX, float XYLocationY, float RealDeltaSeconds);
+	FVector2D PollEdgeScrollInput() const;
+	void PollMMBOrbit();
 	FVector ClampLocationToBounds(const FVector& DesiredLocation) const;
 
 	TWeakObjectPtr<const APawn> TrackedCommander;
+	TWeakObjectPtr<APlayerController> OwningPlayerController;
 	FVector ActivationOrigin = FVector::ZeroVector;
 
 	FVector2D ActivePanInput = FVector2D::ZeroVector;
 	FVector CurrentPanVelocity = FVector::ZeroVector;
 	float ActiveYawInput = 0.f;
-	float CurrentYawVelocity = 0.f;
+	float CurrentYawDegrees = 0.f;
+	float TargetYawDegrees = 0.f;
 
-	float CurrentZoomAlpha = 0.45f;
-	float TargetZoomAlpha = 0.45f;
+	float CurrentZoomAlpha = 0.35f;
+	float TargetZoomAlpha = 0.35f;
+	float CurrentPitchDegrees = -52.f;
+	float TargetPitchDegrees = -52.f;
+	bool bHasInitializedZoom = false;
 
 	float CurrentGroundZ = 0.f;
 	float TargetGroundZ = 0.f;
@@ -159,9 +201,16 @@ private:
 
 	bool bIsTacticalActive = false;
 	bool bNeedsInitialGroundTrace = false;
+	bool bIsMarqueeSelectionActive = false;
 
-	/** Cached XY rectangle from the first placed AIFTacticalCameraBoundsVolume (resolved once in BeginPlay). */
-	bool bHasCameraBoundsVolume = false;
-	FVector2D CameraBoundsVolumeMin = FVector2D::ZeroVector;
-	FVector2D CameraBoundsVolumeMax = FVector2D::ZeroVector;
+	bool bIsMMBOrbiting = false;
+	FVector2D LastOrbitMousePos = FVector2D::ZeroVector;
+
+	bool bIsFocusing = false;
+	FVector FocusTargetLocation = FVector::ZeroVector;
+
+	/** Cached XY arena bounds resolved once in BeginPlay (CameraBoundsVolume -> NavMeshBoundsVolume union -> fallback). */
+	bool bHasResolvedArenaBounds = false;
+	FVector2D ResolvedArenaBoundsMin = FVector2D(-22500.f, -25000.f);
+	FVector2D ResolvedArenaBoundsMax = FVector2D(22500.f, 25000.f);
 };

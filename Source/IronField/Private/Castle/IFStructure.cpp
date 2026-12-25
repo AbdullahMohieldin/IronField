@@ -331,6 +331,35 @@ FVector AIFStructure::GetClosestSurfacePoint(const FVector& FromLocation) const
 	return IFStructureBounds::FindClosestSurfacePoint(FootprintCollisionBoxes, GetActorLocation(), FromLocation);
 }
 
+FVector AIFStructure::GetProjectileAimPoint(const FVector& FromLocation) const
+{
+	const FVector SurfacePt = GetClosestSurfacePoint(FromLocation);
+	if (IsValid(StructureMesh) && StructureMesh->IsCollisionEnabled())
+	{
+		const FBoxSphereBounds MeshBounds = StructureMesh->Bounds;
+		const FVector Origin = MeshBounds.Origin;
+		const FVector Extent = MeshBounds.BoxExtent;
+		const float MinZ = Origin.Z - Extent.Z + 25.f;
+		const float MaxZ = Origin.Z + Extent.Z - 25.f;
+
+		FVector InteriorTarget = FMath::Lerp(SurfacePt, Origin, 0.55f);
+		InteriorTarget.Z = (MinZ <= MaxZ) ? FMath::Clamp(SurfacePt.Z, MinZ, MaxZ) : Origin.Z;
+
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(IFStructureAimPoint), false);
+		FHitResult Hit;
+		if (StructureMesh->LineTraceComponent(Hit, FromLocation, InteriorTarget, Params))
+		{
+			return Hit.ImpactPoint + (InteriorTarget - FromLocation).GetSafeNormal() * 12.f;
+		}
+		if (StructureMesh->LineTraceComponent(Hit, FromLocation, Origin, Params))
+		{
+			return Hit.ImpactPoint + (Origin - FromLocation).GetSafeNormal() * 12.f;
+		}
+		return InteriorTarget;
+	}
+	return SurfacePt;
+}
+
 FVector AIFStructure::GetSpreadCombatApproachPoint(const FVector& FromLocation, float CapsuleRadius, float LateralOffset) const
 {
 	return IFStructureBounds::ComputeSpreadCombatApproachPoint(

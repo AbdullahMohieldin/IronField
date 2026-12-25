@@ -147,25 +147,18 @@ void AIFGuardTower::TryFireAtNearestHostile()
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AActor* const OverlapActor = Overlap.GetActor();
-		if (!IsValid(OverlapActor) || !IFTeamUtils::AreHostile(this, OverlapActor))
+		if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), OverlapActor))
 		{
 			continue;
 		}
 
 		float AimOffsetZ = 55.f;
-		if (const AIFBaseCharacter* const CandidateChar = Cast<AIFBaseCharacter>(OverlapActor))
+		if (Cast<AIFBaseCharacter>(OverlapActor) != nullptr)
 		{
-			if (CandidateChar->IsDead())
-			{
-				continue;
-			}
+			AimOffsetZ = 55.f;
 		}
-		else if (const AIFSiegeEngine* const CandidateSiege = Cast<AIFSiegeEngine>(OverlapActor))
+		else if (Cast<AIFSiegeEngine>(OverlapActor) != nullptr)
 		{
-			if (!CandidateSiege->IsAlive())
-			{
-				continue;
-			}
 			AimOffsetZ = 110.f;
 		}
 		else

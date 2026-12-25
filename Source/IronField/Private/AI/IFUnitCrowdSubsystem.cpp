@@ -12,6 +12,7 @@
 #include "NavMesh/RecastNavMesh.h"
 #include "Navigation/CrowdManager.h"
 #include "NavigationSystem.h"
+#include "Siege/IFSiegeEngine.h"
 
 namespace
 {
@@ -345,55 +346,111 @@ FVector UIFUnitCrowdSubsystem::ReserveMeleeApproach(AIFUnitCharacter& Unit, AAct
 {
 	auto& Positions = MeleePositions.FindOrAdd(&Target);
 	Positions.RemoveAllSwap([](const FMeleePosition& Entry) { return !Entry.Unit.IsValid(); }, EAllowShrinking::No);
-	const FVector TargetLocation = Target.GetActorLocation();
-	if (const FMeleePosition* Existing = Positions.FindByPredicate([&Unit](const FMeleePosition& Entry) { return Entry.Unit.Get() == &Unit; }))
-	{
-		return TargetLocation + Existing->TargetOffset;
-	}
 	const FVector Feet = Unit.GetCrowdAgentLocation();
+	const FVector TargetLocation = Target.GetActorLocation();
 	const AIFStructure* Structure = Cast<AIFStructure>(&Target);
-	const FVector Surface = Structure ? Structure->GetClosestSurfacePoint(Feet) : TargetLocation;
+	const AIFSiegeEngine* SiegeEngine = Cast<AIFSiegeEngine>(&Target);
+	const bool bIsLargeSurfaceTarget = (Structure != nullptr || SiegeEngine != nullptr);
+	const FVector Surface = Structure
+		? Structure->GetClosestSurfacePoint(Feet)
+		: (SiegeEngine ? SiegeEngine->GetClosestSurfacePoint2D(Feet) : TargetLocation);
+	const float Radius = Unit.GetSimpleCollisionRadius();
+	const float TargetSurfaceRadius = bIsLargeSurfaceTarget ? 0.f : Target.GetSimpleCollisionRadius();
+	const float EffectiveRange = Unit.GetEffectiveAttackRange(&Target);
+	const float MinClearStandoff = Radius + TargetSurfaceRadius + 8.f;
+	const float MaxReachableStandoff = FMath::Max(
+		MinClearStandoff,
+		EffectiveRange - FMath::Max(Unit.GetAITuningConfig().TravelAcceptance + 10.f, 28.f));
+	const float Standoff = FMath::Clamp(Radius + 16.f + TargetSurfaceRadius, MinClearStandoff, MaxReachableStandoff);
+
+	if (const int32 ExistingIdx = Positions.IndexOfByPredicate([&Unit](const FMeleePosition& Entry) { return Entry.Unit.Get() == &Unit; });
+		ExistingIdx != INDEX_NONE)
+	{
+		const FVector ExistingWorld = TargetLocation + Positions[ExistingIdx].TargetOffset;
+		const FVector ExistingSurface = Structure
+			? Structure->GetClosestSurfacePoint(ExistingWorld)
+			: (SiegeEngine ? SiegeEngine->GetClosestSurfacePoint2D(ExistingWorld) : TargetLocation);
+		if (FVector::DistSquared2D(ExistingWorld, ExistingSurface) <= FMath::Square(MaxReachableStandoff + 12.f))
+		{
+			return ExistingWorld;
+		}
+		Positions.RemoveAtSwap(ExistingIdx, EAllowShrinking::No);
+	}
+
 	FVector Outward = (Feet - Surface).GetSafeNormal2D();
 	if (Outward.IsNearlyZero())
 	{
 		Outward = -Unit.GetActorForwardVector().GetSafeNormal2D();
 	}
 	const FVector Tangent(-Outward.Y, Outward.X, 0.0);
-	const float Radius = Unit.GetSimpleCollisionRadius();
-	const float Standoff = Radius + 25.f + (Structure ? 0.f : Target.GetSimpleCollisionRadius());
 	const float Spacing = 2.f * Radius + 16.f;
-	const float AngleStep = 2.f * FMath::Asin(FMath::Min(1.f, Spacing / (2.f * Standoff)));
-	for (int32 Index = 0; Index < 14; ++Index)
+
+	auto TrySeat = [&](const FVector& Candidate) -> TOptional<FVector>
 	{
-		const int32 Seat = Index % 7;
-		const int32 Side = Seat % 2 == 0 ? -(Seat / 2) : (Seat + 1) / 2;
-		const float Distance = Standoff + (Index / 7) * Spacing;
-		FVector Candidate;
-		if (Structure)
-		{
-			const FVector AlongWall = Surface + Tangent * (Side * Spacing);
-			Candidate = Structure->GetClosestSurfacePoint(AlongWall) + Outward * Distance;
-		}
-		else
-		{
-			Candidate = Surface + Outward.RotateAngleAxis(FMath::RadiansToDegrees(Side * AngleStep), FVector::UpVector) * Distance;
-		}
-		Candidate.Z = Feet.Z;
 		FVector Projected;
 		if (!ProjectStandingPosition(Unit, Candidate, FVector(35.0, 35.0, 100.0), Projected))
 		{
-			continue;
+			return TOptional<FVector>();
+		}
+		const FVector ProjectedSurface = Structure
+			? Structure->GetClosestSurfacePoint(Projected)
+			: (SiegeEngine ? SiegeEngine->GetClosestSurfacePoint2D(Projected) : TargetLocation);
+		if (FVector::DistSquared2D(Projected, ProjectedSurface) > FMath::Square(MaxReachableStandoff + 6.f))
+		{
+			return TOptional<FVector>();
 		}
 		const FVector Offset = Projected - TargetLocation;
-		if (!Positions.ContainsByPredicate([&](const FMeleePosition& Entry)
+		if (Positions.ContainsByPredicate([&](const FMeleePosition& Entry)
 		{
 			return FVector::DistSquared2D(Offset, Entry.TargetOffset) < FMath::Square(Radius + Entry.Radius + 12.f);
 		}))
 		{
-			Positions.Add({&Unit, Offset, Radius});
-			return Projected;
+			return TOptional<FVector>();
+		}
+		Positions.Add({&Unit, Offset, Radius});
+		return Projected;
+	};
+
+	if (bIsLargeSurfaceTarget)
+	{
+		static constexpr int32 LateralSeats[] = { 0, -1, 1, -2, 2, -3, 3, -4, 4 };
+		for (const int32 Side : LateralSeats)
+		{
+			const FVector AlongSurface = Surface + Tangent * (Side * Spacing);
+			const FVector SeatSurface = Structure
+				? Structure->GetClosestSurfacePoint(AlongSurface)
+				: SiegeEngine->GetClosestSurfacePoint2D(AlongSurface);
+			FVector SeatOutward = (AlongSurface - SeatSurface).GetSafeNormal2D();
+			if (SeatOutward.IsNearlyZero())
+			{
+				SeatOutward = Outward;
+			}
+			FVector Candidate = SeatSurface + SeatOutward * Standoff;
+			Candidate.Z = Feet.Z;
+			if (TOptional<FVector> Accepted = TrySeat(Candidate); Accepted.IsSet())
+			{
+				return Accepted.GetValue();
+			}
 		}
 	}
+	else
+	{
+		static constexpr float SeatAnglesDeg[] = { 0.f, 45.f, -45.f, 90.f, -90.f, 135.f, -135.f, 180.f };
+		const float Distances[] = { Standoff, FMath::Min(Standoff + 12.f, MaxReachableStandoff) };
+		for (const float Distance : Distances)
+		{
+			for (const float AngleDeg : SeatAnglesDeg)
+			{
+				FVector Candidate = Surface + Outward.RotateAngleAxis(AngleDeg, FVector::UpVector) * Distance;
+				Candidate.Z = Feet.Z;
+				if (TOptional<FVector> Accepted = TrySeat(Candidate); Accepted.IsSet())
+				{
+					return Accepted.GetValue();
+				}
+			}
+		}
+	}
+
 	return FVector(Surface.X + Outward.X * Standoff, Surface.Y + Outward.Y * Standoff, Feet.Z);
 }
 

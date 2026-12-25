@@ -102,6 +102,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Time", meta = (ClampMin = "0.1", ClampMax = "1.0"))
 	float TacticalTimeDilation = 0.35f;
@@ -159,6 +160,15 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Selection", meta = (ClampMin = "10.0"))
 	float PawnClickToleranceRadius = 65.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Selection")
+	FLinearColor DefaultMarqueeFillColor = FLinearColor(0.10f, 0.72f, 1.0f, 0.22f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Selection")
+	FLinearColor DefaultMarqueeBorderColor = FLinearColor(0.28f, 0.88f, 1.0f, 0.95f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Selection", meta = (ClampMin = "0.5"))
+	float DefaultMarqueeBorderThickness = 2.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Orders", meta = (ClampMin = "1000.0"))
 	float CommandTraceDistance = 15000.f;

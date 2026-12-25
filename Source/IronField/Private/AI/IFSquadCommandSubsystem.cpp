@@ -1,28 +1,73 @@
 #include "AI/IFSquadCommandSubsystem.h"
 
-#include "AI/Commander/IFArmyFormationTemplateDataAsset.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
-#include "AI/IFSiegeRamAIController.h"
-#include "AI/IFSiegeTowerAIController.h"
+#include "AI/IFNavAreas.h"
+#include "AI/IFSiegeEngineAIController.h"
 #include "AI/IFUnitAIController.h"
 #include "AI/IFWorkerAIController.h"
 #include "Algo/Sort.h"
 #include "Castle/IFStructure.h"
+#include "Character/IFBaseCharacter.h"
 #include "Character/IFUnitCharacter.h"
 #include "CollisionShape.h"
+#include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
+#include "Core/IFLog.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
+#include "NavFilters/NavigationQueryFilter.h"
 #include "NavigationData.h"
 #include "NavigationSystem.h"
+#include "Siege/IFSiegeEngine.h"
+#include "VisualLogger/VisualLogger.h"
 
 namespace
 {
 	// Allow adjacent units to arrive at the near edges of their acceptance radii without touching.
 	constexpr float SlotClearance = 26.f;
 	constexpr float SlotProjectionExtent = 36.f;
+	constexpr double GroundLevelMaxZ = 200.0;
+	constexpr double GroundSlotMaxProjectionZ = 150.0;
+	constexpr float SiegeStandoffClearanceCm = 40.f;
+	constexpr float SiegeFallbackRadiusCm = 150.f;
+	constexpr float SiegeAgentHeightCm = 450.f;
 	constexpr float ClusterSpreadRadius = 450.f;
 	constexpr float ClusterTargetLoadPenalty = 180.f;
+
+	IIFOrderableAgent* ResolveOrderableAgent(AActor* Actor)
+	{
+		if (!IsValid(Actor))
+		{
+			return nullptr;
+		}
+		if (APawn* const Pawn = Cast<APawn>(Actor))
+		{
+			if (IIFOrderableAgent* const ControllerAgent = Cast<IIFOrderableAgent>(Pawn->GetController()))
+			{
+				return ControllerAgent;
+			}
+		}
+		return Cast<IIFOrderableAgent>(Actor);
+	}
+
+	bool IsRecipientAlive(const AActor* Actor)
+	{
+		if (const AIFBaseCharacter* const Character = Cast<AIFBaseCharacter>(Actor))
+		{
+			return Character->IsAlive();
+		}
+		if (const AIFSiegeEngine* const Siege = Cast<AIFSiegeEngine>(Actor))
+		{
+			return Siege->IsAlive();
+		}
+		return true;
+	}
+
+	FString EnumValueToString(const UEnum* Enum, int64 Value)
+	{
+		return Enum ? Enum->GetNameStringByValue(Value) : FString::Printf(TEXT("%lld"), Value);
+	}
 
 	struct FLayoutSlot
 	{
@@ -76,10 +121,13 @@ namespace
 	void AppendRanks(
 		FMemberBand& Band, int32 Columns, float LateralSpacing, float RankSpacing, float WingGap,
 		const FVector& Anchor, const FVector& Forward, bool bApproachFromFront,
-		float& RankOffset, float& PreviousRankRadius, FLayoutSlots& OutSlots)
+		float& RankOffset, float& PreviousRankRadius, FLayoutSlots& OutSlots, bool bSortBand = true)
 	{
 		const FVector Right = GetRight(Forward);
-		SortAlong(Band, bApproachFromFront ? Forward : -Forward);
+		if (bSortBand)
+		{
+			SortAlong(Band, bApproachFromFront ? Forward : -Forward);
+		}
 		for (int32 First = 0; First < Band.Num(); First += Columns)
 		{
 			const TArrayView<const FIFFormationMember*> Row(Band.GetData() + First, FMath::Min(Columns, Band.Num() - First));
@@ -170,7 +218,7 @@ namespace
 
 	float BuildLayout(
 		const FIFFormationPlacementRequest& Request, TConstArrayView<FIFFormationMember> Members,
-		TConstArrayView<FIFArmyFormationRoleBand> TemplateBands, const FVector& Forward, FVector& OutAnchor,
+		const FVector& Forward, FVector& OutAnchor,
 		FLayoutSlots& OutSlots)
 	{
 		float LargestRadius = 0.f;
@@ -186,43 +234,13 @@ namespace
 		const bool bCircle = Request.FormationType == EIFTacticalFormationType::Circle;
 		OutAnchor = Request.bIsDrag && !bCircle ? (Request.AnchorPoint + Request.DragEndPoint) * 0.5 : Request.AnchorPoint;
 		OutSlots.Reset(Count);
-	if (Count == 1 && TemplateBands.IsEmpty())
+		if (Count == 1)
 		{
 			OutSlots.Add({&Members[0], {OutAnchor, static_cast<float>(Forward.Rotation().Yaw)}});
 			return MinimumSpacing;
 		}
 
 		const bool bApproachFromFront = ((OutAnchor - Request.SquadCentroid) | Forward) < 0.0;
-		if (!TemplateBands.IsEmpty())
-		{
-			TSet<EIFUnitRole> PlannedRoles;
-			for (const FIFArmyFormationRoleBand& TemplateBand : TemplateBands)
-			{
-				if (PlannedRoles.Contains(TemplateBand.Role))
-				{
-					continue;
-				}
-				PlannedRoles.Add(TemplateBand.Role);
-				FMemberBand TemplateMembers;
-				for (const FIFFormationMember* Member : Bands[GetRoleBand(TemplateBand.Role)])
-				{
-					if (Member->Role == TemplateBand.Role)
-					{
-						TemplateMembers.Add(Member);
-					}
-				}
-				float Offset = TemplateBand.ForwardOffsetCm;
-				float PreviousRadius = 0.f;
-				AppendRanks(TemplateMembers, FMath::Max(1, TemplateBand.MaxColumns), TemplateBand.LateralSpacingCm,
-					TemplateBand.RankSpacingCm, TemplateBand.bSplitWings ? TemplateBand.WingCenterGapCm : 0.f,
-					OutAnchor, Forward, bApproachFromFront, Offset, PreviousRadius, OutSlots);
-			}
-			if (OutSlots.Num() == Count)
-			{
-				return MinimumSpacing;
-			}
-			OutSlots.Reset();
-		}
 		if (bCircle)
 		{
 			BuildRing(Bands, Count, Spacing, Request, Forward, OutSlots);
@@ -248,10 +266,25 @@ namespace
 
 		float RankOffset = 0.f;
 		float PreviousRankRadius = 0.f;
-		for (FMemberBand& Band : Bands)
+		if (bSquare)
 		{
-			AppendRanks(Band, Columns, LateralSpacing, bSquare ? FMath::Max(Request.RankSpacing, LateralSpacing) : Request.RankSpacing,
-				0.f, OutAnchor, Forward, bApproachFromFront, RankOffset, PreviousRankRadius, OutSlots);
+			FMemberBand Merged;
+			Merged.Reserve(Count);
+			for (FMemberBand& Band : Bands)
+			{
+				SortAlong(Band, bApproachFromFront ? Forward : -Forward);
+				Merged.Append(Band);
+			}
+			AppendRanks(Merged, Columns, LateralSpacing, FMath::Max(Request.RankSpacing, LateralSpacing),
+				0.f, OutAnchor, Forward, bApproachFromFront, RankOffset, PreviousRankRadius, OutSlots, false);
+		}
+		else
+		{
+			for (FMemberBand& Band : Bands)
+			{
+				AppendRanks(Band, Columns, LateralSpacing, Request.RankSpacing,
+					0.f, OutAnchor, Forward, bApproachFromFront, RankOffset, PreviousRankRadius, OutSlots);
+			}
 		}
 		if (!Request.bIsDrag)
 		{
@@ -270,14 +303,17 @@ namespace
 		const FVector Anchor;
 		const float CellSize;
 		const ECollisionChannel PawnChannel;
+		const bool bClampGroundProjectionZ;
 		FIFFormationPlan& Plan;
 		FCollisionQueryParams QueryParams;
 		TMultiMap<FIntPoint, int32, TInlineSetAllocator<64>> Occupied;
 
 		FSlotPlacement(const UWorld& InWorld, const ANavigationData& InNavigation, const FVector& InAnchor,
-			float InCellSize, TConstArrayView<FIFFormationMember> Members, FIFFormationPlan& InPlan)
+			float InCellSize, TConstArrayView<FIFFormationMember> Members, FIFFormationPlan& InPlan,
+			bool bInClampGroundProjectionZ)
 			: World(InWorld), Navigation(InNavigation), Anchor(InAnchor), CellSize(InCellSize),
-			PawnChannel(Members[0].Unit->GetCapsuleComponent()->GetCollisionObjectType()), Plan(InPlan),
+			PawnChannel(Members[0].Unit->GetCapsuleComponent()->GetCollisionObjectType()),
+			bClampGroundProjectionZ(bInClampGroundProjectionZ), Plan(InPlan),
 			QueryParams(SCENE_QUERY_STAT(IFFormationSlot), false)
 		{
 			for (const FIFFormationMember& Member : Members)
@@ -292,7 +328,8 @@ namespace
 		FVector GetProjectionExtent(const FVector& Point) const
 		{
 			// Allow a rank to climb a ramp, while the nav ray rejects slots across barriers.
-			return FVector(SlotProjectionExtent, SlotProjectionExtent, FMath::Clamp(FVector::Dist2D(Point, Anchor) * 0.75, 60.0, 190.0));
+			const double MaxZ = bClampGroundProjectionZ ? GroundSlotMaxProjectionZ : 190.0;
+			return FVector(SlotProjectionExtent, SlotProjectionExtent, FMath::Clamp(FVector::Dist2D(Point, Anchor) * 0.75, 60.0, MaxZ));
 		}
 
 		bool TryReserve(const FLayoutSlot& Slot, const FVector& Projected)
@@ -367,6 +404,334 @@ bool UIFSquadCommandSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	return Super::ShouldCreateSubsystem(Outer) && IsValid(World) && World->IsGameWorld();
 }
 
+FIFOrderDispatchResult UIFSquadCommandSubsystem::DispatchOrder(
+	FGenericTeamId TeamId,
+	TConstArrayView<AActor*> Recipients,
+	FIFTacticalOrder Order,
+	const FIFFormationPlacementRequest* OptionalFormationReq)
+{
+	if (NextOrderId == 0)
+	{
+		NextOrderId = 1;
+	}
+	Order.OrderId = NextOrderId++;
+	Order.IssuingTeamId = TeamId.GetId();
+
+	FIFOrderDispatchResult Result;
+	Result.OrderId = Order.OrderId;
+	Result.ResolvedCenter = Order.TargetLocation;
+
+	struct FResolvedRecipient
+	{
+		AActor* Actor = nullptr;
+		IIFOrderableAgent* Agent = nullptr;
+	};
+
+	TSet<AActor*, DefaultKeyFuncs<AActor*>, TInlineSetAllocator<64>> Seen;
+	TArray<FResolvedRecipient, TInlineAllocator<64>> Infantry;
+	TArray<FResolvedRecipient, TInlineAllocator<16>> SiegeEngines;
+	TArray<FResolvedRecipient, TInlineAllocator<16>> Others;
+
+	for (AActor* Actor : Recipients)
+	{
+		if (!IsValid(Actor) || Actor->IsActorBeingDestroyed() || Seen.Contains(Actor))
+		{
+			++Result.RejectedCount;
+			continue;
+		}
+		Seen.Add(Actor);
+
+		if (IFTeamUtils::GetActorTeamId(Actor) != TeamId || !IsRecipientAlive(Actor))
+		{
+			++Result.RejectedCount;
+			continue;
+		}
+
+		IIFOrderableAgent* const Agent = ResolveOrderableAgent(Actor);
+		if (!Agent)
+		{
+			++Result.RejectedCount;
+			continue;
+		}
+
+		if (Cast<AIFUnitCharacter>(Actor))
+		{
+			Infantry.Add({ Actor, Agent });
+		}
+		else if (Cast<AIFSiegeEngine>(Actor))
+		{
+			SiegeEngines.Add({ Actor, Agent });
+		}
+		else
+		{
+			Others.Add({ Actor, Agent });
+		}
+	}
+
+	FVector ResolvedSum = FVector::ZeroVector;
+	auto TryIssue = [&](IIFOrderableAgent* Agent, const FIFTacticalOrder& RecipientOrder)
+	{
+		if (Agent->CanAcceptOrder(RecipientOrder))
+		{
+			Agent->ReceiveOrder(RecipientOrder);
+			++Result.AcceptedCount;
+			ResolvedSum += RecipientOrder.TargetLocation;
+		}
+		else
+		{
+			++Result.RejectedCount;
+		}
+	};
+
+	const bool bIsSpatialMoveOrder = (Order.Type == EIFOrderType::MoveTo
+		|| Order.Type == EIFOrderType::AttackMove
+		|| Order.Type == EIFOrderType::GuardAnchor);
+
+	if (bIsSpatialMoveOrder && (Infantry.Num() > 1 || OptionalFormationReq != nullptr) && !Infantry.IsEmpty())
+	{
+		TArray<FIFFormationMember, TInlineAllocator<64>> Members;
+		TMap<AActor*, IIFOrderableAgent*, TInlineSetAllocator<64>> AgentByActor;
+		FVector Centroid = FVector::ZeroVector;
+
+		for (const FResolvedRecipient& Entry : Infantry)
+		{
+			AIFUnitCharacter* const Unit = CastChecked<AIFUnitCharacter>(Entry.Actor);
+			const UCapsuleComponent* const Capsule = Unit->GetCapsuleComponent();
+			const FVector Feet = Unit->GetCharacterMovement()->GetActorFeetLocation();
+			Members.Add({ Unit, Feet, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight(),
+				Unit->GetUnitRole(), Unit->GetUniqueID() });
+			AgentByActor.Add(Unit, Entry.Agent);
+			Centroid += Feet;
+		}
+		Centroid /= Members.Num();
+
+		FIFFormationPlacementRequest Request;
+		if (OptionalFormationReq)
+		{
+			Request = *OptionalFormationReq;
+			if (Request.SquadCentroid.IsNearlyZero())
+			{
+				Request.SquadCentroid = Centroid;
+			}
+		}
+		else
+		{
+			Request.AnchorPoint = Order.TargetLocation;
+			Request.SquadCentroid = Centroid;
+			Request.FormationType = Order.Formation;
+			Request.bOverrideFacingYaw = true;
+			Request.OverrideFacingYaw = Order.FacingYaw;
+		}
+
+		// Clamp vertical slot projection on ground-level destinations so ground orders do not snap onto wall tops.
+		const bool bClampGroundZ = (Request.AnchorPoint.Z <= GroundLevelMaxZ);
+		FIFFormationPlan Plan;
+		if (BuildFormationPlan(Request, Members, Plan, bClampGroundZ))
+		{
+			for (int32 Index = 0; Index < Plan.Members.Num(); ++Index)
+			{
+				AActor* const UnitActor = Plan.Members[Index].Unit.Get();
+				IIFOrderableAgent** const FoundAgent = AgentByActor.Find(UnitActor);
+				if (!FoundAgent || !*FoundAgent)
+				{
+					++Result.RejectedCount;
+					continue;
+				}
+				FIFTacticalOrder SlotOrder = Order;
+				SlotOrder.TargetLocation = Plan.Slots[Index].Location;
+				SlotOrder.FacingYaw = Plan.Slots[Index].FacingYaw;
+				if (SlotOrder.CohesiveMarchSpeed <= 0.f && Plan.MarchSpeed > 0.f)
+				{
+					SlotOrder.CohesiveMarchSpeed = Plan.MarchSpeed;
+				}
+				TryIssue(*FoundAgent, SlotOrder);
+				AgentByActor.Remove(UnitActor);
+			}
+		}
+
+		// Never silently drop units when formation planning fails or leaves unassigned members.
+		if (!AgentByActor.IsEmpty())
+		{
+			FVector FallbackLocation = Order.TargetLocation;
+			if (const UNavigationSystemV1* const Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+			{
+				if (const ANavigationData* const NavData = Nav->GetDefaultNavDataInstance())
+				{
+					FNavLocation Projected;
+					if (NavData->ProjectPoint(Order.TargetLocation, Projected, FVector(700.f, 700.f, 300.f)))
+					{
+						FallbackLocation = Projected.Location;
+					}
+				}
+			}
+
+			FIFTacticalOrder FallbackOrder = Order;
+			FallbackOrder.TargetLocation = FallbackLocation;
+			for (const TPair<AActor*, IIFOrderableAgent*>& Remaining : AgentByActor)
+			{
+				if (Remaining.Value)
+				{
+					TryIssue(Remaining.Value, FallbackOrder);
+				}
+				else
+				{
+					++Result.RejectedCount;
+				}
+			}
+		}
+	}
+	else if (Order.Type == EIFOrderType::FollowActor && !Infantry.IsEmpty() && IsValid(Order.TargetActor.Get()))
+	{
+		AActor* const LeaderActor = Order.TargetActor.Get();
+		TArray<FIFFormationMember, TInlineAllocator<64>> Members;
+		TMap<AActor*, IIFOrderableAgent*, TInlineSetAllocator<64>> AgentByActor;
+		FVector Centroid = FVector::ZeroVector;
+
+		for (const FResolvedRecipient& Entry : Infantry)
+		{
+			AIFUnitCharacter* const Unit = CastChecked<AIFUnitCharacter>(Entry.Actor);
+			const UCapsuleComponent* const Capsule = Unit->GetCapsuleComponent();
+			const FVector Feet = Unit->GetCharacterMovement()->GetActorFeetLocation();
+			Members.Add({ Unit, Feet, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight(),
+				Unit->GetUnitRole(), Unit->GetUniqueID() });
+			AgentByActor.Add(Unit, Entry.Agent);
+			Centroid += Feet;
+		}
+		Centroid /= Members.Num();
+
+		FIFFormationPlacementRequest FollowReq;
+		FollowReq.AnchorPoint = LeaderActor->GetActorLocation();
+		FollowReq.SquadCentroid = Centroid;
+		FollowReq.FormationType = Order.Formation;
+		FollowReq.LateralSpacing = 110.f;
+		FollowReq.RankSpacing = 118.f;
+
+		FVector Forward = LeaderActor->GetActorForwardVector().GetSafeNormal2D();
+		if (Forward.IsNearlyZero())
+		{
+			Forward = FVector::ForwardVector;
+		}
+		const FVector Right = GetRight(Forward);
+		FLayoutSlots Layout;
+		FVector Anchor;
+		const float Clearance = BuildLayout(FollowReq, Members, Forward, Anchor, Layout);
+		float FrontOffset = 0.f;
+		for (const FLayoutSlot& Slot : Layout)
+		{
+			FrontOffset = FMath::Max(FrontOffset, (Slot.Pose.Location - Anchor) | Forward);
+		}
+		for (const FLayoutSlot& Slot : Layout)
+		{
+			AActor* const UnitActor = Slot.Member->Unit.Get();
+			IIFOrderableAgent** const FoundAgent = AgentByActor.Find(UnitActor);
+			if (!FoundAgent || !*FoundAgent)
+			{
+				++Result.RejectedCount;
+				continue;
+			}
+			const FVector Delta = Slot.Pose.Location - Anchor;
+			FIFTacticalOrder SlotOrder = Order;
+			SlotOrder.TargetLocation = FVector((Delta | Forward) - FrontOffset - Clearance * 1.8, Delta | Right, 0.0);
+			TryIssue(*FoundAgent, SlotOrder);
+			AgentByActor.Remove(UnitActor);
+		}
+		Result.RejectedCount += AgentByActor.Num();
+	}
+	else
+	{
+		for (const FResolvedRecipient& Entry : Infantry)
+		{
+			TryIssue(Entry.Agent, Order);
+		}
+	}
+
+	if (!SiegeEngines.IsEmpty())
+	{
+		if (bIsSpatialMoveOrder)
+		{
+			const UWorld* const World = GetWorld();
+			const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+			const ANavigationData* const SiegeNavData = IsValid(NavSys)
+				? (NavSys->GetNavDataForProps(FNavAgentProperties(SiegeFallbackRadiusCm, SiegeAgentHeightCm))
+					? NavSys->GetNavDataForProps(FNavAgentProperties(SiegeFallbackRadiusCm, SiegeAgentHeightCm))
+					: NavSys->GetDefaultNavDataInstance())
+				: nullptr;
+			const FSharedConstNavQueryFilter GroundOnlyFilter = IsValid(SiegeNavData)
+				? UNavigationQueryFilter::GetQueryFilter<UIFNavFilter_GroundOnly>(*SiegeNavData)
+				: nullptr;
+
+			const FVector Forward = FRotator(0.0, Order.FacingYaw, 0.0).Vector().GetSafeNormal2D();
+			const FVector Right = GetRight(Forward.IsNearlyZero() ? FVector::ForwardVector : Forward);
+
+			float MaxSpacing = (2.f * SiegeFallbackRadiusCm) + SiegeStandoffClearanceCm;
+			for (const FResolvedRecipient& Entry : SiegeEngines)
+			{
+				const AIFSiegeEngine* const Engine = CastChecked<AIFSiegeEngine>(Entry.Actor);
+				const float EngineRadius = FMath::Max(Engine->GetCombatRadiusCm(), SiegeFallbackRadiusCm);
+				MaxSpacing = FMath::Max(MaxSpacing, (2.f * EngineRadius) + SiegeStandoffClearanceCm);
+			}
+
+			for (int32 Index = 0; Index < SiegeEngines.Num(); ++Index)
+			{
+				const float LateralOffset = (Index - 0.5f * (SiegeEngines.Num() - 1)) * MaxSpacing;
+				const FVector CandidateLoc = Order.TargetLocation + Right * LateralOffset;
+
+				FIFTacticalOrder SiegeOrder = Order;
+				if (IsValid(SiegeNavData))
+				{
+					FNavLocation Projected;
+					if (!SiegeNavData->ProjectPoint(CandidateLoc, Projected, FVector(SiegeFallbackRadiusCm, SiegeFallbackRadiusCm, GroundSlotMaxProjectionZ), GroundOnlyFilter))
+					{
+						++Result.RejectedCount;
+						continue;
+					}
+					SiegeOrder.TargetLocation = Projected.Location;
+				}
+				else
+				{
+					SiegeOrder.TargetLocation = CandidateLoc;
+				}
+				TryIssue(SiegeEngines[Index].Agent, SiegeOrder);
+			}
+		}
+		else
+		{
+			for (const FResolvedRecipient& Entry : SiegeEngines)
+			{
+				TryIssue(Entry.Agent, Order);
+			}
+		}
+	}
+
+	for (const FResolvedRecipient& Entry : Others)
+	{
+		TryIssue(Entry.Agent, Order);
+	}
+
+	if (Result.AcceptedCount > 0)
+	{
+		Result.ResolvedCenter = ResolvedSum / Result.AcceptedCount;
+	}
+
+#if ENABLE_VISUAL_LOG
+	UE_VLOG(
+		this,
+		LogIronField,
+		Log,
+		TEXT("DispatchOrder Id=%u Team=%u Source=%s Type=%s Accepted=%d Rejected=%d Center=%s"),
+		Order.OrderId,
+		Order.IssuingTeamId,
+		*EnumValueToString(StaticEnum<EIFTacticalOrderSource>(), static_cast<int64>(Order.Source)),
+		*EnumValueToString(StaticEnum<EIFOrderType>(), static_cast<int64>(Order.Type)),
+		Result.AcceptedCount,
+		Result.RejectedCount,
+		*Result.ResolvedCenter.ToCompactString());
+#endif
+
+	OnOrderDispatched.Broadcast(Order, Result);
+	return Result;
+}
+
 FVector UIFSquadCommandSubsystem::SnapshotFormationMembers(
 	FGenericTeamId TeamId, TConstArrayView<AIFUnitCharacter*> Units, TArray<FIFFormationMember>& OutMembers)
 {
@@ -394,12 +759,12 @@ FVector UIFSquadCommandSubsystem::SnapshotFormationMembers(
 bool UIFSquadCommandSubsystem::BuildFormationPlan(
 	const FIFFormationPlacementRequest& Request, TConstArrayView<FIFFormationMember> Members, FIFFormationPlan& OutPlan)
 {
-	return BuildFormationPlan(Request, Members, {}, OutPlan);
+	return BuildFormationPlan(Request, Members, OutPlan, false);
 }
 
 bool UIFSquadCommandSubsystem::BuildFormationPlan(
 	const FIFFormationPlacementRequest& Request, TConstArrayView<FIFFormationMember> Members,
-	TConstArrayView<FIFArmyFormationRoleBand> Bands, FIFFormationPlan& OutPlan)
+	FIFFormationPlan& OutPlan, bool bClampGroundProjectionZ)
 {
 	OutPlan.Reset();
 	const UWorld* World = GetWorld();
@@ -413,16 +778,37 @@ bool UIFSquadCommandSubsystem::BuildFormationPlan(
 	FLayoutSlots Layout;
 	FVector Anchor;
 	const FVector Forward = GetFacing(Request);
-	const float CellSize = BuildLayout(Request, Members, Bands, Forward, Anchor, Layout);
+	const float CellSize = BuildLayout(Request, Members, Forward, Anchor, Layout);
 	FNavLocation Surface;
-	const double FallbackHeight = Request.bOverrideFacingYaw ? 350.0 : 75.0;
-	if (!NavData->ProjectPoint(Anchor, Surface, FVector(60.0, 60.0, 75.0))
-		&& !NavData->ProjectPoint(Request.AnchorPoint, Surface, FVector(90.0, 90.0, FallbackHeight)))
+	const double FallbackHeight = bClampGroundProjectionZ ? GroundSlotMaxProjectionZ : (Request.bOverrideFacingYaw ? 350.0 : 75.0);
+	const FVector WideExtent(700.f, 700.f, 300.f);
+	bool bProjectedAnchor = NavData->ProjectPoint(Anchor, Surface, FVector(60.0, 60.0, 75.0))
+		|| NavData->ProjectPoint(Request.AnchorPoint, Surface, FVector(90.0, 90.0, FallbackHeight))
+		|| NavData->ProjectPoint(Anchor, Surface, WideExtent);
+
+	if (!bProjectedAnchor)
+	{
+		const FVector ToCentroid = (Request.SquadCentroid - Anchor).GetSafeNormal2D();
+		if (!ToCentroid.IsNearlyZero())
+		{
+			for (float StepDist = 150.f; StepDist <= 600.f; StepDist += 150.f)
+			{
+				const FVector SteppedAnchor = Anchor + ToCentroid * StepDist;
+				if (NavData->ProjectPoint(SteppedAnchor, Surface, WideExtent))
+				{
+					bProjectedAnchor = true;
+					break;
+				}
+			}
+		}
+	}
+
+	if (!bProjectedAnchor)
 	{
 		return false;
 	}
 
-	FSlotPlacement Placement(*World, *NavData, Surface.Location, CellSize, Members, OutPlan);
+	FSlotPlacement Placement(*World, *NavData, Surface.Location, CellSize, Members, OutPlan, bClampGroundProjectionZ);
 	OutPlan.Slots.Reserve(Layout.Num());
 	OutPlan.Members.Reserve(Layout.Num());
 	ProjectionWork.Reset(Layout.Num());
@@ -579,26 +965,6 @@ bool UIFSquadCommandSubsystem::IssueMoveOrder(
 	return IssueMoveOrder(TeamId, Units, Request);
 }
 
-bool UIFSquadCommandSubsystem::IssueTemplatedFormationOrder(
-	FGenericTeamId TeamId, const TArray<AIFUnitCharacter*>& Units, const FVector& Destination,
-	float FacingYaw, const UIFArmyFormationTemplateDataAsset* TemplateAsset, EIFArmyFormationArchetype FallbackArchetype)
-{
-	TArray<FIFFormationMember> Members;
-	FIFFormationPlacementRequest Request;
-	Request.SquadCentroid = SnapshotFormationMembers(TeamId, Units, Members);
-	Request.AnchorPoint = Destination;
-	Request.bOverrideFacingYaw = true;
-	Request.OverrideFacingYaw = FacingYaw;
-	TArray<FIFArmyFormationRoleBand> Defaults;
-	if (!IsValid(TemplateAsset) || TemplateAsset->RoleBands.IsEmpty())
-	{
-		UIFArmyFormationTemplateDataAsset::BuildDefaultBandsForArchetype(FallbackArchetype, Defaults);
-	}
-	const TArray<FIFArmyFormationRoleBand>& Bands = Defaults.IsEmpty() && IsValid(TemplateAsset) ? TemplateAsset->RoleBands : Defaults;
-	FIFFormationPlan Plan;
-	return BuildFormationPlan(Request, Members, Bands, Plan) && CommitFormationPlan(TeamId, Plan);
-}
-
 bool UIFSquadCommandSubsystem::IssueFollowOrder(
 	FGenericTeamId TeamId, const TArray<AIFUnitCharacter*>& Units, AActor* TargetActor,
 	EIFTacticalFormationType Formation, float Spacing)
@@ -623,7 +989,7 @@ bool UIFSquadCommandSubsystem::IssueFollowOrder(
 	const FVector Right = GetRight(Forward);
 	FLayoutSlots Layout;
 	FVector Anchor;
-	const float Clearance = BuildLayout(Request, Members, {}, Forward, Anchor, Layout);
+	const float Clearance = BuildLayout(Request, Members, Forward, Anchor, Layout);
 	float FrontOffset = 0.f;
 	for (const FLayoutSlot& Slot : Layout)
 	{

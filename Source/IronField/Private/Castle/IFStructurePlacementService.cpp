@@ -1,7 +1,9 @@
 #include "Castle/IFStructurePlacementService.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
-#include "AI/IFUnitAIController.h"
+#include "AI/IFNavAreas.h"
+#include "AI/IFOrderTypes.h"
+#include "AI/IFSquadCommandSubsystem.h"
 #include "Castle/IFBuildingSnapInternal.h"
 #include "Castle/IFBuildingSnapSolver.h"
 #include "Castle/IFPlacementGhost.h"
@@ -13,11 +15,14 @@
 #include "Combat/IFTeamTypes.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Core/IFGameTypes.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "NavigationData.h"
 #include "NavigationSystem.h"
+#include "NavFilters/NavigationQueryFilter.h"
 
 namespace
 {
@@ -104,6 +109,17 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 	{
 		return;
 	}
+	const ANavigationData* const NavData = NavSys->GetDefaultNavDataInstance();
+	const FSharedConstNavQueryFilter GroundFilter = IsValid(NavData)
+		? UNavigationQueryFilter::GetQueryFilter<UIFNavFilter_GroundOnly>(*NavData)
+		: nullptr;
+
+	TArray<AIFStructure*> AllStructures;
+	if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
+	{
+		Registry->GetAllStructures(AllStructures);
+	}
+	TArray<FIFWorldCollisionBox> ExistingBoxes;
 
 	float FootprintRadius = 0.f;
 	for (const FIFWorldCollisionBox& Box : CandidateBoxes)
@@ -117,6 +133,12 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 	constexpr int32 NumDirections = 8;
 	constexpr float DistanceOffsetsCm[3] = { 0.f, 120.f, 260.f };
 	constexpr float AngleOffsetsDeg[NumDirections] = { 0.f, 45.f, -45.f, 90.f, -90.f, 135.f, -135.f, 180.f };
+
+	FCollisionObjectQueryParams ClearanceObjects;
+	ClearanceObjects.AddObjectTypesToQuery(ECC_Pawn);
+	ClearanceObjects.AddObjectTypesToQuery(ECC_WorldStatic);
+	ClearanceObjects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ClearanceObjects.AddObjectTypesToQuery(IFCollision::Damageable);
 
 	TArray<FNudgeRequest> Requests;
 	for (AActor* const Pawn : Pawns)
@@ -134,6 +156,7 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 		const FVector2D OutDir2D(PawnLocation.X - Location.X, PawnLocation.Y - Location.Y);
 		const float BaseAngle = OutDir2D.IsNearlyZero() ? 0.f : FMath::Atan2(OutDir2D.Y, OutDir2D.X);
 		const float BaseExitDist = FootprintRadius + Radius + 28.f;
+		const FCollisionShape ClearanceShape = FCollisionShape::MakeCapsule(Radius, FMath::Max(10.f, HalfHeight - 6.f));
 
 		bool bFound = false;
 		FVector DestinationFeet = Feet;
@@ -148,7 +171,10 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 					Location.Y + FMath::Sin(Angle) * ExitDist,
 					Feet.Z);
 				FNavLocation Projected;
-				if (!NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(200.f, 200.f, 350.f)))
+				const bool bProjected = IsValid(NavData)
+					? NavData->ProjectPoint(Candidate, Projected, FVector(160.f, 160.f, 160.f), GroundFilter)
+					: NavSys->ProjectPointToNavigation(Candidate, Projected, FVector(160.f, 160.f, 160.f));
+				if (!bProjected || FMath::Abs(Projected.Location.Z - Feet.Z) > 130.f)
 				{
 					continue;
 				}
@@ -157,19 +183,39 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 					continue;
 				}
 
-				const FVector Center = Projected.Location + FVector(0.f, 0.f, HalfHeight + 2.f);
+				bool bInsideExisting = false;
+				for (const AIFStructure* const Existing : AllStructures)
+				{
+					if (!IsValid(Existing) || !Existing->IsStructureAlive())
+					{
+						continue;
+					}
+					if (FVector::DistSquared2D(Projected.Location, Existing->GetActorLocation()) > FMath::Square(1200.f))
+					{
+						continue;
+					}
+					ExistingBoxes.Reset();
+					Existing->GetWorldCollisionBoxes(ExistingBoxes);
+					if (IsPointInExpandedBoxes(Projected.Location, ExistingBoxes, Radius + 20.f))
+					{
+						bInsideExisting = true;
+						break;
+					}
+				}
+				if (bInsideExisting)
+				{
+					continue;
+				}
+
+				const FVector Center = Projected.Location + FVector(0.f, 0.f, HalfHeight + 6.f);
 				FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(IFPlacementNudgeClearance), false);
 				QueryParams.AddIgnoredActor(Pawn);
-				bool bClear = true;
-				if (IsValid(Capsule))
-				{
-					bClear = !World->OverlapAnyTestByObjectType(
-						Center,
-						FQuat::Identity,
-						FCollisionObjectQueryParams(ECC_Pawn),
-						Capsule->GetCollisionShape(),
-						QueryParams);
-				}
+				const bool bClear = !World->OverlapAnyTestByObjectType(
+					Center,
+					FQuat::Identity,
+					ClearanceObjects,
+					ClearanceShape,
+					QueryParams);
 				if (!bClear)
 				{
 					continue;
@@ -221,9 +267,15 @@ void FIFStructurePlacementService::NudgeFriendlyPawnsOutOfFootprint(
 
 		if (AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(Pawn))
 		{
-			if (AIFUnitAIController* const UnitAI = UnitChar->GetUnitController(); IsValid(UnitAI))
+			if (UIFSquadCommandSubsystem* const SquadCmd = World->GetSubsystem<UIFSquadCommandSubsystem>(); IsValid(SquadCmd))
 			{
-				UnitAI->ExecuteMoveOrder(Request.DestinationFeet, Request.Yaw);
+				FIFTacticalOrder NudgeOrder;
+				NudgeOrder.Source = EIFTacticalOrderSource::SystemAuto;
+				NudgeOrder.Type = EIFOrderType::MoveTo;
+				NudgeOrder.TargetLocation = Request.DestinationFeet;
+				NudgeOrder.FacingYaw = Request.Yaw;
+				AActor* Recipient[1] = { UnitChar };
+				SquadCmd->DispatchOrder(TeamId, Recipient, NudgeOrder);
 			}
 		}
 	}

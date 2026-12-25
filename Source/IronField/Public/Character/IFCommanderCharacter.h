@@ -64,13 +64,13 @@ protected:
 	virtual void OnDamagedByActor(AActor* InstigatorActor) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0"))
-	float WalkSpeed = 420.f;
+	float WalkSpeed = 450.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0"))
-	float AttackMoveSpeed = 300.f;
+	float AttackMoveSpeed = 330.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0"))
-	float BlockingWalkSpeed = 240.f;
+	float BlockingWalkSpeed = 265.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|UI")
 	FLinearColor CommanderHealthBarColor = FLinearColor(0.58f, 0.04f, 0.05f, 1.0f);

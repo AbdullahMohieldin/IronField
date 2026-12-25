@@ -107,6 +107,23 @@ void AIFTerritory::BeginPlay()
 		{
 			GS->RegisterTerritory(this);
 		}
+
+		// Order-independent registration for level-placed structures that ran BeginPlay before this territory.
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			TArray<AIFStructure*> RegisteredStructures;
+			Registry->GetAllStructures(RegisteredStructures);
+			for (AIFStructure* const Structure : RegisteredStructures)
+			{
+				if (IsValid(Structure)
+					&& Structure->IsStructureAlive()
+					&& !IsValid(Structure->GetOwningTerritory())
+					&& ContainsPoint2D(Structure->GetActorLocation()))
+				{
+					RegisterStructure(Structure);
+				}
+			}
+		}
 	}
 
 	if (IsValid(FlagCaptureZone))
@@ -425,7 +442,17 @@ void AIFTerritory::SetTerritoryOwner(FGenericTeamId NewTeamID, bool bPreserveStr
 void AIFTerritory::AssignMatchStartOwner(FGenericTeamId NewTeamID)
 {
 	InitialTeamID = NewTeamID;
-	SetTerritoryOwner(NewTeamID, false);
+	SetTerritoryOwner(NewTeamID, true);
+
+	// Explicitly sync alive structures even when PreviousTeam == NewTeamID
+	// because SetTerritoryOwner early-returns when the territory owner is unchanged.
+	for (const TWeakObjectPtr<AIFStructure>& StructPtr : OwnedStructures)
+	{
+		if (AIFStructure* const Structure = StructPtr.Get(); IsValid(Structure) && Structure->IsStructureAlive())
+		{
+			Structure->SetGenericTeamId(NewTeamID);
+		}
+	}
 }
 
 void AIFTerritory::SetGenericTeamId(const FGenericTeamId& InTeamID)

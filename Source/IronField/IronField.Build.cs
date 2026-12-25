@@ -13,6 +13,7 @@ public class IronField : ModuleRules
 			"EnhancedInput",
 			"UMG",
 			"AIModule",
+			"DeveloperSettings",
 			"GameplayTasks",
 			"CascadeRuntime"
 		});
@@ -26,5 +27,10 @@ public class IronField : ModuleRules
 			"Niagara",
 			"GeometryCollectionEngine"
 		});
+
+		if (Target.bBuildDeveloperTools || (Target.Configuration != UnrealTargetConfiguration.Shipping && Target.Configuration != UnrealTargetConfiguration.Test))
+		{
+			PrivateDependencyModuleNames.Add("GameplayDebugger");
+		}
 	}
 }

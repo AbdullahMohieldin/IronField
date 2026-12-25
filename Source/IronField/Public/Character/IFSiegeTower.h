@@ -7,6 +7,8 @@
 class AIFStructure;
 class UStaticMeshComponent;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSiegeRampNavReady, AIFSiegeTower*, SiegeTower);
+
 /**
  * Field-built Armored Siege Tower / Assault Ramp.
  * Inherits lightweight AIFSiegeEngine APawn base; wheels sit strictly at Z = 0.
@@ -20,6 +22,9 @@ class IRONFIELD_API AIFSiegeTower : public AIFSiegeEngine
 
 public:
 	AIFSiegeTower(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	UPROPERTY(BlueprintAssignable, Category = "IronField|Siege|Events")
+	FOnSiegeRampNavReady OnSiegeRampNavReady;
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
@@ -46,6 +51,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnEngineDestroyed() override;
 	virtual bool WantsExtraTick() const override { return bBridgeLowering; }
 
@@ -86,10 +92,17 @@ private:
 	void UpdateBridgeDeployment(float DeltaSeconds);
 	void SetRampWalkableCollisionEnabled(bool bEnableWalkable);
 	void RefreshLocalNavigation();
+	void StartRampNavReadyPoll();
+	void StopRampNavReadyPoll();
+	void PollRampNavReady();
+	void DisplaceInfantryOffTower();
 
 	TWeakObjectPtr<AIFStructure> DockedWall;
+	FTimerHandle RampNavReadyTimerHandle;
+	uint32 RampNavBaselineRevision = 0;
 	float WheelPitchDegrees = 0.f;
 	float BridgeDeployElapsedSeconds = 0.f;
 	bool bIsDocked = false;
 	bool bBridgeLowering = false;
+	bool bRampNavReadyBroadcast = false;
 };
