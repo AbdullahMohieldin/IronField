@@ -36,7 +36,7 @@ namespace
 	constexpr float HeroEmergencyRetreatHpPercent = 0.15f;
 	constexpr float HeroRetreatCooldownSeconds = 6.0f;
 	constexpr float HeroLastStandKeepHpPercent = 0.35f;
-	constexpr float HeroEngageRadiusCm = 900.f;
+	constexpr float HeroEngageRadiusCm = 1050.f;
 	constexpr int32 EscortSquadCount = 2;
 	constexpr float RallyForwardOffsetCm = 900.f;
 	constexpr float HeroKeepSafeRadiusCm = 500.f;

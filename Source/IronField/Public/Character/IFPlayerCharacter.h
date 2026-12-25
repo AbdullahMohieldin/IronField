@@ -88,16 +88,16 @@ protected:
 	TObjectPtr<UInputAction> InteractAction;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.0"))
-	float WalkSpeed = 475.f;
+	float WalkSpeed = 490.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.0"))
-	float SprintSpeed = 720.f;
+	float SprintSpeed = 700.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.0"))
-	float BlockingSpeed = 260.f;
+	float BlockingSpeed = 285.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.0"))
-	float AttackMoveSpeed = 325.f;
+	float AttackMoveSpeed = 350.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Movement", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SprintInputThreshold = 0.2f;
@@ -109,10 +109,10 @@ protected:
 	float CameraMaxPitch = 25.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Stamina", meta = (ClampMin = "0.0"))
-	float SprintStaminaDrainRate = 12.f;
+	float SprintStaminaDrainRate = 10.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Player|Stamina", meta = (ClampMin = "0.0"))
-	float MinimumStaminaToStartSprint = 20.f;
+	float MinimumStaminaToStartSprint = 15.f;
 
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Player|Components", meta = (AllowPrivateAccess = "true"))

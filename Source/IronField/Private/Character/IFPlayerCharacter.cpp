@@ -34,7 +34,7 @@ AIFPlayerCharacter::AIFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 		Capsule->InitCapsuleSize(32.f, 96.f);
 	}
 
-	StaminaComponent->ConfigureStaminaDefaults(100.f, 15.f, 1.45f);
+	StaminaComponent->ConfigureStaminaDefaults(100.f, 24.f, 1.15f);
 
 	InteractionSphere = CreateDefaultSubobject<USphereComponent>(TEXT("InteractionSphere"));
 	InteractionSphere->SetupAttachment(RootComponent);

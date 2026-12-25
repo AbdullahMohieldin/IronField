@@ -464,7 +464,7 @@ void AIFUnitAIController::NotifyDamagedBy(AActor* InstigatorActor)
 		return;
 	}
 	const bool bAtPost = (FSMState == EIFUnitFSMState::IdleGuard) || (FSMState == EIFUnitFSMState::MoveToSlot && bReturningToPost);
-	if (bHasOwnCommander && (!bAtPost || Dist2D > 320.0))
+	if (bHasOwnCommander && (!bAtPost || Dist2D > 500.0))
 	{
 		return;
 	}

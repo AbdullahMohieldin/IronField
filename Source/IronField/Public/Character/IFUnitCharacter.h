@@ -40,19 +40,19 @@ struct IRONFIELD_API FIFUnitAITuningConfig
 	GENERATED_BODY()
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Self Defense Radius (cm)"))
-	float SelfDefenseRadius = 520.f;
+	float SelfDefenseRadius = 600.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Local Reacquire Radius (cm)"))
-	float LocalReacquireRadius = 600.f;
+	float LocalReacquireRadius = 650.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Explicit Attack Leash (cm)"))
-	float ExplicitAttackLeash = 1150.f;
+	float ExplicitAttackLeash = 1300.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Follow Defend Radius (cm)"))
-	float FollowDefendRadius = 550.f;
+	float FollowDefendRadius = 600.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Follow Leash Radius (cm)"))
-	float FollowLeashRadius = 750.f;
+	float FollowLeashRadius = 850.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI", meta = (ClampMin = "0.0", DisplayName = "Gate Approach Distance (cm)"))
 	float GateApproachDistance = 305.f;
@@ -291,10 +291,10 @@ protected:
 	float MaxMeleeVerticalDistance = 120.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Movement", meta = (ClampMin = "50.0"))
-	float DefaultMoveSpeed = 350.f;
+	float DefaultMoveSpeed = 385.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Movement", meta = (ClampMin = "100.0"))
-	float FollowCatchupMaxSpeed = 520.f;
+	float FollowCatchupMaxSpeed = 560.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Death", meta = (ClampMin = "0.0"))
 	float CorpseLifeSpan = 12.f;
