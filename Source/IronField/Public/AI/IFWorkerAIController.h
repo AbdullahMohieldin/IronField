@@ -57,6 +57,8 @@ protected:
 private:
 	void SetWorkerState(EIFWorkerAIState NewState);
 	void OnExitState(EIFWorkerAIState OldState);
+	void SyncWorkerAnimState(bool bWorking);
+	void ReturnToIdle();
 	void ReleaseCurrentStructure();
 	void StartStateTimer();
 	void StopStateTimer();

@@ -15,6 +15,8 @@ class UAnimMontage;
 class UDecalComponent;
 class UMaterialInterface;
 class UParticleSystem;
+class UStaticMesh;
+class UStaticMeshComponent;
 class UWidgetComponent;
 struct FStreamableHandle;
 
@@ -163,6 +165,35 @@ struct IRONFIELD_API FIFRangedAttackConfig
 	TArray<TSoftObjectPtr<UAnimMontage>> FireMontages;
 };
 
+/**
+ * Data-driven building/repair animation and tool configuration for Worker units.
+ */
+USTRUCT(BlueprintType)
+struct IRONFIELD_API FIFWorkerConfig
+{
+	GENERATED_BODY()
+
+	/** Looping montage played while actively constructing or repairing a structure. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Worker")
+	TSoftObjectPtr<UAnimMontage> WorkBuildMontage;
+
+	/** Playback rate applied to WorkBuildMontage. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Worker", meta = (ClampMin = "0.1"))
+	float WorkBuildPlayRate = 1.0f;
+
+	/** Blend-out time used when stopping WorkBuildMontage (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Worker", meta = (ClampMin = "0.0", DisplayName = "Work Montage Blend Out (s)"))
+	float WorkMontageBlendOutSeconds = 0.15f;
+
+	/** Optional tool mesh attached to WorkToolSocketName at BeginPlay (e.g., carpenter hammer). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Worker")
+	TSoftObjectPtr<UStaticMesh> WorkToolMesh;
+
+	/** Skeletal socket on the character mesh used to attach WorkToolMesh. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Worker")
+	FName WorkToolSocketName = TEXT("WeaponSocket_R");
+};
+
 UCLASS()
 class IRONFIELD_API AIFUnitCharacter : public AIFBaseCharacter
 {
@@ -186,6 +217,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
 	bool IsWorkerUnit() const { return UnitRole == EIFUnitRole::Worker; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Worker")
+	bool IsWorkingStructure() const { return bIsWorkingStructure; }
+
+	void SetWorkingStructure(bool bWorking);
+	void EnsureWorkBuildMontagePlaying();
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Role")
 	EIFUnitRole GetUnitRole() const { return UnitRole; }
@@ -287,6 +324,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Ranged")
 	FIFRangedAttackConfig RangedAttackConfig;
 
+	/** Builder animation and tool attachment parameters (used when UnitRole is Worker). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|Worker")
+	FIFWorkerConfig WorkerConfig;
+
 	/** Per-unit AI radii, leashes, acceptances, and scan/combat timer intervals. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Unit|AI")
 	FIFUnitAITuningConfig AITuningConfig;
@@ -374,7 +415,12 @@ private:
 	void ActivateRagdollDeath();
 	void FreezeSettledRagdoll();
 	void ExecutePendingRangedRelease();
+	void AttachWorkToolMesh(UStaticMesh* ToolMesh);
+	void StopWorkBuildMontage();
 	TSharedPtr<FStreamableHandle> RangedPresentationLoadHandle;
+	TSharedPtr<FStreamableHandle> WorkerPresentationLoadHandle;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> WorkToolComponent;
 	FTimerHandle OverheadCullTimerHandle;
 	FTimerHandle RagdollTransitionTimerHandle;
 	FTimerHandle RagdollFreezeTimerHandle;
@@ -387,4 +433,5 @@ private:
 	float CohesiveMarchSpeedOverride = 0.f;
 	bool bIsRangedAttackPending = false;
 	bool bIsPlanted = false;
+	bool bIsWorkingStructure = false;
 };
