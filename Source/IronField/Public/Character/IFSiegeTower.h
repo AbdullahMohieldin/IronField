@@ -81,7 +81,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation", meta = (ClampMin = "10.0"))
 	float WheelRadiusCm = 55.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation")
+	/** Pitch angle of the drawbridge while stowed upright during travel (degrees). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation", meta = (ClampMin = "-90.0", ClampMax = "90.0", UIMin = "0.0", UIMax = "90.0"))
 	float BridgeStowedPitchDeg = 72.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation", meta = (ClampMin = "0.1"))

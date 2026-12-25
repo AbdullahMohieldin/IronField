@@ -56,7 +56,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
 	EIFUnitFSMState GetFSMState() const { return FSMState; }
 
-	// Legacy state accessor preserved for Commander AI and RecruitmentSubsystem until migrated.
+	/** Compatibility state mapping used by RecruitmentSubsystem and soak tests; prefer GetFSMState() for new code. */
 	UFUNCTION(BlueprintPure, Category = "IronField|Unit|AI")
 	EIFUnitAIState GetUnitAIState() const;
 

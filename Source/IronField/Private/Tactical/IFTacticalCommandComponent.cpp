@@ -343,7 +343,7 @@ void UIFTacticalCommandComponent::EnterTacticalMode()
 
 	const float StartDilation = UGameplayStatics::GetGlobalTimeDilation(this);
 	const float TargetDilation = FMath::Clamp(TacticalTimeDilation, 0.1f, 1.f);
-	Rig->ActivateTacticalCamera(PlayerChar, DefaultTacticalYawDegrees, TargetDilation, TimeDilationRampSeconds, PC);
+	Rig->ActivateTacticalCamera(PlayerChar, PC->GetControlRotation().Yaw, TargetDilation, TimeDilationRampSeconds, PC);
 	SyncOrderMarkerTimeDilation(TargetDilation);
 
 	const float CompensatedBlendIn = ComputeDilatedBlendTime(CameraBlendInSeconds, StartDilation, TargetDilation);
@@ -800,33 +800,6 @@ void UIFTacticalCommandComponent::HandleSelectModifierCompleted()
 	bIsSelectModifierHeld = false;
 }
 
-void UIFTacticalCommandComponent::HandleFormationLineInput()
-{
-	const UIFBuildingComponent* const Building = GetBuildingComponent();
-	if (bIsTacticalModeActive && (!IsValid(Building) || !Building->IsInBuildPlacementMode()))
-	{
-		SetActiveFormationType(EIFTacticalFormationType::Line);
-	}
-}
-
-void UIFTacticalCommandComponent::HandleFormationSquareInput()
-{
-	const UIFBuildingComponent* const Building = GetBuildingComponent();
-	if (bIsTacticalModeActive && (!IsValid(Building) || !Building->IsInBuildPlacementMode()))
-	{
-		SetActiveFormationType(EIFTacticalFormationType::Square);
-	}
-}
-
-void UIFTacticalCommandComponent::HandleFormationCircleInput()
-{
-	const UIFBuildingComponent* const Building = GetBuildingComponent();
-	if (bIsTacticalModeActive && (!IsValid(Building) || !Building->IsInBuildPlacementMode()))
-	{
-		SetActiveFormationType(EIFTacticalFormationType::Circle);
-	}
-}
-
 void UIFTacticalCommandComponent::HandleRotateBuildInput()
 {
 	if (UIFBuildingComponent* const Building = GetBuildingComponent(); bIsTacticalModeActive && IsValid(Building) && Building->IsInBuildPlacementMode())
@@ -1044,11 +1017,6 @@ void UIFTacticalCommandComponent::PerformMarqueeSelection(const FVector2D& Start
 	{
 		ClearSelection();
 	}
-}
-
-void UIFTacticalCommandComponent::ApplyUnitSelection(const TArray<AIFUnitCharacter*>& Units, bool bAdd)
-{
-	ApplyMixedSelection(Units, {}, bAdd);
 }
 
 void UIFTacticalCommandComponent::ApplyMixedSelection(
@@ -1398,6 +1366,266 @@ void UIFTacticalCommandComponent::BroadcastSelectionCount()
 	RefreshFiringArcIndicators();
 }
 
+namespace
+{
+	TArray<AActor*> BuildUnitRecipients(const TArray<AIFUnitCharacter*>& AliveSquad)
+	{
+		TArray<AActor*> Recipients;
+		Recipients.Reserve(AliveSquad.Num());
+		for (AIFUnitCharacter* const Unit : AliveSquad)
+		{
+			Recipients.Add(Unit);
+		}
+		return Recipients;
+	}
+}
+
+void UIFTacticalCommandComponent::HandleCommandOnActorTarget(AActor* TargetActor, APawn* PlayerPawn)
+{
+	CancelFormationDragPreview();
+	ClearHighlightedHostileStructure();
+	bCommandHandledOnPress = true;
+
+	TArray<AIFUnitCharacter*> AliveSquad;
+	SelectionState.GatherAliveSelectedSquad(AliveSquad);
+
+	UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr;
+	const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
+
+	if (TargetActor == PlayerPawn)
+	{
+		ClearHighlightedHostileTarget();
+		ClearHighlightedHostileSiegeEngine();
+		if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
+		{
+			FIFTacticalOrder Order;
+			Order.Source = EIFTacticalOrderSource::PlayerInput;
+			Order.Type = EIFOrderType::FollowActor;
+			Order.Formation = ActiveFormationType;
+			Order.TargetActor = PlayerPawn;
+			Order.TargetLocation = PlayerPawn->GetActorLocation();
+			SquadCmd->DispatchOrder(TeamId, BuildUnitRecipients(AliveSquad), Order);
+		}
+
+		const FVector MarkerLoc = PlayerPawn->GetActorLocation();
+		SpawnOrderMarkerVFX(EIFTacticalOrderType::FollowCommander, MarkerLoc, PlayerPawn);
+		OnOrderIssued.Broadcast(EIFTacticalOrderType::FollowCommander, MarkerLoc);
+		return;
+	}
+
+	// Right-clicking a friendly siege engine assigns selected Melee infantry as crew.
+	if (AIFSiegeEngine* const FriendlySiege = Cast<AIFSiegeEngine>(TargetActor);
+		IsValid(FriendlySiege) && IFTeamUtils::AreFriendly(PlayerPawn, FriendlySiege))
+	{
+		bool bAssignedAny = false;
+		if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
+		{
+			FIFTacticalOrder Order;
+			Order.Source = EIFTacticalOrderSource::PlayerInput;
+			Order.Type = EIFOrderType::CrewSiegeEngine;
+			Order.TargetActor = FriendlySiege;
+			Order.TargetLocation = FriendlySiege->GetActorLocation();
+			const FIFOrderDispatchResult DispatchResult = SquadCmd->DispatchOrder(TeamId, BuildUnitRecipients(AliveSquad), Order);
+			bAssignedAny = (DispatchResult.AcceptedCount > 0);
+		}
+		if (bAssignedAny)
+		{
+			ClearHighlightedHostileTarget();
+			ClearHighlightedHostileSiegeEngine();
+			const FVector MarkerLoc = FriendlySiege->GetActorLocation();
+			SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, MarkerLoc, FriendlySiege);
+			OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, MarkerLoc);
+		}
+		return;
+	}
+
+	if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
+	{
+		FIFTacticalOrder Order;
+		Order.Source = EIFTacticalOrderSource::PlayerInput;
+		Order.Type = EIFOrderType::AttackTarget;
+		Order.TargetActor = TargetActor;
+		Order.TargetLocation = TargetActor->GetActorLocation();
+		SquadCmd->DispatchOrder(TeamId, BuildUnitRecipients(AliveSquad), Order);
+	}
+
+	if (AIFSiegeEngine* const HostileSiege = Cast<AIFSiegeEngine>(TargetActor))
+	{
+		ClearHighlightedHostileTarget();
+		SetHighlightedHostileSiegeEngine(HostileSiege);
+	}
+	else
+	{
+		ClearHighlightedHostileSiegeEngine();
+		SetHighlightedHostileTarget(Cast<AIFUnitCharacter>(TargetActor));
+	}
+	const FVector MarkerLoc = TargetActor->GetActorLocation();
+	SpawnOrderMarkerVFX(EIFTacticalOrderType::AttackTarget, MarkerLoc, TargetActor);
+	OnOrderIssued.Broadcast(EIFTacticalOrderType::AttackTarget, MarkerLoc);
+}
+
+void UIFTacticalCommandComponent::HandleCommandOnHostileStructure(
+	AIFStructure* HostileStructure,
+	APawn* PlayerPawn,
+	const FVector& RayOrigin,
+	const FVector& RayDir)
+{
+	CancelFormationDragPreview();
+	ClearHighlightedHostileTarget();
+	ClearHighlightedHostileSiegeEngine();
+	bCommandHandledOnPress = true;
+
+	TArray<AIFUnitCharacter*> AliveSquad;
+	const FVector SquadCentroid = SelectionState.GatherAliveSelectedSquad(AliveSquad);
+	TArray<AIFSiegeEngine*> AliveSiege;
+	SelectionState.GatherAliveSelectedSiegeEngines(AliveSiege);
+
+	UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr;
+	const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
+
+	// Check if right-clicking the top walkable deck of an enemy WallSegment with infantry selected.
+	bool bIssuedWallDeckMove = false;
+	if (!AliveSquad.IsEmpty() && HostileStructure->GetStructureType() == EIFStructureType::WallSegment)
+	{
+		constexpr float MinWallDeckHeightCm = 380.f;
+		constexpr float MinWalkableNormalZ = 0.7f;
+		FCollisionObjectQueryParams DeckObjParams;
+		DeckObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+		DeckObjParams.AddObjectTypesToQuery(IFCollision::Damageable);
+		FCollisionQueryParams DeckQueryParams(SCENE_QUERY_STAT(IFWallDeckMoveTrace), false);
+		if (IsValid(TacticalCameraRig))
+		{
+			DeckQueryParams.AddIgnoredActor(TacticalCameraRig);
+		}
+		FHitResult DeckHit;
+		if (GetWorld()->LineTraceSingleByObjectType(
+			DeckHit,
+			RayOrigin,
+			RayOrigin + RayDir * CommandTraceDistance,
+			DeckObjParams,
+			DeckQueryParams)
+			&& DeckHit.GetActor() == HostileStructure
+			&& DeckHit.ImpactNormal.Z > MinWalkableNormalZ
+			&& DeckHit.ImpactPoint.Z >= HostileStructure->GetActorLocation().Z + MinWallDeckHeightCm)
+		{
+			bIssuedWallDeckMove = true;
+			if (IsValid(SquadCmd))
+			{
+				const FIFFormationPlacementRequest Request = BuildFormationRequest(
+					DeckHit.ImpactPoint, DeckHit.ImpactPoint, SquadCentroid, false);
+				FIFTacticalOrder Order;
+				Order.Source = EIFTacticalOrderSource::PlayerInput;
+				Order.Type = EIFOrderType::MoveTo;
+				Order.Formation = ActiveFormationType;
+				Order.TargetLocation = DeckHit.ImpactPoint;
+				SquadCmd->DispatchOrder(TeamId, BuildUnitRecipients(AliveSquad), Order, &Request);
+			}
+			SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, DeckHit.ImpactPoint + FVector(0.f, 0.f, 5.f));
+			OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, DeckHit.ImpactPoint);
+		}
+	}
+
+	if (IsValid(SquadCmd) && !AliveSiege.IsEmpty())
+	{
+		TArray<AActor*> DockRecipients;
+		TArray<AActor*> AttackRecipients;
+		for (AIFSiegeEngine* const Engine : AliveSiege)
+		{
+			if (Engine->GetSiegeRole() == EIFUnitRole::SiegeTower && HostileStructure->GetStructureType() == EIFStructureType::WallSegment)
+			{
+				DockRecipients.Add(Engine);
+			}
+			else
+			{
+				AttackRecipients.Add(Engine);
+			}
+		}
+		if (!DockRecipients.IsEmpty())
+		{
+			FIFTacticalOrder DockOrder;
+			DockOrder.Source = EIFTacticalOrderSource::PlayerInput;
+			DockOrder.Type = EIFOrderType::DockWall;
+			DockOrder.TargetActor = HostileStructure;
+			DockOrder.TargetLocation = HostileStructure->GetActorLocation();
+			SquadCmd->DispatchOrder(TeamId, DockRecipients, DockOrder);
+		}
+		if (!AttackRecipients.IsEmpty())
+		{
+			FIFTacticalOrder AttackOrder;
+			AttackOrder.Source = EIFTacticalOrderSource::PlayerInput;
+			AttackOrder.Type = EIFOrderType::AttackTarget;
+			AttackOrder.TargetActor = HostileStructure;
+			AttackOrder.TargetLocation = HostileStructure->GetActorLocation();
+			SquadCmd->DispatchOrder(TeamId, AttackRecipients, AttackOrder);
+		}
+	}
+
+	if (bIssuedWallDeckMove)
+	{
+		return;
+	}
+
+	if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
+	{
+		FIFTacticalOrder AttackOrder;
+		AttackOrder.Source = EIFTacticalOrderSource::PlayerInput;
+		AttackOrder.Type = EIFOrderType::AttackTarget;
+		AttackOrder.TargetActor = HostileStructure;
+		AttackOrder.TargetLocation = HostileStructure->GetActorLocation();
+		SquadCmd->DispatchOrder(TeamId, BuildUnitRecipients(AliveSquad), AttackOrder);
+	}
+	SetHighlightedHostileStructure(HostileStructure);
+
+	const FVector MarkerLoc = HostileStructure->GetActorLocation();
+	SpawnOrderMarkerVFX(EIFTacticalOrderType::AttackTarget, MarkerLoc);
+	OnOrderIssued.Broadcast(EIFTacticalOrderType::AttackTarget, MarkerLoc);
+}
+
+bool UIFTacticalCommandComponent::TryHandleCommandOnFriendlyStructure(AIFStructure* FriendlyStructure, APawn* PlayerPawn)
+{
+	TArray<AIFUnitCharacter*> AliveSquad;
+	SelectionState.GatherAliveSelectedSquad(AliveSquad);
+	TArray<AActor*> WorkerRecipients;
+	for (AIFUnitCharacter* const Unit : AliveSquad)
+	{
+		if (IsValid(Unit) && Unit->IsAlive() && Unit->IsWorkerUnit())
+		{
+			WorkerRecipients.Add(Unit);
+		}
+	}
+
+	UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr;
+	if (WorkerRecipients.IsEmpty() || !IsValid(SquadCmd))
+	{
+		return false;
+	}
+
+	const bool bNeedsWork = FriendlyStructure->NeedsAnyWorker();
+	const bool bCanRepair = !bNeedsWork && FriendlyStructure->CanStartRepair();
+	if (!bNeedsWork && !bCanRepair)
+	{
+		return false;
+	}
+
+	CancelFormationDragPreview();
+	ClearHighlightedHostileTarget();
+	ClearHighlightedHostileStructure();
+	bCommandHandledOnPress = true;
+
+	const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
+	FIFTacticalOrder WorkOrder;
+	WorkOrder.Source = EIFTacticalOrderSource::PlayerInput;
+	WorkOrder.Type = EIFOrderType::WorkStructure;
+	WorkOrder.TargetActor = FriendlyStructure;
+	WorkOrder.TargetLocation = FriendlyStructure->GetActorLocation();
+	SquadCmd->DispatchOrder(TeamId, WorkerRecipients, WorkOrder);
+
+	const FVector MarkerLoc = FriendlyStructure->GetActorLocation();
+	SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, MarkerLoc);
+	OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, MarkerLoc);
+	return true;
+}
+
 void UIFTacticalCommandComponent::HandleCommandStarted()
 {
 	if (!bIsTacticalModeActive)
@@ -1464,228 +1692,14 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 
 	if (IsValid(TargetActor))
 	{
-		CancelFormationDragPreview();
-		ClearHighlightedHostileStructure();
-		bCommandHandledOnPress = true;
-
-		TArray<AIFUnitCharacter*> AliveSquad;
-		SelectionState.GatherAliveSelectedSquad(AliveSquad);
-
-		UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr;
-		const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
-
-		if (TargetActor == PlayerPawn)
-		{
-			ClearHighlightedHostileTarget();
-			ClearHighlightedHostileSiegeEngine();
-			if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
-			{
-				TArray<AActor*> Recipients;
-				Recipients.Reserve(AliveSquad.Num());
-				for (AIFUnitCharacter* const Unit : AliveSquad)
-				{
-					Recipients.Add(Unit);
-				}
-				FIFTacticalOrder Order;
-				Order.Source = EIFTacticalOrderSource::PlayerInput;
-				Order.Type = EIFOrderType::FollowActor;
-				Order.Formation = ActiveFormationType;
-				Order.TargetActor = PlayerPawn;
-				Order.TargetLocation = PlayerPawn->GetActorLocation();
-				SquadCmd->DispatchOrder(TeamId, Recipients, Order);
-			}
-
-			const FVector MarkerLoc = PlayerPawn->GetActorLocation();
-			SpawnOrderMarkerVFX(EIFTacticalOrderType::FollowCommander, MarkerLoc, PlayerPawn);
-			OnOrderIssued.Broadcast(EIFTacticalOrderType::FollowCommander, MarkerLoc);
-			return;
-		}
-
-		// Right-clicking a friendly siege engine assigns selected Melee infantry as crew.
-		if (AIFSiegeEngine* const FriendlySiege = Cast<AIFSiegeEngine>(TargetActor);
-			IsValid(FriendlySiege) && IFTeamUtils::AreFriendly(PlayerPawn, FriendlySiege))
-		{
-			bool bAssignedAny = false;
-			if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
-			{
-				TArray<AActor*> Recipients;
-				Recipients.Reserve(AliveSquad.Num());
-				for (AIFUnitCharacter* const Unit : AliveSquad)
-				{
-					Recipients.Add(Unit);
-				}
-				FIFTacticalOrder Order;
-				Order.Source = EIFTacticalOrderSource::PlayerInput;
-				Order.Type = EIFOrderType::CrewSiegeEngine;
-				Order.TargetActor = FriendlySiege;
-				Order.TargetLocation = FriendlySiege->GetActorLocation();
-				const FIFOrderDispatchResult DispatchResult = SquadCmd->DispatchOrder(TeamId, Recipients, Order);
-				bAssignedAny = (DispatchResult.AcceptedCount > 0);
-			}
-			if (bAssignedAny)
-			{
-				ClearHighlightedHostileTarget();
-				ClearHighlightedHostileSiegeEngine();
-				const FVector MarkerLoc = FriendlySiege->GetActorLocation();
-				SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, MarkerLoc, FriendlySiege);
-				OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, MarkerLoc);
-			}
-			return;
-		}
-
-		if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
-		{
-			TArray<AActor*> Recipients;
-			Recipients.Reserve(AliveSquad.Num());
-			for (AIFUnitCharacter* const Unit : AliveSquad)
-			{
-				Recipients.Add(Unit);
-			}
-			FIFTacticalOrder Order;
-			Order.Source = EIFTacticalOrderSource::PlayerInput;
-			Order.Type = EIFOrderType::AttackTarget;
-			Order.TargetActor = TargetActor;
-			Order.TargetLocation = TargetActor->GetActorLocation();
-			SquadCmd->DispatchOrder(TeamId, Recipients, Order);
-		}
-
-		if (AIFSiegeEngine* const HostileSiege = Cast<AIFSiegeEngine>(TargetActor))
-		{
-			ClearHighlightedHostileTarget();
-			SetHighlightedHostileSiegeEngine(HostileSiege);
-		}
-		else
-		{
-			ClearHighlightedHostileSiegeEngine();
-			SetHighlightedHostileTarget(Cast<AIFUnitCharacter>(TargetActor));
-		}
-		const FVector MarkerLoc = TargetActor->GetActorLocation();
-		SpawnOrderMarkerVFX(EIFTacticalOrderType::AttackTarget, MarkerLoc, TargetActor);
-		OnOrderIssued.Broadcast(EIFTacticalOrderType::AttackTarget, MarkerLoc);
+		HandleCommandOnActorTarget(TargetActor, PlayerPawn);
 		return;
 	}
 
 	if (AIFStructure* const HostileStructure = FIFTacticalCursorQuery::FindBestStructureUnderCursor(
 		GetWorld(), RayOrigin, RayDir, CommandTraceDistance, PlayerPawn, TacticalCameraRig, true))
 	{
-		CancelFormationDragPreview();
-		ClearHighlightedHostileTarget();
-		ClearHighlightedHostileSiegeEngine();
-		bCommandHandledOnPress = true;
-
-		TArray<AIFUnitCharacter*> AliveSquad;
-		SelectionState.GatherAliveSelectedSquad(AliveSquad);
-		TArray<AIFSiegeEngine*> AliveSiege;
-		SelectionState.GatherAliveSelectedSiegeEngines(AliveSiege);
-
-		UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr;
-		const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
-
-		// Check if right-clicking the top walkable deck of an enemy WallSegment with infantry selected.
-		bool bIssuedWallDeckMove = false;
-		if (!AliveSquad.IsEmpty() && HostileStructure->GetStructureType() == EIFStructureType::WallSegment)
-		{
-			FCollisionObjectQueryParams DeckObjParams;
-			DeckObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
-			DeckObjParams.AddObjectTypesToQuery(IFCollision::Damageable);
-			FCollisionQueryParams DeckQueryParams(SCENE_QUERY_STAT(IFWallDeckMoveTrace), false);
-			if (IsValid(TacticalCameraRig))
-			{
-				DeckQueryParams.AddIgnoredActor(TacticalCameraRig);
-			}
-			FHitResult DeckHit;
-			if (GetWorld()->LineTraceSingleByObjectType(
-				DeckHit,
-				RayOrigin,
-				RayOrigin + RayDir * CommandTraceDistance,
-				DeckObjParams,
-				DeckQueryParams)
-				&& DeckHit.GetActor() == HostileStructure
-				&& DeckHit.ImpactNormal.Z > 0.7f
-				&& DeckHit.ImpactPoint.Z >= HostileStructure->GetActorLocation().Z + 380.f)
-			{
-				bIssuedWallDeckMove = true;
-				if (IsValid(SquadCmd))
-				{
-					const FVector SquadCentroid = SelectionState.GatherAliveSelectedSquad(AliveSquad);
-					const FIFFormationPlacementRequest Request = BuildFormationRequest(
-						DeckHit.ImpactPoint, DeckHit.ImpactPoint, SquadCentroid, false);
-					TArray<AActor*> Recipients;
-					Recipients.Reserve(AliveSquad.Num());
-					for (AIFUnitCharacter* const Unit : AliveSquad)
-					{
-						Recipients.Add(Unit);
-					}
-					FIFTacticalOrder Order;
-					Order.Source = EIFTacticalOrderSource::PlayerInput;
-					Order.Type = EIFOrderType::MoveTo;
-					Order.Formation = ActiveFormationType;
-					Order.TargetLocation = DeckHit.ImpactPoint;
-					SquadCmd->DispatchOrder(TeamId, Recipients, Order, &Request);
-				}
-				SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, DeckHit.ImpactPoint + FVector(0.f, 0.f, 5.f));
-				OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, DeckHit.ImpactPoint);
-			}
-		}
-
-		if (IsValid(SquadCmd) && !AliveSiege.IsEmpty())
-		{
-			TArray<AActor*> DockRecipients;
-			TArray<AActor*> AttackRecipients;
-			for (AIFSiegeEngine* const Engine : AliveSiege)
-			{
-				if (Engine->GetSiegeRole() == EIFUnitRole::SiegeTower && HostileStructure->GetStructureType() == EIFStructureType::WallSegment)
-				{
-					DockRecipients.Add(Engine);
-				}
-				else
-				{
-					AttackRecipients.Add(Engine);
-				}
-			}
-			if (!DockRecipients.IsEmpty())
-			{
-				FIFTacticalOrder DockOrder;
-				DockOrder.Source = EIFTacticalOrderSource::PlayerInput;
-				DockOrder.Type = EIFOrderType::DockWall;
-				DockOrder.TargetActor = HostileStructure;
-				DockOrder.TargetLocation = HostileStructure->GetActorLocation();
-				SquadCmd->DispatchOrder(TeamId, DockRecipients, DockOrder);
-			}
-			if (!AttackRecipients.IsEmpty())
-			{
-				FIFTacticalOrder AttackOrder;
-				AttackOrder.Source = EIFTacticalOrderSource::PlayerInput;
-				AttackOrder.Type = EIFOrderType::AttackTarget;
-				AttackOrder.TargetActor = HostileStructure;
-				AttackOrder.TargetLocation = HostileStructure->GetActorLocation();
-				SquadCmd->DispatchOrder(TeamId, AttackRecipients, AttackOrder);
-			}
-		}
-
-		if (!bIssuedWallDeckMove)
-		{
-			if (IsValid(SquadCmd) && !AliveSquad.IsEmpty())
-			{
-				TArray<AActor*> Recipients;
-				Recipients.Reserve(AliveSquad.Num());
-				for (AIFUnitCharacter* const Unit : AliveSquad)
-				{
-					Recipients.Add(Unit);
-				}
-				FIFTacticalOrder AttackOrder;
-				AttackOrder.Source = EIFTacticalOrderSource::PlayerInput;
-				AttackOrder.Type = EIFOrderType::AttackTarget;
-				AttackOrder.TargetActor = HostileStructure;
-				AttackOrder.TargetLocation = HostileStructure->GetActorLocation();
-				SquadCmd->DispatchOrder(TeamId, Recipients, AttackOrder);
-			}
-			SetHighlightedHostileStructure(HostileStructure);
-
-			const FVector MarkerLoc = HostileStructure->GetActorLocation();
-			SpawnOrderMarkerVFX(EIFTacticalOrderType::AttackTarget, MarkerLoc);
-			OnOrderIssued.Broadcast(EIFTacticalOrderType::AttackTarget, MarkerLoc);
-		}
+		HandleCommandOnHostileStructure(HostileStructure, PlayerPawn, RayOrigin, RayDir);
 		return;
 	}
 
@@ -1693,42 +1707,9 @@ void UIFTacticalCommandComponent::HandleCommandStarted()
 	if (AIFStructure* const FriendlyStructure = FIFTacticalCursorQuery::FindBestStructureUnderCursor(
 		GetWorld(), RayOrigin, RayDir, CommandTraceDistance, PlayerPawn, TacticalCameraRig, false))
 	{
-		TArray<AIFUnitCharacter*> AliveSquad;
-		SelectionState.GatherAliveSelectedSquad(AliveSquad);
-		TArray<AActor*> WorkerRecipients;
-		for (AIFUnitCharacter* const Unit : AliveSquad)
+		if (TryHandleCommandOnFriendlyStructure(FriendlyStructure, PlayerPawn))
 		{
-			if (IsValid(Unit) && Unit->IsAlive() && Unit->IsWorkerUnit())
-			{
-				WorkerRecipients.Add(Unit);
-			}
-		}
-
-		UIFSquadCommandSubsystem* const SquadCmd = IsValid(GetWorld()) ? GetWorld()->GetSubsystem<UIFSquadCommandSubsystem>() : nullptr;
-		if (!WorkerRecipients.IsEmpty() && IsValid(SquadCmd))
-		{
-			const bool bNeedsWork = FriendlyStructure->NeedsAnyWorker();
-			const bool bCanRepair = !bNeedsWork && FriendlyStructure->CanStartRepair();
-			if (bNeedsWork || bCanRepair)
-			{
-				CancelFormationDragPreview();
-				ClearHighlightedHostileTarget();
-				ClearHighlightedHostileStructure();
-				bCommandHandledOnPress = true;
-
-				const FGenericTeamId TeamId = IFTeamUtils::GetActorTeamId(PlayerPawn);
-				FIFTacticalOrder WorkOrder;
-				WorkOrder.Source = EIFTacticalOrderSource::PlayerInput;
-				WorkOrder.Type = EIFOrderType::WorkStructure;
-				WorkOrder.TargetActor = FriendlyStructure;
-				WorkOrder.TargetLocation = FriendlyStructure->GetActorLocation();
-				SquadCmd->DispatchOrder(TeamId, WorkerRecipients, WorkOrder);
-
-				const FVector MarkerLoc = FriendlyStructure->GetActorLocation();
-				SpawnOrderMarkerVFX(EIFTacticalOrderType::MoveTo, MarkerLoc);
-				OnOrderIssued.Broadcast(EIFTacticalOrderType::MoveTo, MarkerLoc);
-				return;
-			}
+			return;
 		}
 	}
 

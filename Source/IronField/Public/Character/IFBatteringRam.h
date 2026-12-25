@@ -82,10 +82,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation", meta = (ClampMin = "0.2"))
 	float StrikeDurationSeconds = 0.6f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation")
+	/** Backward retraction distance of the ram beam during strike wind-up (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "150.0"))
 	float BeamPullbackDistanceCm = 42.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation")
+	/** Forward travel distance of the ram beam at impact (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Animation", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "200.0"))
 	float BeamThrustDistanceCm = 68.f;
 
 private:

@@ -6,18 +6,15 @@
 #include "IFCommanderBuildCatalog.generated.h"
 
 class UIFStructureDataAsset;
-class UIFFortressTemplateDataAsset;
 
-/** Shared asset wiring for Commander construction and the fortress authoring tools. */
+/** Shared mapping of structure types to their DataAssets for Commander construction. */
 UCLASS()
 class IRONFIELD_API UIFCommanderBuildCatalog : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Construction")
+	/** Structure DataAssets available to the Commander AI economy and placement planners. */
+	UPROPERTY(EditAnywhere, Category = "IronField|AI|Construction")
 	TMap<EIFStructureType, TSoftObjectPtr<UIFStructureDataAsset>> Structures;
-
-	UPROPERTY(EditAnywhere, Category = "Construction")
-	TArray<TSoftObjectPtr<UIFFortressTemplateDataAsset>> DefaultFortressTemplates;
 };

@@ -155,7 +155,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Combat", meta = (ClampMin = "40.0"))
 	float CombatRadiusCm = 175.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|UI")
+	/** Vertical offset above the siege engine origin for its overhead health bar (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|UI", meta = (ClampMin = "0.0", UIMin = "50.0", UIMax = "800.0"))
 	float OverheadBarHeightCm = 360.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|UI")

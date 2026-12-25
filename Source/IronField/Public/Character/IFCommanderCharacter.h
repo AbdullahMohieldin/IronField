@@ -5,7 +5,6 @@
 #include "IFCommanderCharacter.generated.h"
 
 class UIFCommanderPersonalityDataAsset;
-class UIFFortressTemplateDataAsset;
 class UIFPlayerCombatComponent;
 class UWidgetComponent;
 
@@ -39,8 +38,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Commander|Identity")
 	UIFCommanderPersonalityDataAsset* GetPersonalityAsset() const { return PersonalityAsset; }
 
-	const TArray<TObjectPtr<UIFFortressTemplateDataAsset>>& GetPreferredFortressTemplates() const { return PreferredFortressTemplates; }
-
 	void UpdateMovementSpeed();
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
 	virtual void HandleSlowTerrainMultiplierChanged() override { UpdateMovementSpeed(); }
@@ -54,24 +51,24 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|Identity")
 	TObjectPtr<UIFCommanderPersonalityDataAsset> PersonalityAsset;
 
-	/** Preferred fortress build styles for this Commander (overrides personality templates when set). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|Identity")
-	TArray<TObjectPtr<UIFFortressTemplateDataAsset>> PreferredFortressTemplates;
-
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnDeathStarted() override;
 	virtual void OnDamagedByActor(AActor* InstigatorActor) override;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0"))
+	/** Base movement speed while patrolling or advancing (cm/s). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0", UIMin = "100.0", UIMax = "1200.0"))
 	float WalkSpeed = 450.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0"))
+	/** Movement speed while performing melee attacks (cm/s). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0", UIMin = "100.0", UIMax = "1200.0"))
 	float AttackMoveSpeed = 330.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0"))
+	/** Movement speed while holding a directional shield block (cm/s). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Movement", meta = (ClampMin = "100.0", UIMin = "100.0", UIMax = "1200.0"))
 	float BlockingWalkSpeed = 265.f;
 
+	/** Fallback overhead health bar tint when no faction registry entry is found. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|UI")
 	FLinearColor CommanderHealthBarColor = FLinearColor(0.58f, 0.04f, 0.05f, 1.0f);
 

@@ -497,19 +497,6 @@ void FIFBuildingSnapSolver::GatherAliveStructures(
 	}
 }
 
-void FIFBuildingSnapSolver::GatherAliveStructures(
-	const UWorld* World,
-	FGenericTeamId BuilderTeamId,
-	const AIFStructure* IgnoredStructure,
-	TArray<const AIFStructure*>& OutAllAlive,
-	TArray<const AIFStructure*>& OutFriendly)
-{
-	FIFSnapSolverScratch Scratch;
-	GatherAliveStructures(World, BuilderTeamId, IgnoredStructure, Scratch);
-	OutAllAlive = MoveTemp(Scratch.AllAliveStructures);
-	OutFriendly = MoveTemp(Scratch.FriendlyStructures);
-}
-
 FIFSnapResult FIFBuildingSnapSolver::SolvePlacementTransform(
 	const FIFSnapQuery& Query,
 	TArrayView<const AIFStructure* const> FriendlyStructures,

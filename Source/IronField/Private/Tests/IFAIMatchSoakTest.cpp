@@ -18,6 +18,7 @@
 #include "Combat/IFTeamTypes.h"
 #include "Core/IFGameState.h"
 #include "Core/IFGameTypes.h"
+#include "Core/IFLog.h"
 #include "Economy/IFEconomyBonusZone.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
@@ -249,7 +250,7 @@ namespace IFAIMatchSoakInternal
 							IdleWorkersByTeam.FindRef(TeamRaw)));
 
 						const FVector Ext = Struct->GetFootprintExtent();
-						UE_LOG(LogTemp, Warning, TEXT("[SoakDiag-Stuck] Struct='%s' yaw=%.1f activeWorkers=%d ext=(%.0f,%.0f,%.0f)"),
+						UE_LOG(LogIronField, Warning, TEXT("[SoakDiag-Stuck] Struct='%s' yaw=%.1f activeWorkers=%d ext=(%.0f,%.0f,%.0f)"),
 							*Struct->GetName(), Struct->GetActorRotation().Yaw, Struct->GetActiveWorkerCount(), Ext.X, Ext.Y, Ext.Z);
 						for (const AIFBaseCharacter* const Char : AllChars)
 						{
@@ -268,7 +269,7 @@ namespace IFAIMatchSoakInternal
 							const bool bPath = (bProjW && bProjS && IsValid(AuditNavSys))
 								? AuditNavSys->TestPathSync(FPathFindingQuery(nullptr, *AuditNavData, NavW.Location, NavS.Location, AuditGroundFilter), EPathFindingMode::Regular)
 								: false;
-							UE_LOG(LogTemp, Warning, TEXT("[SoakDiag-Stuck]   Worker='%s' loc=(%.0f,%.0f,%.0f) dist2D=%.0f state=%s assigned='%s' stand=(%.0f,%.0f,%.0f) surfDist=%.0f projW=%d(z=%.0f) projS=%d(z=%.0f) path=%d"),
+							UE_LOG(LogIronField, Warning, TEXT("[SoakDiag-Stuck]   Worker='%s' loc=(%.0f,%.0f,%.0f) dist2D=%.0f state=%s assigned='%s' stand=(%.0f,%.0f,%.0f) surfDist=%.0f projW=%d(z=%.0f) projS=%d(z=%.0f) path=%d"),
 								*Unit->GetName(),
 								WLoc.X, WLoc.Y, WLoc.Z,
 								FVector::Dist2D(WLoc, Loc),

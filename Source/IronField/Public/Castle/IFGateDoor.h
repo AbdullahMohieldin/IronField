@@ -62,10 +62,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
 	TObjectPtr<UStaticMeshComponent> LeftDoorMesh;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Gate Door|Components")
 	TObjectPtr<USceneComponent> RightDoorPivot;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|GateDoor|Components")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IronField|Gate Door|Components")
 	TObjectPtr<UStaticMeshComponent> RightDoorMesh;
 
 	/** Shared static mesh applied to both LeftDoorMesh and RightDoorMesh; assign in BP_Structure_Gate. */
@@ -73,11 +73,11 @@ protected:
 	TObjectPtr<UStaticMesh> DoorLeafMeshHard;
 
 	/** Half-width horizontal offset from gate center to each door hinge pivot (cm; 180 cm for a 360 cm opening). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.0", DisplayName = "Door Hinge Offset X (cm)"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "400.0", DisplayName = "Door Hinge Offset X (cm)"))
 	float DoorHingeOffsetXCm = 180.f;
 
 	/** Forward/backward Y offset from gate center to each door hinge pivot (cm; +Y shifts toward the outer portal face). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (DisplayName = "Door Pivot Offset Y (cm)"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Gate Door|Motion", meta = (ClampMin = "-300.0", ClampMax = "300.0", UIMin = "-150.0", UIMax = "150.0", DisplayName = "Door Pivot Offset Y (cm)"))
 	float DoorPivotOffsetYCm = 0.f;
 
 	/** Inward swing angle applied to each door leaf when fully open (degrees). */
