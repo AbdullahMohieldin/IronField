@@ -130,9 +130,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1"))
 	int32 FarmBaseFoodPerCycle = 18;
 
-	/** Default yield multiplier applied when an economy structure sits on a matching Bonus Pad (e.g., 1.75 = +75%). */
+	/** Default yield multiplier applied when an economy structure sits on a matching Bonus Pad (e.g., 1.50 = +50%). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Income Cycle", meta = (ClampMin = "1.0", DisplayName = "Default Bonus Pad Multiplier"))
-	float DefaultBonusZoneMultiplier = 1.75f;
+	float DefaultBonusZoneMultiplier = 1.50f;
 
 	/** Fraction of a structure's BuildCost refunded when demolished (0.5 = 50% refund). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Economy|Buildings", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "Demolish Refund Ratio (0-1)"))

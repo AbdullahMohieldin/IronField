@@ -70,9 +70,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy|Bonus Pad")
 	EIFResourceType ResourceType = EIFResourceType::Power;
 
-	/** Yield multiplier applied to a matching Supply Bay or Power Extractor built on this pad (e.g., 1.75 = +75%). */
+	/** Yield multiplier applied to a matching Supply Bay or Power Extractor built on this pad (e.g., 1.50 = +50%). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Economy|Bonus Pad", meta = (ClampMin = "1.0", DisplayName = "Yield Multiplier"))
-	float Multiplier = 1.75f;
+	float Multiplier = 1.50f;
 
 	/** Optional Supplies pad mesh override (hard reference); leave unset when PadVisualMesh is authored directly in the Blueprint. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, AdvancedDisplay, Category = "IronField|Economy|Bonus Pad|Visuals")
