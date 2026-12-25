@@ -15,6 +15,7 @@ class AIFTerritory;
 class UBorder;
 class UButton;
 class UTextBlock;
+class UTexture2D;
 class UIFCombatantRegistrySubsystem;
 class UIFTacticalCommandComponent;
 class UIFTerritoryBarWidget;
@@ -68,6 +69,7 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void SynchronizeProperties() override;
 	virtual int32 NativePaint(
 		const FPaintArgs& Args,
 		const FGeometry& AllottedGeometry,
@@ -80,6 +82,9 @@ protected:
 	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|UI|Minimap")
+	TObjectPtr<UTexture2D> MapBackgroundTexture;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|UI|Minimap", meta = (ClampMin = "0.05", ClampMax = "0.5"))
 	float SnapshotIntervalSeconds = 0.10f;
@@ -101,8 +106,12 @@ private:
 		float HalfSize = 2.f;
 		bool bIsKeep = false;
 		bool bIsHero = false;
+		bool bIsSiege = false;
+		bool bIsWorker = false;
 	};
 
+	void RefreshBackgroundBrush();
+	static void ClipPolygonToRect(TArray<FVector2D>& Poly, const FVector2D& RectMin, const FVector2D& RectMax);
 	void ResolveArenaBounds();
 	void FocusCameraFromGeometry(const FGeometry& Geometry, const FVector2D& ScreenSpacePos, bool bSnapImmediate);
 	FVector2D ScreenPosToClampedUV(const FGeometry& Geometry, const FVector2D& ScreenSpacePos) const;
@@ -111,6 +120,7 @@ private:
 	void ReturnFocusToViewport() const;
 
 	TWeakObjectPtr<const UIFUIStyleDataAsset> CachedStyle;
+	FSlateBrush MapBackgroundBrush;
 	FTimerHandle RefreshTimerHandle;
 
 	FVector2D ArenaBoundsMin = FVector2D(-11200.f, -9000.f);

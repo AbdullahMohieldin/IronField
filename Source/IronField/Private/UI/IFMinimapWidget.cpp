@@ -6,6 +6,7 @@
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
 #include "Character/IFPlayerCharacter.h"
+#include "Character/IFUnitCharacter.h"
 #include "Combat/IFTeamTypes.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -15,10 +16,12 @@
 #include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameState.h"
 #include "Core/IFPlayerController.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformTime.h"
 #include "Rendering/DrawElements.h"
+#include "Rendering/SlateLayoutTransform.h"
 #include "Siege/IFSiegeEngine.h"
 #include "Styling/CoreStyle.h"
 #include "Tactical/IFTacticalCameraRig.h"
@@ -39,6 +42,7 @@ void UIFMinimapCanvasWidget::NativeConstruct()
 	SetIsFocusable(false);
 	SetVisibility(ESlateVisibility::Visible);
 
+	RefreshBackgroundBrush();
 	ResolveArenaBounds();
 	RefreshMapSnapshot();
 
@@ -51,6 +55,90 @@ void UIFMinimapCanvasWidget::NativeConstruct()
 			FMath::Max(0.05f, SnapshotIntervalSeconds),
 			true);
 	}
+}
+
+void UIFMinimapCanvasWidget::SynchronizeProperties()
+{
+	Super::SynchronizeProperties();
+	RefreshBackgroundBrush();
+}
+
+void UIFMinimapCanvasWidget::RefreshBackgroundBrush()
+{
+	MapBackgroundBrush = FSlateBrush();
+	if (IsValid(MapBackgroundTexture))
+	{
+		MapBackgroundBrush.SetResourceObject(MapBackgroundTexture);
+		MapBackgroundBrush.DrawAs = ESlateBrushDrawType::Image;
+		MapBackgroundBrush.Tiling = ESlateBrushTileType::NoTile;
+		MapBackgroundBrush.ImageSize = FVector2D(
+			static_cast<float>(MapBackgroundTexture->GetSizeX()),
+			static_cast<float>(MapBackgroundTexture->GetSizeY()));
+	}
+	else
+	{
+		MapBackgroundBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
+	}
+}
+
+void UIFMinimapCanvasWidget::ClipPolygonToRect(TArray<FVector2D>& Poly, const FVector2D& RectMin, const FVector2D& RectMax)
+{
+	auto ClipAgainstEdge = [](TArray<FVector2D>& InOutPoly, auto IsInside, auto Intersect)
+	{
+		if (InOutPoly.IsEmpty())
+		{
+			return;
+		}
+		TArray<FVector2D> Output;
+		Output.Reserve(InOutPoly.Num() + 2);
+		FVector2D Prev = InOutPoly.Last();
+		bool bPrevInside = IsInside(Prev);
+		for (const FVector2D& Curr : InOutPoly)
+		{
+			const bool bCurrInside = IsInside(Curr);
+			if (bCurrInside)
+			{
+				if (!bPrevInside)
+				{
+					Output.Add(Intersect(Prev, Curr));
+				}
+				Output.Add(Curr);
+			}
+			else if (bPrevInside)
+			{
+				Output.Add(Intersect(Prev, Curr));
+			}
+			Prev = Curr;
+			bPrevInside = bCurrInside;
+		}
+		InOutPoly = MoveTemp(Output);
+	};
+
+	auto IntersectX = [](const FVector2D& A, const FVector2D& B, float X) -> FVector2D
+	{
+		const float DX = static_cast<float>(B.X - A.X);
+		const float T = FMath::IsNearlyZero(DX) ? 0.f : (X - static_cast<float>(A.X)) / DX;
+		return FVector2D(X, FMath::Lerp(static_cast<float>(A.Y), static_cast<float>(B.Y), T));
+	};
+	auto IntersectY = [](const FVector2D& A, const FVector2D& B, float Y) -> FVector2D
+	{
+		const float DY = static_cast<float>(B.Y - A.Y);
+		const float T = FMath::IsNearlyZero(DY) ? 0.f : (Y - static_cast<float>(A.Y)) / DY;
+		return FVector2D(FMath::Lerp(static_cast<float>(A.X), static_cast<float>(B.X), T), Y);
+	};
+
+	ClipAgainstEdge(Poly,
+		[&](const FVector2D& P) { return P.X >= RectMin.X; },
+		[&](const FVector2D& A, const FVector2D& B) { return IntersectX(A, B, static_cast<float>(RectMin.X)); });
+	ClipAgainstEdge(Poly,
+		[&](const FVector2D& P) { return P.X <= RectMax.X; },
+		[&](const FVector2D& A, const FVector2D& B) { return IntersectX(A, B, static_cast<float>(RectMax.X)); });
+	ClipAgainstEdge(Poly,
+		[&](const FVector2D& P) { return P.Y >= RectMin.Y; },
+		[&](const FVector2D& A, const FVector2D& B) { return IntersectY(A, B, static_cast<float>(RectMin.Y)); });
+	ClipAgainstEdge(Poly,
+		[&](const FVector2D& P) { return P.Y <= RectMax.Y; },
+		[&](const FVector2D& A, const FVector2D& B) { return IntersectY(A, B, static_cast<float>(RectMax.Y)); });
 }
 
 void UIFMinimapCanvasWidget::NativeDestruct()
@@ -116,8 +204,8 @@ FVector2D UIFMinimapCanvasWidget::WorldToMinimapUV(const FVector& WorldLocation)
 {
 	const float SpanX = FMath::Max(1.f, ArenaBoundsMax.X - ArenaBoundsMin.X);
 	const float SpanY = FMath::Max(1.f, ArenaBoundsMax.Y - ArenaBoundsMin.Y);
-	const float U = FMath::Clamp((static_cast<float>(WorldLocation.X) - ArenaBoundsMin.X) / SpanX, 0.f, 1.f);
-	// +Y maps toward top of minimap (V = 0) so Dawn/Dusk sit south and Verdant sits north.
+	// Non-mirrored UE top-down (Pitch=-90, Yaw=+90): +X left (U=0), -X right (U=1), +Y top (V=0), -Y bottom (V=1).
+	const float U = FMath::Clamp(1.f - ((static_cast<float>(WorldLocation.X) - ArenaBoundsMin.X) / SpanX), 0.f, 1.f);
 	const float V = FMath::Clamp(1.f - ((static_cast<float>(WorldLocation.Y) - ArenaBoundsMin.Y) / SpanY), 0.f, 1.f);
 	return FVector2D(U, V);
 }
@@ -126,7 +214,7 @@ FVector UIFMinimapCanvasWidget::MinimapUVToWorld(const FVector2D& UV) const
 {
 	const float ClampedU = FMath::Clamp(static_cast<float>(UV.X), 0.f, 1.f);
 	const float ClampedV = FMath::Clamp(static_cast<float>(UV.Y), 0.f, 1.f);
-	const float WorldX = FMath::Lerp(ArenaBoundsMin.X, ArenaBoundsMax.X, ClampedU);
+	const float WorldX = FMath::Lerp(ArenaBoundsMin.X, ArenaBoundsMax.X, 1.f - ClampedU);
 	const float WorldY = FMath::Lerp(ArenaBoundsMin.Y, ArenaBoundsMax.Y, 1.f - ClampedV);
 	return FVector(WorldX, WorldY, 0.f);
 }
@@ -247,15 +335,15 @@ void UIFMinimapCanvasWidget::RefreshMapSnapshot()
 			Blip.bIsKeep = (StructType == EIFStructureType::Keep);
 			if (Blip.bIsKeep)
 			{
-				Blip.HalfSize = 4.5f;
+				Blip.HalfSize = 6.5f;
 			}
 			else if (StructType == EIFStructureType::WallSegment || StructType == EIFStructureType::WallCorner || StructType == EIFStructureType::WallStairs)
 			{
-				Blip.HalfSize = 1.6f;
+				Blip.HalfSize = 2.0f;
 			}
 			else
 			{
-				Blip.HalfSize = 2.6f;
+				Blip.HalfSize = 3.5f;
 			}
 			CachedStructures.Add(Blip);
 		}
@@ -276,10 +364,13 @@ void UIFMinimapCanvasWidget::RefreshMapSnapshot()
 				HeroYawDeg = static_cast<float>(Char->GetActorRotation().Yaw);
 				continue;
 			}
+			const AIFUnitCharacter* const UnitChar = Cast<AIFUnitCharacter>(Char);
+			const bool bIsWorker = IsValid(UnitChar) && UnitChar->GetUnitRole() == EIFUnitRole::Worker;
 			FBlipDrawItem Blip;
 			Blip.UV = WorldToMinimapUV(Char->GetActorLocation());
 			Blip.Color = ResolveTeamColor(Char->GetGenericTeamId().GetId());
-			Blip.HalfSize = 2.0f;
+			Blip.bIsWorker = bIsWorker;
+			Blip.HalfSize = bIsWorker ? 2.3f : 3.0f;
 			CachedUnits.Add(Blip);
 		}
 
@@ -294,7 +385,8 @@ void UIFMinimapCanvasWidget::RefreshMapSnapshot()
 			FBlipDrawItem Blip;
 			Blip.UV = WorldToMinimapUV(Engine->GetActorLocation());
 			Blip.Color = ResolveTeamColor(Engine->GetGenericTeamId().GetId());
-			Blip.HalfSize = 3.2f;
+			Blip.bIsSiege = true;
+			Blip.HalfSize = 4.5f;
 			CachedUnits.Add(Blip);
 		}
 	}
@@ -319,11 +411,11 @@ void UIFMinimapCanvasWidget::RefreshMapSnapshot()
 			const float ArmLen = FMath::Max(1000.f, Rig->GetCurrentArmLength());
 			const float SpanX = FMath::Max(1.f, ArenaBoundsMax.X - ArenaBoundsMin.X);
 			const float SpanY = FMath::Max(1.f, ArenaBoundsMax.Y - ArenaBoundsMin.Y);
-			const float HalfWorldW = ArmLen * 0.62f;
-			const float HalfWorldH = ArmLen * 0.40f;
+			const float HalfWorldW = ArmLen * 0.50f;
+			const float HalfWorldH = ArmLen * 0.30f;
 			CameraHalfExtentUV = FVector2D(
-				FMath::Clamp(HalfWorldW / SpanX, 0.03f, 0.35f),
-				FMath::Clamp(HalfWorldH / SpanY, 0.025f, 0.28f));
+				FMath::Clamp(HalfWorldW / SpanX, 0.03f, 0.28f),
+				FMath::Clamp(HalfWorldH / SpanY, 0.025f, 0.22f));
 		}
 	}
 }
@@ -346,11 +438,27 @@ int32 UIFMinimapCanvasWidget::NativePaint(
 	}
 
 	const FSlateBrush* const WhiteBrush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-	const UIFUIStyleDataAsset* const Style = CachedStyle.Get();
-	const FLinearColor BgColor = IsValid(Style) ? FLinearColor(0.015f, 0.020f, 0.026f, 0.94f) : FLinearColor(0.015f, 0.020f, 0.026f, 0.94f);
-	const FLinearColor GridColor(0.14f, 0.18f, 0.22f, 0.25f);
+	const FLinearColor BgColor(0.015f, 0.020f, 0.026f, 0.96f);
 
-	// 1. Background fill
+	auto DrawDiamond = [&](int32 Layer, const FVector2D& CenterPos, float FullSize, const FLinearColor& Color)
+	{
+		const FVector2D BoxSize(FullSize, FullSize);
+		const FVector2D TopLeft = CenterPos - BoxSize * 0.5f;
+		FSlateDrawElement::MakeRotatedBox(
+			OutDrawElements,
+			Layer,
+			AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(TopLeft)),
+			WhiteBrush,
+			ESlateDrawEffect::None,
+			FMath::DegreesToRadians(45.f),
+			BoxSize * 0.5f,
+			FSlateDrawElement::RelativeToElement,
+			Color);
+	};
+
+	OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry));
+
+	// 1. Background fill + top-down MainLevel image (no grid)
 	const int32 BgLayer = OutLayer + 1;
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
@@ -360,31 +468,41 @@ int32 UIFMinimapCanvasWidget::NativePaint(
 		ESlateDrawEffect::None,
 		BgColor);
 
-	// 2. Subtle 4x4 tactical grid
-	const int32 GridLayer = BgLayer + 1;
-	for (int32 i = 1; i <= 3; ++i)
+	if (IsValid(MapBackgroundTexture) && MapBackgroundBrush.DrawAs == ESlateBrushDrawType::Image)
 	{
-		const float Frac = static_cast<float>(i) * 0.25f;
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
-			GridLayer,
-			AllottedGeometry.ToPaintGeometry(FVector2D(1.f, Size.Y), FSlateLayoutTransform(FVector2D(Size.X * Frac, 0.f))),
-			WhiteBrush,
+			BgLayer,
+			AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform()),
+			&MapBackgroundBrush,
 			ESlateDrawEffect::None,
-			GridColor);
-		FSlateDrawElement::MakeBox(
+			FLinearColor(0.82f, 0.85f, 0.88f, 1.0f));
+	}
+
+	// Crisp inner dark edge border framing the map image
+	{
+		TArray<FVector2D> FramePts;
+		FramePts.Reserve(5);
+		FramePts.Add(FVector2D(0.5f, 0.5f));
+		FramePts.Add(FVector2D(Size.X - 0.5f, 0.5f));
+		FramePts.Add(FVector2D(Size.X - 0.5f, Size.Y - 0.5f));
+		FramePts.Add(FVector2D(0.5f, Size.Y - 0.5f));
+		FramePts.Add(FVector2D(0.5f, 0.5f));
+		FSlateDrawElement::MakeLines(
 			OutDrawElements,
-			GridLayer,
-			AllottedGeometry.ToPaintGeometry(FVector2D(Size.X, 1.f), FSlateLayoutTransform(FVector2D(0.f, Size.Y * Frac))),
-			WhiteBrush,
+			BgLayer + 1,
+			AllottedGeometry.ToPaintGeometry(),
+			FramePts,
 			ESlateDrawEffect::None,
-			GridColor);
+			FLinearColor(0.02f, 0.03f, 0.04f, 0.88f),
+			false,
+			1.0f);
 	}
 
 	const double RealTime = FPlatformTime::Seconds();
 
-	// 3. Territory zones + flag pins
-	const int32 TerritoryLayer = GridLayer + 1;
+	// 2. Territory zones + diamond flag pins
+	const int32 TerritoryLayer = BgLayer + 1;
 	for (const FTerritoryDrawItem& Terr : CachedTerritories)
 	{
 		const FVector2D TopLeft(Terr.MinUV.X * Size.X, Terr.MinUV.Y * Size.Y);
@@ -392,9 +510,9 @@ int32 UIFMinimapCanvasWidget::NativePaint(
 			FMath::Max(6.f, (Terr.MaxUV.X - Terr.MinUV.X) * Size.X),
 			FMath::Max(6.f, (Terr.MaxUV.Y - Terr.MinUV.Y) * Size.Y));
 
-		const float Pulse = Terr.bContested ? (0.20f + 0.14f * FMath::Sin(static_cast<float>(RealTime * 7.0))) : 0.16f;
+		const float Pulse = Terr.bContested ? (0.24f + 0.14f * FMath::Sin(static_cast<float>(RealTime * 7.0))) : 0.18f;
 		const FLinearColor FillCol(Terr.Color.R, Terr.Color.G, Terr.Color.B, Pulse);
-		const FLinearColor EdgeCol(Terr.Color.R, Terr.Color.G, Terr.Color.B, Terr.bContested ? 0.90f : 0.55f);
+		const FLinearColor EdgeCol(Terr.Color.R, Terr.Color.G, Terr.Color.B, Terr.bContested ? 0.96f : 0.82f);
 
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
@@ -417,85 +535,148 @@ int32 UIFMinimapCanvasWidget::NativePaint(
 			AllottedGeometry.ToPaintGeometry(),
 			BorderPts,
 			ESlateDrawEffect::None,
-			EdgeCol,
+			FLinearColor(0.02f, 0.03f, 0.04f, 0.55f),
 			true,
-			1.f);
-
-		// Territory flag pin
-		const FVector2D FlagPos(Terr.FlagUV.X * Size.X, Terr.FlagUV.Y * Size.Y);
-		FSlateDrawElement::MakeBox(
+			2.5f);
+		FSlateDrawElement::MakeLines(
 			OutDrawElements,
 			TerritoryLayer + 1,
-			AllottedGeometry.ToPaintGeometry(FVector2D(4.f, 4.f), FSlateLayoutTransform(FlagPos - FVector2D(2.f, 2.f))),
+			AllottedGeometry.ToPaintGeometry(),
+			BorderPts,
+			ESlateDrawEffect::None,
+			EdgeCol,
+			true,
+			Terr.bContested ? 2.2f : 1.6f);
+
+		// Territory flag pin (distinct rotated diamond with white center pip)
+		const FVector2D FlagPos(Terr.FlagUV.X * Size.X, Terr.FlagUV.Y * Size.Y);
+		DrawDiamond(TerritoryLayer + 1, FlagPos, 8.f, FLinearColor(0.02f, 0.03f, 0.04f, 0.92f));
+		DrawDiamond(TerritoryLayer + 2, FlagPos, 6.f, FLinearColor(Terr.Color.R, Terr.Color.G, Terr.Color.B, 1.0f));
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			TerritoryLayer + 2,
+			AllottedGeometry.ToPaintGeometry(FVector2D(2.5f, 2.5f), FSlateLayoutTransform(FlagPos - FVector2D(1.25f, 1.25f))),
 			WhiteBrush,
 			ESlateDrawEffect::None,
-			FLinearColor(Terr.Color.R, Terr.Color.G, Terr.Color.B, 0.95f));
+			FLinearColor(1.f, 1.f, 1.f, 0.95f));
 	}
 
-	// 4. Structures & Keeps
-	const int32 StructLayer = TerritoryLayer + 2;
+	// 3. Structures & Keeps
+	const int32 StructLayer = TerritoryLayer + 3;
 	for (const FBlipDrawItem& Struct : CachedStructures)
 	{
 		const FVector2D Pos(Struct.UV.X * Size.X, Struct.UV.Y * Size.Y);
 		const float Half = Struct.HalfSize;
 		if (Struct.bIsKeep)
 		{
-			// Dark backing + bright keep square + light border
+			const float ShadowHalf = Half + 2.2f;
+			const float RimHalf = Half + 1.2f;
+			const float CoreHalf = FMath::Max(3.f, Half - 0.5f);
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				StructLayer,
-				AllottedGeometry.ToPaintGeometry(FVector2D((Half + 1.5f) * 2.f, (Half + 1.5f) * 2.f), FSlateLayoutTransform(Pos - FVector2D(Half + 1.5f, Half + 1.5f))),
+				AllottedGeometry.ToPaintGeometry(FVector2D(ShadowHalf * 2.f, ShadowHalf * 2.f), FSlateLayoutTransform(Pos - FVector2D(ShadowHalf, ShadowHalf))),
 				WhiteBrush,
 				ESlateDrawEffect::None,
-				FLinearColor(0.95f, 0.92f, 0.80f, 0.95f));
+				FLinearColor(0.02f, 0.03f, 0.04f, 0.95f));
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				StructLayer + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2D(RimHalf * 2.f, RimHalf * 2.f), FSlateLayoutTransform(Pos - FVector2D(RimHalf, RimHalf))),
+				WhiteBrush,
+				ESlateDrawEffect::None,
+				FLinearColor(0.96f, 0.92f, 0.78f, 0.98f));
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				StructLayer + 2,
+				AllottedGeometry.ToPaintGeometry(FVector2D(CoreHalf * 2.f, CoreHalf * 2.f), FSlateLayoutTransform(Pos - FVector2D(CoreHalf, CoreHalf))),
+				WhiteBrush,
+				ESlateDrawEffect::None,
+				Struct.Color);
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				StructLayer + 2,
+				AllottedGeometry.ToPaintGeometry(FVector2D(4.f, 4.f), FSlateLayoutTransform(Pos - FVector2D(2.f, 2.f))),
+				WhiteBrush,
+				ESlateDrawEffect::None,
+				FLinearColor(1.0f, 0.97f, 0.86f, 0.92f));
 		}
-		FSlateDrawElement::MakeBox(
-			OutDrawElements,
-			StructLayer + 1,
-			AllottedGeometry.ToPaintGeometry(FVector2D(Half * 2.f, Half * 2.f), FSlateLayoutTransform(Pos - FVector2D(Half, Half))),
-			WhiteBrush,
-			ESlateDrawEffect::None,
-			Struct.Color);
+		else
+		{
+			const float BackHalf = Half + 1.0f;
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				StructLayer,
+				AllottedGeometry.ToPaintGeometry(FVector2D(BackHalf * 2.f, BackHalf * 2.f), FSlateLayoutTransform(Pos - FVector2D(BackHalf, BackHalf))),
+				WhiteBrush,
+				ESlateDrawEffect::None,
+				FLinearColor(0.02f, 0.03f, 0.04f, 0.90f));
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				StructLayer + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2D(Half * 2.f, Half * 2.f), FSlateLayoutTransform(Pos - FVector2D(Half, Half))),
+				WhiteBrush,
+				ESlateDrawEffect::None,
+				Struct.Color);
+		}
 	}
 
-	// 5. Units & Siege Engines
-	const int32 UnitLayer = StructLayer + 2;
+	// 4. Units & Siege Engines
+	const int32 UnitLayer = StructLayer + 3;
 	for (const FBlipDrawItem& Unit : CachedUnits)
 	{
 		const FVector2D Pos(Unit.UV.X * Size.X, Unit.UV.Y * Size.Y);
-		const float Half = Unit.HalfSize;
-		FSlateDrawElement::MakeBox(
-			OutDrawElements,
-			UnitLayer,
-			AllottedGeometry.ToPaintGeometry(FVector2D(Half * 2.f, Half * 2.f), FSlateLayoutTransform(Pos - FVector2D(Half, Half))),
-			WhiteBrush,
-			ESlateDrawEffect::None,
-			Unit.Color);
+		if (Unit.bIsSiege)
+		{
+			DrawDiamond(UnitLayer, Pos, 10.f, FLinearColor(0.02f, 0.03f, 0.04f, 0.95f));
+			DrawDiamond(UnitLayer + 1, Pos, 8.f, Unit.Color);
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				UnitLayer + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2D(3.f, 3.f), FSlateLayoutTransform(Pos - FVector2D(1.5f, 1.5f))),
+				WhiteBrush,
+				ESlateDrawEffect::None,
+				FLinearColor(1.0f, 0.90f, 0.45f, 1.0f));
+		}
+		else
+		{
+			const float Half = Unit.HalfSize;
+			const float BackHalf = Half + 1.0f;
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				UnitLayer,
+				AllottedGeometry.ToPaintGeometry(FVector2D(BackHalf * 2.f, BackHalf * 2.f), FSlateLayoutTransform(Pos - FVector2D(BackHalf, BackHalf))),
+				WhiteBrush,
+				ESlateDrawEffect::None,
+				FLinearColor(0.02f, 0.03f, 0.04f, 0.92f));
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				UnitLayer + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2D(Half * 2.f, Half * 2.f), FSlateLayoutTransform(Pos - FVector2D(Half, Half))),
+				WhiteBrush,
+				ESlateDrawEffect::None,
+				Unit.Color);
+		}
 	}
 
-	// 6. Local Player Hero marker (bright white-gold diamond + dark outline)
-	const int32 HeroLayer = UnitLayer + 1;
+	// 5. Local Player Hero marker (bright white-gold rotated diamond + dark outline)
+	const int32 HeroLayer = UnitLayer + 2;
 	if (bHasHeroBlip)
 	{
 		const FVector2D HeroPos(HeroUV.X * Size.X, HeroUV.Y * Size.Y);
+		DrawDiamond(HeroLayer, HeroPos, 12.f, FLinearColor(0.02f, 0.03f, 0.04f, 0.98f));
+		DrawDiamond(HeroLayer + 1, HeroPos, 9.5f, FLinearColor(1.0f, 0.93f, 0.52f, 1.0f));
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
-			HeroLayer,
-			AllottedGeometry.ToPaintGeometry(FVector2D(8.f, 8.f), FSlateLayoutTransform(HeroPos - FVector2D(4.f, 4.f))),
+			HeroLayer + 2,
+			AllottedGeometry.ToPaintGeometry(FVector2D(3.5f, 3.5f), FSlateLayoutTransform(HeroPos - FVector2D(1.75f, 1.75f))),
 			WhiteBrush,
 			ESlateDrawEffect::None,
-			FLinearColor(0.02f, 0.03f, 0.04f, 0.95f));
-		FSlateDrawElement::MakeBox(
-			OutDrawElements,
-			HeroLayer + 1,
-			AllottedGeometry.ToPaintGeometry(FVector2D(6.f, 6.f), FSlateLayoutTransform(HeroPos - FVector2D(3.f, 3.f))),
-			WhiteBrush,
-			ESlateDrawEffect::None,
-			FLinearColor(1.0f, 0.94f, 0.65f, 1.0f));
+			FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
 	}
 
-	// 7. Pulsing Attack Alert rings on minimap
-	const int32 AlertLayer = HeroLayer + 2;
+	// 6. Pulsing Attack Alert rings on minimap
+	const int32 AlertLayer = HeroLayer + 3;
 	for (const FIFMinimapAttackAlert& Alert : CachedAlerts)
 	{
 		const FVector2D AlertUV = WorldToMinimapUV(Alert.WorldLocation);
@@ -535,7 +716,7 @@ int32 UIFMinimapCanvasWidget::NativePaint(
 			Alert.bIsCritical ? FLinearColor(1.0f, 0.22f, 0.22f, 1.f) : FLinearColor(1.0f, 0.65f, 0.22f, 1.f));
 	}
 
-	// 8. Tactical Camera viewport rectangle (rotated to match camera yaw)
+	// 7. Tactical Camera viewport rectangle (thin, clipped strictly inside map edges)
 	const int32 CamLayer = AlertLayer + 2;
 	if (bCameraViewportActive)
 	{
@@ -543,49 +724,62 @@ int32 UIFMinimapCanvasWidget::NativePaint(
 		const float HalfW = CameraHalfExtentUV.X * Size.X;
 		const float HalfH = CameraHalfExtentUV.Y * Size.Y;
 
-		// World forward = (cos(Yaw), sin(Yaw)); in minimap screen coords +Y is down, so forward is (cos(Yaw), -sin(Yaw)).
+		// Non-mirrored UE top-down: +X left (-U), +Y top (-V)
 		const float YawRad = FMath::DegreesToRadians(CameraYawDeg);
-		const FVector2D Forward2D(FMath::Cos(YawRad), -FMath::Sin(YawRad));
-		// Right of forward in screen coords (Y-down): (-Forward2D.Y, Forward2D.X)
+		const FVector2D Forward2D(-FMath::Cos(YawRad), -FMath::Sin(YawRad));
 		const FVector2D Right2D(-Forward2D.Y, Forward2D.X);
 
-		const FVector2D C0 = Center + Forward2D * HalfH - Right2D * HalfW;
-		const FVector2D C1 = Center + Forward2D * HalfH + Right2D * HalfW;
-		const FVector2D C2 = Center - Forward2D * HalfH + Right2D * HalfW;
-		const FVector2D C3 = Center - Forward2D * HalfH - Right2D * HalfW;
+		TArray<FVector2D> CamPoly;
+		CamPoly.Reserve(5);
+		CamPoly.Add(Center + Forward2D * HalfH - Right2D * HalfW);
+		CamPoly.Add(Center + Forward2D * HalfH + Right2D * HalfW);
+		CamPoly.Add(Center - Forward2D * HalfH + Right2D * HalfW);
+		CamPoly.Add(Center - Forward2D * HalfH - Right2D * HalfW);
 
-		TArray<FVector2D> CamRect;
-		CamRect.Reserve(5);
-		CamRect.Add(C0);
-		CamRect.Add(C1);
-		CamRect.Add(C2);
-		CamRect.Add(C3);
-		CamRect.Add(C0);
+		const FVector2D ClipMin(1.5f, 1.5f);
+		const FVector2D ClipMax(Size.X - 1.5f, Size.Y - 1.5f);
+		ClipPolygonToRect(CamPoly, ClipMin, ClipMax);
 
-		FSlateDrawElement::MakeLines(
-			OutDrawElements,
-			CamLayer,
-			AllottedGeometry.ToPaintGeometry(),
-			CamRect,
-			ESlateDrawEffect::None,
-			FLinearColor(0.95f, 0.98f, 1.0f, 0.90f),
-			true,
-			1.5f);
+		if (CamPoly.Num() >= 3)
+		{
+			const FVector2D FirstPt = CamPoly[0];
+			CamPoly.Add(FirstPt);
+			FSlateDrawElement::MakeLines(
+				OutDrawElements,
+				CamLayer,
+				AllottedGeometry.ToPaintGeometry(),
+				CamPoly,
+				ESlateDrawEffect::None,
+				FLinearColor(0.95f, 0.98f, 1.0f, 0.85f),
+				true,
+				1.0f);
+		}
 
-		// Forward direction tick on the front edge of the camera box
-		TArray<FVector2D> ForwardTick;
-		ForwardTick.Add(Center + Forward2D * HalfH);
-		ForwardTick.Add(Center + Forward2D * (HalfH + 4.f));
-		FSlateDrawElement::MakeLines(
-			OutDrawElements,
-			CamLayer,
-			AllottedGeometry.ToPaintGeometry(),
-			ForwardTick,
-			ESlateDrawEffect::None,
-			FLinearColor(0.35f, 0.85f, 1.0f, 0.95f),
-			true,
-			1.5f);
+		// Tiny forward direction tick, only if strictly inside map bounds
+		const FVector2D TickStart = Center + Forward2D * HalfH;
+		const FVector2D TickEnd = Center + Forward2D * (HalfH + 3.f);
+		auto IsInsideClip = [&](const FVector2D& P)
+		{
+			return P.X >= ClipMin.X && P.X <= ClipMax.X && P.Y >= ClipMin.Y && P.Y <= ClipMax.Y;
+		};
+		if (IsInsideClip(TickStart) && IsInsideClip(TickEnd))
+		{
+			TArray<FVector2D> ForwardTick;
+			ForwardTick.Add(TickStart);
+			ForwardTick.Add(TickEnd);
+			FSlateDrawElement::MakeLines(
+				OutDrawElements,
+				CamLayer,
+				AllottedGeometry.ToPaintGeometry(),
+				ForwardTick,
+				ESlateDrawEffect::None,
+				FLinearColor(0.35f, 0.85f, 1.0f, 0.90f),
+				true,
+				1.0f);
+		}
 	}
+
+	OutDrawElements.PopClip();
 
 	return CamLayer;
 }
