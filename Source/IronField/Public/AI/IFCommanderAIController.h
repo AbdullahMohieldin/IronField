@@ -11,11 +11,13 @@
 #include "IFCommanderAIController.generated.h"
 
 class AActor;
+class AIFBaseCharacter;
 class AIFCommanderCharacter;
 class AIFGateDoor;
 class AIFSiegeTower;
 class AIFStructure;
 class AIFUnitCharacter;
+class UIFSquadCommandSubsystem;
 struct FStreamableHandle;
 struct FVisualLogEntry;
 
@@ -71,14 +73,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
 	EIFCommanderPersonalityPreset DefaultPersonalityPreset = EIFCommanderPersonalityPreset::Balanced;
 
+	/** Enables random selection of a personality preset at match start. */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy")
 	bool bRandomizePersonalityPerMatch = true;
 
 	/** Minimum number of newly spawned units to stage at the rally point before dispatching an offensive wave. */
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "1"))
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "1", UIMin = "1", UIMax = "30"))
 	int32 MinReinforcementWaveSize = 5;
 
-	/** Preserved legacy reference slot so existing Blueprints load without warnings. */
+	/** Fallback personality DataAsset used when the possessed Commander pawn does not specify one. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
 	TObjectPtr<UIFCommanderPersonalityDataAsset> PersonalityAsset;
 
@@ -110,6 +113,24 @@ private:
 	const UIFCommanderPersonalityDataAsset* ResolvePersonalityAsset() const;
 	float ComputeRecentCriticalDamageRatio(double NowSeconds) const;
 	void DispatchSquadAndSiegeOrders(const FIFCommanderSnapshot& Snapshot, EIFCommanderIntent Intent);
+	void AssignSiegeCrewOrders(
+		UIFSquadCommandSubsystem& SquadCmd,
+		const TArray<AIFBaseCharacter*>& TeamChars,
+		const TArray<class AIFSiegeEngine*>& FriendlyEngines,
+		TSet<AIFUnitCharacter*>& OutReservedCrewUnits);
+	void DispatchEscortOrders(
+		UIFSquadCommandSubsystem& SquadCmd,
+		AIFCommanderCharacter* Hero,
+		const TArray<AActor*>& EscortRecipients);
+	void StageOrFlushRallyWave(
+		UIFSquadCommandSubsystem& SquadCmd,
+		const FIFCommanderSnapshot& Snapshot,
+		const FVector& ObjectiveLoc,
+		const FVector& RallyLocation,
+		const TArray<AActor*>& PendingWaveUnits,
+		TArray<AActor*>& InOutUnitsToDispatch,
+		TSet<TWeakObjectPtr<AActor>>& InOutNextDispatchedSet,
+		bool& OutFlushedRallyWave);
 	void BindTrackedSiegeTowers(const TArray<class AIFSiegeEngine*>& FriendlyEngines);
 	void UpdateDynamicGateControls();
 	void ResetDispatchedOrderCache();

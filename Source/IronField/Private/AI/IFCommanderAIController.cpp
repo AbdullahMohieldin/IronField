@@ -41,6 +41,40 @@ namespace
 	constexpr float RallyForwardOffsetCm = 900.f;
 	constexpr float HeroKeepSafeRadiusCm = 500.f;
 	constexpr float RallyReissueDistanceCm = 400.f;
+	constexpr float EnemyBaseApproachOffsetCm = 550.f;
+	constexpr float EnemyKeepStormRadiusCm = 1400.f;
+	constexpr float ObjectiveReissueDistanceCm = 600.f;
+	constexpr float ObjectiveSignatureDeltaCm = 450.f;
+	constexpr float RallyGuardLeashCm = 800.f;
+	constexpr float DefendGuardLeashCm = 1400.f;
+
+	EIFUnitFSMState GetUnitFSMState(const AActor* Actor, bool* OutValid = nullptr)
+	{
+		const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Actor);
+		const AIFUnitAIController* const UnitAI = IsValid(Unit) ? Cast<AIFUnitAIController>(Unit->GetController()) : nullptr;
+		if (OutValid)
+		{
+			*OutValid = IsValid(UnitAI);
+		}
+		return IsValid(UnitAI) ? UnitAI->GetFSMState() : EIFUnitFSMState::Dead;
+	}
+
+	FVector ProjectEnemyBaseApproachLocation(const UWorld* World, const FIFCommanderSnapshot& Snapshot)
+	{
+		const FVector ToHomeDir = (Snapshot.HomeBaseLocation - Snapshot.NearestEnemyBaseLocation).GetSafeNormal2D();
+		FVector ApproachLoc = ToHomeDir.IsNearlyZero()
+			? Snapshot.NearestEnemyBaseLocation
+			: (Snapshot.NearestEnemyBaseLocation + ToHomeDir * EnemyBaseApproachOffsetCm);
+		if (const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
+		{
+			FNavLocation ProjectedObj;
+			if (NavSys->ProjectPointToNavigation(ApproachLoc, ProjectedObj, FVector(600.f, 600.f, 400.f)))
+			{
+				ApproachLoc = ProjectedObj.Location;
+			}
+		}
+		return ApproachLoc;
+	}
 
 	FVector ComputeNavProjectedRallyLocation(
 		const UWorld* World,
@@ -745,6 +779,172 @@ bool AIFCommanderAIController::IsUnitDispatchedMain(const AActor* Unit) const
 	return DispatchedMainOrderUnits.Contains(const_cast<AActor*>(Unit));
 }
 
+void AIFCommanderAIController::AssignSiegeCrewOrders(
+	UIFSquadCommandSubsystem& SquadCmd,
+	const TArray<AIFBaseCharacter*>& TeamChars,
+	const TArray<AIFSiegeEngine*>& FriendlyEngines,
+	TSet<AIFUnitCharacter*>& OutReservedCrewUnits)
+{
+	for (AIFSiegeEngine* const Engine : FriendlyEngines)
+	{
+		if (!IsValid(Engine) || !Engine->IsAlive())
+		{
+			continue;
+		}
+		UIFSiegeCrewComponent* const Crew = Engine->GetSiegeCrewComponent();
+		if (!IsValid(Crew) || !Crew->HasOpenSlot())
+		{
+			continue;
+		}
+		for (AIFBaseCharacter* const Char : TeamChars)
+		{
+			if (!Crew->HasOpenSlot())
+			{
+				break;
+			}
+			AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
+			if (!IsValid(Unit) || !Unit->IsAlive() || Unit->GetUnitRole() != EIFUnitRole::Melee
+				|| IsValid(Unit->GetAssignedSiegeCrew()) || OutReservedCrewUnits.Contains(Unit))
+			{
+				continue;
+			}
+			FIFTacticalOrder CrewOrder;
+			CrewOrder.Source = EIFTacticalOrderSource::AICommander;
+			CrewOrder.Type = EIFOrderType::CrewSiegeEngine;
+			CrewOrder.TargetActor = Engine;
+			AActor* SingleRecipient[1] = { Unit };
+			SquadCmd.DispatchOrder(GetGenericTeamId(), SingleRecipient, CrewOrder);
+			OutReservedCrewUnits.Add(Unit);
+		}
+	}
+}
+
+void AIFCommanderAIController::DispatchEscortOrders(
+	UIFSquadCommandSubsystem& SquadCmd,
+	AIFCommanderCharacter* Hero,
+	const TArray<AActor*>& EscortRecipients)
+{
+	if (EscortRecipients.IsEmpty() || !IsValid(Hero))
+	{
+		LastEscortTargetActor.Reset();
+		DispatchedEscortUnits.Reset();
+		return;
+	}
+
+	const bool bEscortTargetChanged = (LastEscortTargetActor.Get() != Hero);
+	TArray<AActor*> EscortToDispatch;
+	TSet<TWeakObjectPtr<AActor>> CurrentEscortSet;
+	CurrentEscortSet.Reserve(EscortRecipients.Num());
+
+	for (AActor* const EscortActor : EscortRecipients)
+	{
+		CurrentEscortSet.Add(EscortActor);
+		bool bNeedsOrder = bEscortTargetChanged || !DispatchedEscortUnits.Contains(EscortActor);
+		if (!bNeedsOrder)
+		{
+			bool bHasAI = false;
+			const EIFUnitFSMState State = GetUnitFSMState(EscortActor, &bHasAI);
+			bNeedsOrder = bHasAI && (State == EIFUnitFSMState::IdleGuard);
+		}
+		if (bNeedsOrder)
+		{
+			EscortToDispatch.Add(EscortActor);
+		}
+	}
+
+	if (!EscortToDispatch.IsEmpty())
+	{
+		FIFTacticalOrder EscortOrder;
+		EscortOrder.Source = EIFTacticalOrderSource::AICommander;
+		EscortOrder.Type = EIFOrderType::FollowActor;
+		EscortOrder.Formation = EIFTacticalFormationType::Line;
+		EscortOrder.TargetActor = Hero;
+		SquadCmd.DispatchOrder(GetGenericTeamId(), EscortToDispatch, EscortOrder);
+	}
+	LastEscortTargetActor = Hero;
+	DispatchedEscortUnits = MoveTemp(CurrentEscortSet);
+}
+
+void AIFCommanderAIController::StageOrFlushRallyWave(
+	UIFSquadCommandSubsystem& SquadCmd,
+	const FIFCommanderSnapshot& Snapshot,
+	const FVector& ObjectiveLoc,
+	const FVector& RallyLocation,
+	const TArray<AActor*>& PendingWaveUnits,
+	TArray<AActor*>& InOutUnitsToDispatch,
+	TSet<TWeakObjectPtr<AActor>>& InOutNextDispatchedSet,
+	bool& OutFlushedRallyWave)
+{
+	OutFlushedRallyWave = false;
+	const int32 WaveThreshold = FMath::Max(1, MinReinforcementWaveSize);
+	if (PendingWaveUnits.Num() >= WaveThreshold)
+	{
+		for (AActor* const WaveActor : PendingWaveUnits)
+		{
+			InOutUnitsToDispatch.Add(WaveActor);
+			InOutNextDispatchedSet.Add(WaveActor);
+		}
+		OutFlushedRallyWave = true;
+		return;
+	}
+
+	if (PendingWaveUnits.IsEmpty())
+	{
+		RalliedReinforcementUnits.Reset();
+		return;
+	}
+
+	TArray<AActor*> RallyUnitsToDispatch;
+	TSet<TWeakObjectPtr<AActor>> NextRalliedSet;
+	NextRalliedSet.Reserve(PendingWaveUnits.Num());
+
+	for (AActor* const WaveActor : PendingWaveUnits)
+	{
+		const bool bAlreadyRallied = RalliedReinforcementUnits.Contains(WaveActor);
+		bool bNeedsRallyOrder = !bAlreadyRallied;
+		if (!bNeedsRallyOrder)
+		{
+			bool bHasAI = false;
+			const EIFUnitFSMState State = GetUnitFSMState(WaveActor, &bHasAI);
+			bNeedsRallyOrder = bHasAI
+				&& (State == EIFUnitFSMState::IdleGuard)
+				&& (FVector::Dist2D(WaveActor->GetActorLocation(), RallyLocation) > RallyReissueDistanceCm);
+		}
+
+		if (bNeedsRallyOrder)
+		{
+			RallyUnitsToDispatch.Add(WaveActor);
+		}
+		else if (bAlreadyRallied)
+		{
+			NextRalliedSet.Add(WaveActor);
+		}
+	}
+
+	if (!RallyUnitsToDispatch.IsEmpty())
+	{
+		FIFTacticalOrder RallyOrder;
+		RallyOrder.Source = EIFTacticalOrderSource::AICommander;
+		RallyOrder.Type = EIFOrderType::GuardAnchor;
+		RallyOrder.Formation = EIFTacticalFormationType::Square;
+		RallyOrder.TargetLocation = RallyLocation;
+		const FVector RallyDir = (ObjectiveLoc - Snapshot.HomeBaseLocation).GetSafeNormal2D();
+		RallyOrder.FacingYaw = RallyDir.IsNearlyZero() ? 0.f : RallyDir.Rotation().Yaw;
+		RallyOrder.LeashRadiusCm = RallyGuardLeashCm;
+
+		const FIFOrderDispatchResult RallyResult = SquadCmd.DispatchOrder(GetGenericTeamId(), RallyUnitsToDispatch, RallyOrder);
+		if (RallyResult.AcceptedCount > 0)
+		{
+			for (AActor* const RalliedActor : RallyUnitsToDispatch)
+			{
+				NextRalliedSet.Add(RalliedActor);
+			}
+		}
+	}
+
+	RalliedReinforcementUnits = MoveTemp(NextRalliedSet);
+}
+
 void AIFCommanderAIController::DispatchSquadAndSiegeOrders(const FIFCommanderSnapshot& Snapshot, EIFCommanderIntent Intent)
 {
 	UWorld* const World = GetWorld();
@@ -765,42 +965,11 @@ void AIFCommanderAIController::DispatchSquadAndSiegeOrders(const FIFCommanderSna
 	Registry->GetSiegeEnginesForTeam(GetGenericTeamId(), FriendlyEngines);
 	BindTrackedSiegeTowers(FriendlyEngines);
 
-	// 1. Assign Melee crew to any under-crewed mobile siege engine via DispatchOrder
+	// 1. Assign Melee crew to any under-crewed mobile siege engine.
 	TSet<AIFUnitCharacter*> ReservedCrewUnits;
-	for (AIFSiegeEngine* const Engine : FriendlyEngines)
-	{
-		if (!IsValid(Engine) || !Engine->IsAlive())
-		{
-			continue;
-		}
-		UIFSiegeCrewComponent* const Crew = Engine->GetSiegeCrewComponent();
-		if (!IsValid(Crew) || !Crew->HasOpenSlot())
-		{
-			continue;
-		}
-		for (AIFBaseCharacter* const Char : TeamChars)
-		{
-			if (!Crew->HasOpenSlot())
-			{
-				break;
-			}
-			AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
-			if (!IsValid(Unit) || !Unit->IsAlive() || Unit->GetUnitRole() != EIFUnitRole::Melee
-				|| IsValid(Unit->GetAssignedSiegeCrew()) || ReservedCrewUnits.Contains(Unit))
-			{
-				continue;
-			}
-			FIFTacticalOrder CrewOrder;
-			CrewOrder.Source = EIFTacticalOrderSource::AICommander;
-			CrewOrder.Type = EIFOrderType::CrewSiegeEngine;
-			CrewOrder.TargetActor = Engine;
-			AActor* SingleRecipient[1] = { Unit };
-			SquadCmd->DispatchOrder(GetGenericTeamId(), SingleRecipient, CrewOrder);
-			ReservedCrewUnits.Add(Unit);
-		}
-	}
+	AssignSiegeCrewOrders(*SquadCmd, TeamChars, FriendlyEngines, ReservedCrewUnits);
 
-	// 2. Split free combat units into Escort + Main Army
+	// 2. Split free combat units into Escort + Main Army.
 	TArray<AActor*> EscortRecipients;
 	TArray<AActor*> MainRecipients;
 	AIFCommanderCharacter* const Hero = Cast<AIFCommanderCharacter>(GetPawn());
@@ -824,52 +993,9 @@ void AIFCommanderAIController::DispatchSquadAndSiegeOrders(const FIFCommanderSna
 		}
 	}
 
-	if (!EscortRecipients.IsEmpty() && IsValid(Hero))
-	{
-		const bool bEscortTargetChanged = (LastEscortTargetActor.Get() != Hero);
-		TArray<AActor*> EscortToDispatch;
-		TSet<TWeakObjectPtr<AActor>> CurrentEscortSet;
-		CurrentEscortSet.Reserve(EscortRecipients.Num());
+	DispatchEscortOrders(*SquadCmd, Hero, EscortRecipients);
 
-		for (AActor* const EscortActor : EscortRecipients)
-		{
-			CurrentEscortSet.Add(EscortActor);
-			bool bNeedsOrder = bEscortTargetChanged || !DispatchedEscortUnits.Contains(EscortActor);
-			if (!bNeedsOrder)
-			{
-				if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(EscortActor))
-				{
-					if (const AIFUnitAIController* const UnitAI = Cast<AIFUnitAIController>(Unit->GetController()))
-					{
-						bNeedsOrder = (UnitAI->GetFSMState() == EIFUnitFSMState::IdleGuard);
-					}
-				}
-			}
-			if (bNeedsOrder)
-			{
-				EscortToDispatch.Add(EscortActor);
-			}
-		}
-
-		if (!EscortToDispatch.IsEmpty())
-		{
-			FIFTacticalOrder EscortOrder;
-			EscortOrder.Source = EIFTacticalOrderSource::AICommander;
-			EscortOrder.Type = EIFOrderType::FollowActor;
-			EscortOrder.Formation = EIFTacticalFormationType::Line;
-			EscortOrder.TargetActor = Hero;
-			SquadCmd->DispatchOrder(GetGenericTeamId(), EscortToDispatch, EscortOrder);
-		}
-		LastEscortTargetActor = Hero;
-		DispatchedEscortUnits = MoveTemp(CurrentEscortSet);
-	}
-	else
-	{
-		LastEscortTargetActor.Reset();
-		DispatchedEscortUnits.Reset();
-	}
-
-	// 3. Resolve primary objective & dispatch Main Army + Siege Engines
+	// 3. Resolve primary objective and dispatch Siege Engine orders.
 	FVector ObjectiveLoc = Snapshot.HomeBaseLocation;
 	EIFOrderType MainOrderType = EIFOrderType::AttackMove;
 	AActor* MainTargetActor = nullptr;
@@ -909,18 +1035,7 @@ void AIFCommanderAIController::DispatchSquadAndSiegeOrders(const FIFCommanderSna
 	case EIFCommanderIntent::Assault:
 		if (Snapshot.bHasEnemyBase)
 		{
-			const FVector ToHomeDir = (Snapshot.HomeBaseLocation - Snapshot.NearestEnemyBaseLocation).GetSafeNormal2D();
-			ObjectiveLoc = ToHomeDir.IsNearlyZero()
-				? Snapshot.NearestEnemyBaseLocation
-				: (Snapshot.NearestEnemyBaseLocation + ToHomeDir * 550.f);
-			if (const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
-			{
-				FNavLocation ProjectedObj;
-				if (NavSys->ProjectPointToNavigation(ObjectiveLoc, ProjectedObj, FVector(600.f, 600.f, 400.f)))
-				{
-					ObjectiveLoc = ProjectedObj.Location;
-				}
-			}
+			ObjectiveLoc = ProjectEnemyBaseApproachLocation(World, Snapshot);
 			MainTargetActor = Snapshot.NearestEnemyKeep.Get();
 		}
 		break;
@@ -928,18 +1043,7 @@ void AIFCommanderAIController::DispatchSquadAndSiegeOrders(const FIFCommanderSna
 	case EIFCommanderIntent::Siege:
 		if (Snapshot.bHasEnemyBase)
 		{
-			const FVector ToHomeDir = (Snapshot.HomeBaseLocation - Snapshot.NearestEnemyBaseLocation).GetSafeNormal2D();
-			ObjectiveLoc = ToHomeDir.IsNearlyZero()
-				? Snapshot.NearestEnemyBaseLocation
-				: (Snapshot.NearestEnemyBaseLocation + ToHomeDir * 550.f);
-			if (const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
-			{
-				FNavLocation ProjectedObj;
-				if (NavSys->ProjectPointToNavigation(ObjectiveLoc, ProjectedObj, FVector(600.f, 600.f, 400.f)))
-				{
-					ObjectiveLoc = ProjectedObj.Location;
-				}
-			}
+			ObjectiveLoc = ProjectEnemyBaseApproachLocation(World, Snapshot);
 			for (AIFSiegeEngine* const Engine : FriendlyEngines)
 			{
 				if (!IsValid(Engine) || !Engine->IsAlive())
@@ -977,243 +1081,156 @@ void AIFCommanderAIController::DispatchSquadAndSiegeOrders(const FIFCommanderSna
 	const FVector RallyLocation = ComputeNavProjectedRallyLocation(World, Snapshot.HomeBaseLocation, ObjectiveLoc);
 	CurrentRallyLocation = RallyLocation;
 
-	if (!MainRecipients.IsEmpty() && bHasObjectiveLocation)
-	{
-		EIFTacticalFormationType MainFormation = EIFTacticalFormationType::Line;
-		if (MainOrderType == EIFOrderType::GuardAnchor)
-		{
-			MainFormation = EIFTacticalFormationType::Circle;
-		}
-		else if (Intent == EIFCommanderIntent::Assault
-			|| Intent == EIFCommanderIntent::Siege
-			|| Intent == EIFCommanderIntent::Expand)
-		{
-			MainFormation = EIFTacticalFormationType::Square;
-		}
-
-		const bool bOrderSignatureChanged =
-			!bHasDispatchedMainOrder
-			|| LastDispatchedIntent != Intent
-			|| LastDispatchedOrderType != MainOrderType
-			|| LastDispatchedFormation != MainFormation
-			|| LastDispatchedTargetActor.Get() != MainTargetActor
-			|| FVector::Dist2D(LastDispatchedObjectiveLocation, ObjectiveLoc) > 450.f;
-
-		const bool bIsOffensiveIntent =
-			Intent == EIFCommanderIntent::Assault
-			|| Intent == EIFCommanderIntent::Siege
-			|| Intent == EIFCommanderIntent::Expand;
-		const bool bUseRallyWave =
-			bIsOffensiveIntent
-			&& !bOrderSignatureChanged
-			&& Snapshot.LocalAttackerCount == 0
-			&& !Snapshot.HomeBaseLocation.IsNearlyZero();
-
-		const bool bCanStormEnemyKeep = (Intent == EIFCommanderIntent::Assault || Intent == EIFCommanderIntent::Siege)
-			&& Snapshot.NearestEnemyKeep.IsValid()
-			&& Snapshot.NearestEnemyKeep->IsStructureAlive();
-		constexpr float EnemyKeepStormRadiusCm = 1400.f;
-
-		TArray<AActor*> ArrivedAttackUnits;
-		TArray<AActor*> UnitsToDispatch;
-		TArray<AActor*> PendingWaveUnits;
-		TSet<TWeakObjectPtr<AActor>> NextDispatchedMainSet;
-		NextDispatchedMainSet.Reserve(MainRecipients.Num());
-
-		const bool bImmediateDispatchAll =
-			!bUseRallyWave
-			&& (Intent == EIFCommanderIntent::Defend
-				|| Intent == EIFCommanderIntent::SmartRetreat
-				|| bOrderSignatureChanged);
-
-		if (!bUseRallyWave)
-		{
-			RalliedReinforcementUnits.Reset();
-		}
-
-		for (AActor* const Actor : MainRecipients)
-		{
-			if (bCanStormEnemyKeep && !bImmediateDispatchAll)
-			{
-				if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Actor))
-				{
-					if (const AIFUnitAIController* const UnitAI = Cast<AIFUnitAIController>(Unit->GetController()))
-					{
-						if (UnitAI->GetFSMState() == EIFUnitFSMState::IdleGuard
-							&& FVector::Dist2D(Unit->GetActorLocation(), Snapshot.NearestEnemyBaseLocation) <= EnemyKeepStormRadiusCm)
-						{
-							ArrivedAttackUnits.Add(Actor);
-							NextDispatchedMainSet.Add(Actor);
-							continue;
-						}
-					}
-				}
-			}
-
-			if (bUseRallyWave)
-			{
-				if (!DispatchedMainOrderUnits.Contains(Actor))
-				{
-					PendingWaveUnits.Add(Actor);
-					continue;
-				}
-
-				NextDispatchedMainSet.Add(Actor);
-				if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Actor))
-				{
-					if (const AIFUnitAIController* const UnitAI = Cast<AIFUnitAIController>(Unit->GetController()))
-					{
-						if (UnitAI->GetFSMState() == EIFUnitFSMState::IdleGuard
-							&& FVector::Dist2D(Unit->GetActorLocation(), ObjectiveLoc) > 600.f)
-						{
-							UnitsToDispatch.Add(Actor);
-						}
-					}
-				}
-				continue;
-			}
-
-			NextDispatchedMainSet.Add(Actor);
-			bool bNeedsOrder = bOrderSignatureChanged || !DispatchedMainOrderUnits.Contains(Actor);
-			if (!bNeedsOrder)
-			{
-				if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Actor))
-				{
-					if (const AIFUnitAIController* const UnitAI = Cast<AIFUnitAIController>(Unit->GetController()))
-					{
-						bNeedsOrder = (UnitAI->GetFSMState() == EIFUnitFSMState::IdleGuard)
-							&& (FVector::Dist2D(Unit->GetActorLocation(), ObjectiveLoc) > 600.f);
-					}
-				}
-			}
-			if (bNeedsOrder)
-			{
-				UnitsToDispatch.Add(Actor);
-			}
-		}
-
-		bool bFlushedRallyWave = false;
-		if (bUseRallyWave)
-		{
-			const int32 WaveThreshold = FMath::Max(1, MinReinforcementWaveSize);
-			if (PendingWaveUnits.Num() >= WaveThreshold)
-			{
-				for (AActor* const WaveActor : PendingWaveUnits)
-				{
-					UnitsToDispatch.Add(WaveActor);
-					NextDispatchedMainSet.Add(WaveActor);
-				}
-				bFlushedRallyWave = true;
-			}
-			else if (!PendingWaveUnits.IsEmpty())
-			{
-				TArray<AActor*> RallyUnitsToDispatch;
-				TSet<TWeakObjectPtr<AActor>> NextRalliedSet;
-				NextRalliedSet.Reserve(PendingWaveUnits.Num());
-
-				for (AActor* const WaveActor : PendingWaveUnits)
-				{
-					const bool bAlreadyRallied = RalliedReinforcementUnits.Contains(WaveActor);
-					bool bNeedsRallyOrder = !bAlreadyRallied;
-					if (!bNeedsRallyOrder)
-					{
-						if (const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(WaveActor))
-						{
-							if (const AIFUnitAIController* const UnitAI = Cast<AIFUnitAIController>(Unit->GetController()))
-							{
-								bNeedsRallyOrder = (UnitAI->GetFSMState() == EIFUnitFSMState::IdleGuard)
-									&& (FVector::Dist2D(Unit->GetActorLocation(), RallyLocation) > RallyReissueDistanceCm);
-							}
-						}
-					}
-
-					if (bNeedsRallyOrder)
-					{
-						RallyUnitsToDispatch.Add(WaveActor);
-					}
-					else if (bAlreadyRallied)
-					{
-						NextRalliedSet.Add(WaveActor);
-					}
-				}
-
-				if (!RallyUnitsToDispatch.IsEmpty())
-				{
-					FIFTacticalOrder RallyOrder;
-					RallyOrder.Source = EIFTacticalOrderSource::AICommander;
-					RallyOrder.Type = EIFOrderType::GuardAnchor;
-					RallyOrder.Formation = EIFTacticalFormationType::Square;
-					RallyOrder.TargetLocation = RallyLocation;
-					const FVector RallyDir = (ObjectiveLoc - Snapshot.HomeBaseLocation).GetSafeNormal2D();
-					RallyOrder.FacingYaw = RallyDir.IsNearlyZero() ? 0.f : RallyDir.Rotation().Yaw;
-					RallyOrder.LeashRadiusCm = 800.f;
-
-					const FIFOrderDispatchResult RallyResult = SquadCmd->DispatchOrder(GetGenericTeamId(), RallyUnitsToDispatch, RallyOrder);
-					if (RallyResult.AcceptedCount > 0)
-					{
-						for (AActor* const RalliedActor : RallyUnitsToDispatch)
-						{
-							NextRalliedSet.Add(RalliedActor);
-						}
-					}
-				}
-
-				RalliedReinforcementUnits = MoveTemp(NextRalliedSet);
-			}
-			else
-			{
-				RalliedReinforcementUnits.Reset();
-			}
-		}
-
-		if (!ArrivedAttackUnits.IsEmpty())
-		{
-			FIFTacticalOrder AttackKeepOrder;
-			AttackKeepOrder.Source = EIFTacticalOrderSource::AICommander;
-			AttackKeepOrder.Type = EIFOrderType::AttackTarget;
-			AttackKeepOrder.TargetActor = Snapshot.NearestEnemyKeep.Get();
-			AttackKeepOrder.TargetLocation = Snapshot.NearestEnemyKeep->GetActorLocation();
-			SquadCmd->DispatchOrder(GetGenericTeamId(), ArrivedAttackUnits, AttackKeepOrder);
-		}
-
-		bool bShouldUpdateCache = true;
-		if (!UnitsToDispatch.IsEmpty())
-		{
-			FIFTacticalOrder MainOrder;
-			MainOrder.Source = EIFTacticalOrderSource::AICommander;
-			MainOrder.Type = MainOrderType;
-			MainOrder.Formation = MainFormation;
-			MainOrder.TargetLocation = ObjectiveLoc;
-			MainOrder.TargetActor = MainTargetActor;
-			const FVector Dir = (ObjectiveLoc - Snapshot.HomeBaseLocation).GetSafeNormal2D();
-			MainOrder.FacingYaw = Dir.IsNearlyZero() ? 0.f : Dir.Rotation().Yaw;
-			if (MainOrderType == EIFOrderType::GuardAnchor)
-			{
-				MainOrder.LeashRadiusCm = 1400.f;
-			}
-			const FIFOrderDispatchResult DispatchResult = SquadCmd->DispatchOrder(GetGenericTeamId(), UnitsToDispatch, MainOrder);
-			bShouldUpdateCache = (DispatchResult.AcceptedCount > 0);
-		}
-
-		if (bShouldUpdateCache)
-		{
-			bHasDispatchedMainOrder = true;
-			LastDispatchedIntent = Intent;
-			LastDispatchedOrderType = MainOrderType;
-			LastDispatchedFormation = MainFormation;
-			LastDispatchedObjectiveLocation = ObjectiveLoc;
-			LastDispatchedTargetActor = MainTargetActor;
-			DispatchedMainOrderUnits = MoveTemp(NextDispatchedMainSet);
-			if (bFlushedRallyWave)
-			{
-				RalliedReinforcementUnits.Reset();
-			}
-		}
-	}
-	else if (MainRecipients.IsEmpty())
+	if (MainRecipients.IsEmpty())
 	{
 		DispatchedMainOrderUnits.Reset();
 		RalliedReinforcementUnits.Reset();
+		return;
+	}
+	if (!bHasObjectiveLocation)
+	{
+		return;
+	}
+
+	const bool bIsOffensiveIntent =
+		Intent == EIFCommanderIntent::Assault
+		|| Intent == EIFCommanderIntent::Siege
+		|| Intent == EIFCommanderIntent::Expand;
+
+	EIFTacticalFormationType MainFormation = EIFTacticalFormationType::Line;
+	if (MainOrderType == EIFOrderType::GuardAnchor)
+	{
+		MainFormation = EIFTacticalFormationType::Circle;
+	}
+	else if (bIsOffensiveIntent)
+	{
+		MainFormation = EIFTacticalFormationType::Square;
+	}
+
+	const bool bOrderSignatureChanged =
+		!bHasDispatchedMainOrder
+		|| LastDispatchedIntent != Intent
+		|| LastDispatchedOrderType != MainOrderType
+		|| LastDispatchedFormation != MainFormation
+		|| LastDispatchedTargetActor.Get() != MainTargetActor
+		|| FVector::Dist2D(LastDispatchedObjectiveLocation, ObjectiveLoc) > ObjectiveSignatureDeltaCm;
+
+	const bool bUseRallyWave =
+		bIsOffensiveIntent
+		&& !bOrderSignatureChanged
+		&& Snapshot.LocalAttackerCount == 0
+		&& !Snapshot.HomeBaseLocation.IsNearlyZero();
+
+	const bool bCanStormEnemyKeep = (Intent == EIFCommanderIntent::Assault || Intent == EIFCommanderIntent::Siege)
+		&& Snapshot.NearestEnemyKeep.IsValid()
+		&& Snapshot.NearestEnemyKeep->IsStructureAlive();
+
+	const bool bImmediateDispatchAll =
+		!bUseRallyWave
+		&& (Intent == EIFCommanderIntent::Defend
+			|| Intent == EIFCommanderIntent::SmartRetreat
+			|| bOrderSignatureChanged);
+
+	if (!bUseRallyWave)
+	{
+		RalliedReinforcementUnits.Reset();
+	}
+
+	TArray<AActor*> ArrivedAttackUnits;
+	TArray<AActor*> UnitsToDispatch;
+	TArray<AActor*> PendingWaveUnits;
+	TSet<TWeakObjectPtr<AActor>> NextDispatchedMainSet;
+	NextDispatchedMainSet.Reserve(MainRecipients.Num());
+
+	for (AActor* const Actor : MainRecipients)
+	{
+		bool bHasAI = false;
+		const EIFUnitFSMState UnitState = GetUnitFSMState(Actor, &bHasAI);
+
+		if (bCanStormEnemyKeep && !bImmediateDispatchAll && bHasAI
+			&& UnitState == EIFUnitFSMState::IdleGuard
+			&& FVector::Dist2D(Actor->GetActorLocation(), Snapshot.NearestEnemyBaseLocation) <= EnemyKeepStormRadiusCm)
+		{
+			ArrivedAttackUnits.Add(Actor);
+			NextDispatchedMainSet.Add(Actor);
+			continue;
+		}
+
+		if (bUseRallyWave)
+		{
+			if (!DispatchedMainOrderUnits.Contains(Actor))
+			{
+				PendingWaveUnits.Add(Actor);
+				continue;
+			}
+			NextDispatchedMainSet.Add(Actor);
+			if (bHasAI && UnitState == EIFUnitFSMState::IdleGuard
+				&& FVector::Dist2D(Actor->GetActorLocation(), ObjectiveLoc) > ObjectiveReissueDistanceCm)
+			{
+				UnitsToDispatch.Add(Actor);
+			}
+			continue;
+		}
+
+		NextDispatchedMainSet.Add(Actor);
+		const bool bNeedsOrder = bOrderSignatureChanged
+			|| !DispatchedMainOrderUnits.Contains(Actor)
+			|| (bHasAI && UnitState == EIFUnitFSMState::IdleGuard
+				&& FVector::Dist2D(Actor->GetActorLocation(), ObjectiveLoc) > ObjectiveReissueDistanceCm);
+		if (bNeedsOrder)
+		{
+			UnitsToDispatch.Add(Actor);
+		}
+	}
+
+	bool bFlushedRallyWave = false;
+	if (bUseRallyWave)
+	{
+		StageOrFlushRallyWave(*SquadCmd, Snapshot, ObjectiveLoc, RallyLocation, PendingWaveUnits, UnitsToDispatch, NextDispatchedMainSet, bFlushedRallyWave);
+	}
+
+	if (!ArrivedAttackUnits.IsEmpty())
+	{
+		FIFTacticalOrder AttackKeepOrder;
+		AttackKeepOrder.Source = EIFTacticalOrderSource::AICommander;
+		AttackKeepOrder.Type = EIFOrderType::AttackTarget;
+		AttackKeepOrder.TargetActor = Snapshot.NearestEnemyKeep.Get();
+		AttackKeepOrder.TargetLocation = Snapshot.NearestEnemyKeep->GetActorLocation();
+		SquadCmd->DispatchOrder(GetGenericTeamId(), ArrivedAttackUnits, AttackKeepOrder);
+	}
+
+	bool bShouldUpdateCache = true;
+	if (!UnitsToDispatch.IsEmpty())
+	{
+		FIFTacticalOrder MainOrder;
+		MainOrder.Source = EIFTacticalOrderSource::AICommander;
+		MainOrder.Type = MainOrderType;
+		MainOrder.Formation = MainFormation;
+		MainOrder.TargetLocation = ObjectiveLoc;
+		MainOrder.TargetActor = MainTargetActor;
+		const FVector Dir = (ObjectiveLoc - Snapshot.HomeBaseLocation).GetSafeNormal2D();
+		MainOrder.FacingYaw = Dir.IsNearlyZero() ? 0.f : Dir.Rotation().Yaw;
+		if (MainOrderType == EIFOrderType::GuardAnchor)
+		{
+			MainOrder.LeashRadiusCm = DefendGuardLeashCm;
+		}
+		const FIFOrderDispatchResult DispatchResult = SquadCmd->DispatchOrder(GetGenericTeamId(), UnitsToDispatch, MainOrder);
+		bShouldUpdateCache = (DispatchResult.AcceptedCount > 0);
+	}
+
+	if (bShouldUpdateCache)
+	{
+		bHasDispatchedMainOrder = true;
+		LastDispatchedIntent = Intent;
+		LastDispatchedOrderType = MainOrderType;
+		LastDispatchedFormation = MainFormation;
+		LastDispatchedObjectiveLocation = ObjectiveLoc;
+		LastDispatchedTargetActor = MainTargetActor;
+		DispatchedMainOrderUnits = MoveTemp(NextDispatchedMainSet);
+		if (bFlushedRallyWave)
+		{
+			RalliedReinforcementUnits.Reset();
+		}
 	}
 }
 

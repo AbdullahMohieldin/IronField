@@ -124,7 +124,7 @@ protected:
 	float CameraBlendOutSeconds = 0.30f;
 
 	/** Initial yaw when entering Tactical Mode (90 = North-Up aligned 1:1 with the minimap). */
-	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera")
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera", meta = (ClampMin = "-180.0", ClampMax = "180.0", UIMin = "-180.0", UIMax = "180.0"))
 	float DefaultTacticalYawDegrees = 90.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera")
@@ -273,9 +273,6 @@ private:
 	void HandleCommandStarted();
 	void HandleCommandTriggered();
 	void HandleCommandCompleted();
-	void HandleFormationLineInput();
-	void HandleFormationSquareInput();
-	void HandleFormationCircleInput();
 	void HandleRotateBuildInput();
 	void HandleEscapeCancelInput();
 
@@ -304,9 +301,12 @@ private:
 
 	void PerformSingleClickSelection();
 	void PerformMarqueeSelection(const FVector2D& StartPos, const FVector2D& EndPos);
+	void HandleCommandOnActorTarget(AActor* TargetActor, APawn* PlayerPawn);
+	void HandleCommandOnHostileStructure(AIFStructure* HostileStructure, APawn* PlayerPawn, const FVector& RayOrigin, const FVector& RayDir);
+	bool TryHandleCommandOnFriendlyStructure(AIFStructure* FriendlyStructure, APawn* PlayerPawn);
+
 	void SelectVisibleUnitsOfType(AIFUnitCharacter* HitUnit);
 	void SelectVisibleSiegeEnginesOfType(AIFSiegeEngine* HitEngine);
-	void ApplyUnitSelection(const TArray<AIFUnitCharacter*>& Units, bool bAdd);
 	void ApplyMixedSelection(const TArray<AIFUnitCharacter*>& Units, const TArray<AIFSiegeEngine*>& Engines, bool bAdd);
 	void SetHighlightedHostileTarget(AIFUnitCharacter* HostileUnit);
 	void ClearHighlightedHostileTarget();

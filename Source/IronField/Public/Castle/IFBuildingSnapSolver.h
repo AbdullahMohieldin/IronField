@@ -70,14 +70,6 @@ public:
 		const AIFStructure* IgnoredStructure,
 		FIFSnapSolverScratch& Scratch);
 
-	// Compatibility overload for legacy IFCommanderBaseBuilder until the AI rebuild removes it.
-	static void GatherAliveStructures(
-		const UWorld* World,
-		FGenericTeamId BuilderTeamId,
-		const AIFStructure* IgnoredStructure,
-		TArray<const AIFStructure*>& OutAllAlive,
-		TArray<const AIFStructure*>& OutFriendly);
-
 	static FIFSnapResult SolvePlacementTransform(
 		const FIFSnapQuery& Query,
 		TArrayView<const AIFStructure* const> FriendlyStructures,

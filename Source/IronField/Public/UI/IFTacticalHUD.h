@@ -47,8 +47,6 @@ protected:
 	float FormationFacingChevronScreenSize = 6.f;
 
 private:
-	void DrawMarqueeBox();
-
 	bool bIsMarqueeActive = false;
 	FVector2D MarqueeStartScreenPos = FVector2D::ZeroVector;
 	FVector2D MarqueeCurrentScreenPos = FVector2D::ZeroVector;
