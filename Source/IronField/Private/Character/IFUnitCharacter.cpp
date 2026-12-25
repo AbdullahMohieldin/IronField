@@ -21,6 +21,7 @@
 #include "Components/DecalComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Core/IFFactionRegistryDataAsset.h"
 #include "Core/IFGameState.h"
@@ -28,6 +29,7 @@
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/AssetManager.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -157,6 +159,44 @@ void AIFUnitCharacter::BeginPlay()
 		}
 	}
 
+	if (IsWorkerUnit())
+	{
+		TArray<FSoftObjectPath> WorkerAssetPaths;
+		if (!WorkerConfig.WorkBuildMontage.IsNull())
+		{
+			WorkerAssetPaths.AddUnique(WorkerConfig.WorkBuildMontage.ToSoftObjectPath());
+		}
+		if (!WorkerConfig.WorkToolMesh.IsNull())
+		{
+			if (UStaticMesh* const LoadedToolMesh = WorkerConfig.WorkToolMesh.Get())
+			{
+				AttachWorkToolMesh(LoadedToolMesh);
+			}
+			else
+			{
+				WorkerAssetPaths.AddUnique(WorkerConfig.WorkToolMesh.ToSoftObjectPath());
+			}
+		}
+		if (!WorkerAssetPaths.IsEmpty())
+		{
+			TWeakObjectPtr<AIFUnitCharacter> WeakThis(this);
+			WorkerPresentationLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+				WorkerAssetPaths,
+				FStreamableDelegate::CreateLambda([WeakThis]()
+				{
+					AIFUnitCharacter* const Self = WeakThis.Get();
+					if (!IsValid(Self) || Self->IsDead())
+					{
+						return;
+					}
+					if (UStaticMesh* const ToolMesh = Self->WorkerConfig.WorkToolMesh.Get())
+					{
+						Self->AttachWorkToolMesh(ToolMesh);
+					}
+				}));
+		}
+	}
+
 	if (USkeletalMeshComponent* const MeshComp = GetMesh())
 	{
 		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -256,6 +296,9 @@ void AIFUnitCharacter::BeginPlay()
 void AIFUnitCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	RangedPresentationLoadHandle.Reset();
+	WorkerPresentationLoadHandle.Reset();
+	StopWorkBuildMontage();
+	bIsWorkingStructure = false;
 	if (UIFHealthComponent* const Health = GetHealthComponent())
 	{
 		Health->OnHealthChanged.RemoveDynamic(this, &AIFUnitCharacter::HandleHealthChanged);
@@ -300,6 +343,8 @@ void AIFUnitCharacter::OnDeathStarted()
 	bIsRangedAttackPending = false;
 	PendingRangedTarget.Reset();
 	bIsPlanted = false;
+	bIsWorkingStructure = false;
+	StopWorkBuildMontage();
 	bOverheadWidgetLogicallyVisible = false;
 	bOverheadWidgetCurrentlyShown = false;
 
@@ -958,6 +1003,83 @@ void AIFUnitCharacter::ExecutePendingRangedRelease()
 		UCascadeFunctionLibrary::SpawnEmitterAtLocation(World, MuzzleFX, MuzzleLoc, FlashRotation,
 			FVector(FMath::Max(0.1f, RangedAttackConfig.MuzzleFlashScale)), true, EPSCPoolMethod::AutoRelease);
 	}
+}
+
+void AIFUnitCharacter::SetWorkingStructure(bool bWorking)
+{
+	if (bIsWorkingStructure == bWorking)
+	{
+		return;
+	}
+
+	bIsWorkingStructure = bWorking;
+	if (bWorking && IsAlive())
+	{
+		EnsureWorkBuildMontagePlaying();
+	}
+	else
+	{
+		StopWorkBuildMontage();
+	}
+}
+
+void AIFUnitCharacter::EnsureWorkBuildMontagePlaying()
+{
+	if (!IsWorkerUnit() || !bIsWorkingStructure || IsDead())
+	{
+		return;
+	}
+
+	UAnimMontage* const WorkMontage = WorkerConfig.WorkBuildMontage.Get();
+	USkeletalMeshComponent* const MeshComp = GetMesh();
+	UAnimInstance* const AnimInst = IsValid(MeshComp) ? MeshComp->GetAnimInstance() : nullptr;
+	if (!IsValid(WorkMontage) || !IsValid(AnimInst) || AnimInst->IsAnyMontagePlaying())
+	{
+		return;
+	}
+
+	AnimInst->Montage_Play(WorkMontage, FMath::Max(0.1f, WorkerConfig.WorkBuildPlayRate));
+}
+
+void AIFUnitCharacter::StopWorkBuildMontage()
+{
+	UAnimMontage* const WorkMontage = WorkerConfig.WorkBuildMontage.Get();
+	USkeletalMeshComponent* const MeshComp = GetMesh();
+	UAnimInstance* const AnimInst = IsValid(MeshComp) ? MeshComp->GetAnimInstance() : nullptr;
+	if (IsValid(AnimInst) && IsValid(WorkMontage) && AnimInst->Montage_IsPlaying(WorkMontage))
+	{
+		AnimInst->Montage_Stop(FMath::Max(0.f, WorkerConfig.WorkMontageBlendOutSeconds), WorkMontage);
+	}
+}
+
+void AIFUnitCharacter::AttachWorkToolMesh(UStaticMesh* ToolMesh)
+{
+	if (!IsWorkerUnit() || !IsValid(ToolMesh) || IsValid(WorkToolComponent))
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* const MeshComp = GetMesh();
+	if (!IsValid(MeshComp) || WorkerConfig.WorkToolSocketName.IsNone() || !MeshComp->DoesSocketExist(WorkerConfig.WorkToolSocketName))
+	{
+		return;
+	}
+
+	UStaticMeshComponent* const ToolComp = NewObject<UStaticMeshComponent>(this, TEXT("WorkerToolMesh"), RF_Transient);
+	if (!IsValid(ToolComp))
+	{
+		return;
+	}
+
+	ToolComp->SetStaticMesh(ToolMesh);
+	ToolComp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	ToolComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ToolComp->SetGenerateOverlapEvents(false);
+	ToolComp->SetCanEverAffectNavigation(false);
+	ToolComp->SetReceivesDecals(false);
+	ToolComp->SetupAttachment(MeshComp, WorkerConfig.WorkToolSocketName);
+	ToolComp->RegisterComponent();
+	WorkToolComponent = ToolComp;
 }
 
 void AIFUnitCharacter::SetTacticalSelected(bool bSelected, bool bShowRingNow)

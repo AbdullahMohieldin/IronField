@@ -5,6 +5,7 @@
 #include "AI/IFNavAreas.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
+#include "Character/IFUnitCharacter.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -103,13 +104,11 @@ void AIFWorkerAIController::ReceiveOrder(const FIFTacticalOrder& Order)
 		break;
 
 	case EIFOrderType::Stop:
-		StopMovement();
-		ReleaseCurrentStructure();
 		if (const UWorld* const World = GetWorld())
 		{
 			AutoDispatchSuppressUntil = World->GetTimeSeconds() + GetWorkerPlayerOrderSuppressSeconds();
 		}
-		SetWorkerState(EIFWorkerAIState::Idle);
+		ReturnToIdle();
 		break;
 
 	default:
@@ -130,6 +129,7 @@ void AIFWorkerAIController::OnPossess(APawn* InPawn)
 void AIFWorkerAIController::OnUnPossess()
 {
 	StopStateTimer();
+	SyncWorkerAnimState(false);
 	ReleaseCurrentStructure();
 	WorkerState = EIFWorkerAIState::Idle;
 	Super::OnUnPossess();
@@ -138,6 +138,7 @@ void AIFWorkerAIController::OnUnPossess()
 void AIFWorkerAIController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopStateTimer();
+	SyncWorkerAnimState(false);
 	ReleaseCurrentStructure();
 	Super::EndPlay(EndPlayReason);
 }
@@ -145,6 +146,7 @@ void AIFWorkerAIController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AIFWorkerAIController::HandleWorkerDied()
 {
 	StopStateTimer();
+	SyncWorkerAnimState(false);
 	StopMovement();
 	ReleaseCurrentStructure();
 	WorkerState = EIFWorkerAIState::Idle;
@@ -175,8 +177,7 @@ void AIFWorkerAIController::OrderWorkOnStructure(AIFStructure* TargetStructure)
 	APawn* const ControlledPawn = GetPawn();
 	if (!IsValid(ControlledPawn) || !IsValid(TargetStructure) || !TargetStructure->NeedsAnyWorker())
 	{
-		ReleaseCurrentStructure();
-		SetWorkerState(EIFWorkerAIState::Idle);
+		ReturnToIdle();
 		return;
 	}
 
@@ -222,6 +223,10 @@ void AIFWorkerAIController::SetWorkerState(EIFWorkerAIState NewState)
 	}
 	OnExitState(WorkerState);
 	WorkerState = NewState;
+	if (NewState == EIFWorkerAIState::Working)
+	{
+		SyncWorkerAnimState(true);
+	}
 	StartStateTimer();
 }
 
@@ -229,6 +234,7 @@ void AIFWorkerAIController::OnExitState(EIFWorkerAIState OldState)
 {
 	if (OldState == EIFWorkerAIState::Working)
 	{
+		SyncWorkerAnimState(false);
 		// Unregister from the active structure without clearing AssignedStructure so switching
 		// a Working Worker directly to a new site preserves the newly assigned target.
 		if (AIFStructure* const Current = AssignedStructure.Get(); IsValid(Current) && bRegisteredAsActiveWorker)
@@ -241,6 +247,21 @@ void AIFWorkerAIController::OnExitState(EIFWorkerAIState OldState)
 		bRegisteredAsActiveWorker = false;
 	}
 	ResetWatchdog(GetPawn());
+}
+
+void AIFWorkerAIController::SyncWorkerAnimState(bool bWorking)
+{
+	if (AIFUnitCharacter* const WorkerChar = Cast<AIFUnitCharacter>(GetPawn()); IsValid(WorkerChar))
+	{
+		WorkerChar->SetWorkingStructure(bWorking);
+	}
+}
+
+void AIFWorkerAIController::ReturnToIdle()
+{
+	StopMovement();
+	ReleaseCurrentStructure();
+	SetWorkerState(EIFWorkerAIState::Idle);
 }
 
 void AIFWorkerAIController::ReleaseCurrentStructure()
@@ -357,9 +378,7 @@ void AIFWorkerAIController::HandleStateTick()
 		AIFStructure* const Target = AssignedStructure.Get();
 		if (!IsValid(Target) || !Target->NeedsAnyWorker())
 		{
-			StopMovement();
-			ReleaseCurrentStructure();
-			SetWorkerState(EIFWorkerAIState::Idle);
+			ReturnToIdle();
 			TryAutoDispatchToWorkSite();
 			return;
 		}
@@ -392,9 +411,7 @@ void AIFWorkerAIController::HandleStateTick()
 				{
 					StructureStuckBackoffUntil.Add(Target, World->GetTimeSeconds() + GetWorkerStuckBackoffSeconds());
 				}
-				StopMovement();
-				ReleaseCurrentStructure();
-				SetWorkerState(EIFWorkerAIState::Idle);
+				ReturnToIdle();
 			}
 		}
 		else
@@ -410,8 +427,7 @@ void AIFWorkerAIController::HandleStateTick()
 		AIFStructure* const Target = AssignedStructure.Get();
 		if (!IsValid(Target) || !Target->NeedsAnyWorker())
 		{
-			ReleaseCurrentStructure();
-			SetWorkerState(EIFWorkerAIState::Idle);
+			ReturnToIdle();
 			TryAutoDispatchToWorkSite();
 			return;
 		}
@@ -420,6 +436,10 @@ void AIFWorkerAIController::HandleStateTick()
 		{
 			Target->RegisterActiveWorker(ControlledPawn);
 			bRegisteredAsActiveWorker = true;
+		}
+		if (AIFUnitCharacter* const WorkerChar = Cast<AIFUnitCharacter>(ControlledPawn); IsValid(WorkerChar))
+		{
+			WorkerChar->EnsureWorkBuildMontagePlaying();
 		}
 		break;
 	}
