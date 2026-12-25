@@ -295,8 +295,16 @@ void AIFUnitCharacter::BeginPlay()
 
 void AIFUnitCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	RangedPresentationLoadHandle.Reset();
-	WorkerPresentationLoadHandle.Reset();
+	if (RangedPresentationLoadHandle.IsValid())
+	{
+		RangedPresentationLoadHandle->CancelHandle();
+		RangedPresentationLoadHandle.Reset();
+	}
+	if (WorkerPresentationLoadHandle.IsValid())
+	{
+		WorkerPresentationLoadHandle->CancelHandle();
+		WorkerPresentationLoadHandle.Reset();
+	}
 	StopWorkBuildMontage();
 	bIsWorkingStructure = false;
 	if (UIFHealthComponent* const Health = GetHealthComponent())

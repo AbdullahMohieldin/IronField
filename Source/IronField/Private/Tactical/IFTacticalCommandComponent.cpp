@@ -506,7 +506,6 @@ void UIFTacticalCommandComponent::CancelFormationDragPreview()
 	if (bWasDragging)
 	{
 		HideIndicatorDecals(FormationPreviewDecals);
-		UpdateHUDFormationPreview(false);
 		RefreshFiringArcIndicators();
 	}
 }
@@ -603,7 +602,7 @@ void UIFTacticalCommandComponent::EnsureTacticalHUDWidgetCreated()
 	if (IsValid(TacticalHUDWidget))
 	{
 		TacticalHUDWidget->BindToTacticalComponent(this);
-		TacticalHUDWidget->AddToViewport();
+		TacticalHUDWidget->AddToViewport(10);
 		TacticalHUDWidget->RefreshTacticalAndPromptVisibility(bIsTacticalModeActive);
 	}
 }
@@ -1082,12 +1081,17 @@ void UIFTacticalCommandComponent::SelectUnitType(EIFUnitRole Role)
 void UIFTacticalCommandComponent::SelectVisibleUnitsOfType(AIFUnitCharacter* HitUnit)
 {
 	const AIFPlayerController* const PC = GetOwningPlayerController();
+	UWorld* const World = GetWorld();
+	if (!IsValid(PC) || !IsValid(HitUnit) || !IsValid(World))
+	{
+		return;
+	}
 	int32 Width = 0;
 	int32 Height = 0;
 	PC->GetViewportSize(Width, Height);
 	const FBox2D Viewport(FVector2D::ZeroVector, FVector2D(Width, Height));
 	TArray<AIFUnitCharacter*> MatchingUnits{ HitUnit };
-	for (TActorIterator<AIFUnitCharacter> It(GetWorld()); It; ++It)
+	for (TActorIterator<AIFUnitCharacter> It(World); It; ++It)
 	{
 		AIFUnitCharacter* const Unit = *It;
 		FVector2D Screen;
@@ -1347,14 +1351,6 @@ void UIFTacticalCommandComponent::UpdateHUDMarqueeRect(bool bActive)
 		FillColor,
 		BorderColor,
 		BorderThickness);
-}
-
-void UIFTacticalCommandComponent::UpdateHUDFormationPreview(bool bActive)
-{
-	if (AIFTacticalHUD* const HUD = GetTacticalHUD())
-	{
-		HUD->SetFormationPreview(bActive, PreviewPlan.Slots);
-	}
 }
 
 void UIFTacticalCommandComponent::BroadcastSelectionCount()
@@ -1885,7 +1881,6 @@ void UIFTacticalCommandComponent::UpdateFormationDragPreview()
 		}
 	}
 	HideIndicatorDecals(FormationPreviewDecals, PreviewPlan.Slots.Num());
-	UpdateHUDFormationPreview(!PreviewPlan.Slots.IsEmpty());
 }
 
 void UIFTacticalCommandComponent::IssueFormationMoveOrder()
