@@ -3,6 +3,7 @@
 #include "Tactical/IFTacticalCameraBoundsVolume.h"
 
 #include "Camera/CameraComponent.h"
+#include "Camera/CameraTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
@@ -49,31 +50,34 @@ void AIFTacticalCameraRig::BeginPlay()
 	ResolveArenaBoundsXY();
 }
 
-void AIFTacticalCameraRig::ResolveArenaBoundsXY()
+bool AIFTacticalCameraRig::ComputeArenaBoundsXY(
+	const UWorld* World,
+	FVector2D& OutMin,
+	FVector2D& OutMax,
+	float NavMeshInsetCm,
+	const FVector2D& FallbackMin,
+	const FVector2D& FallbackMax)
 {
-	bHasResolvedArenaBounds = false;
-	ResolvedArenaBoundsMin = WorldBoundsMin;
-	ResolvedArenaBoundsMax = WorldBoundsMax;
+	OutMin = FVector2D(FMath::Min(FallbackMin.X, FallbackMax.X), FMath::Min(FallbackMin.Y, FallbackMax.Y));
+	OutMax = FVector2D(FMath::Max(FallbackMin.X, FallbackMax.X), FMath::Max(FallbackMin.Y, FallbackMax.Y));
 
-	UWorld* const World = GetWorld();
 	if (!IsValid(World))
 	{
-		return;
+		return false;
 	}
 
 	// (a) First placed AIFTacticalCameraBoundsVolume takes priority.
 	for (TActorIterator<AIFTacticalCameraBoundsVolume> It(World); It; ++It)
 	{
-		AIFTacticalCameraBoundsVolume* const Volume = *It;
+		const AIFTacticalCameraBoundsVolume* const Volume = *It;
 		if (IsValid(Volume))
 		{
-			Volume->GetWorldBoundsXY(ResolvedArenaBoundsMin, ResolvedArenaBoundsMax);
-			bHasResolvedArenaBounds = true;
-			return;
+			Volume->GetWorldBoundsXY(OutMin, OutMax);
+			return true;
 		}
 	}
 
-	// (b) Union of placed ANavMeshBoundsVolume XY extents, inset by NavMeshBoundsInsetCm.
+	// (b) Union of placed ANavMeshBoundsVolume XY extents, inset by NavMeshInsetCm.
 	FBox2D NavUnion(ForceInit);
 	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
 	{
@@ -91,32 +95,37 @@ void AIFTacticalCameraRig::ResolveArenaBoundsXY()
 
 	if (NavUnion.bIsValid)
 	{
-		const FVector2D Inset(NavMeshBoundsInsetCm, NavMeshBoundsInsetCm);
+		const FVector2D Inset(NavMeshInsetCm, NavMeshInsetCm);
 		const FVector2D InsetMin = NavUnion.Min + Inset;
 		const FVector2D InsetMax = NavUnion.Max - Inset;
 		if (InsetMin.X < InsetMax.X && InsetMin.Y < InsetMax.Y)
 		{
-			ResolvedArenaBoundsMin = InsetMin;
-			ResolvedArenaBoundsMax = InsetMax;
+			OutMin = InsetMin;
+			OutMax = InsetMax;
 		}
 		else
 		{
-			ResolvedArenaBoundsMin = NavUnion.Min;
-			ResolvedArenaBoundsMax = NavUnion.Max;
+			OutMin = NavUnion.Min;
+			OutMax = NavUnion.Max;
 		}
-		bHasResolvedArenaBounds = true;
-		return;
+		return true;
 	}
 
-	// (c) Fallback WorldBoundsMin/Max (-22500..22500, -25000..25000).
-	if (bUseWorldBoundsClamp)
+	return false;
+}
+
+void AIFTacticalCameraRig::ResolveArenaBoundsXY()
+{
+	bHasResolvedArenaBounds = ComputeArenaBoundsXY(
+		GetWorld(),
+		ResolvedArenaBoundsMin,
+		ResolvedArenaBoundsMax,
+		NavMeshBoundsInsetCm,
+		WorldBoundsMin,
+		WorldBoundsMax);
+
+	if (!bHasResolvedArenaBounds && bUseWorldBoundsClamp)
 	{
-		ResolvedArenaBoundsMin = FVector2D(
-			FMath::Min(WorldBoundsMin.X, WorldBoundsMax.X),
-			FMath::Min(WorldBoundsMin.Y, WorldBoundsMax.Y));
-		ResolvedArenaBoundsMax = FVector2D(
-			FMath::Max(WorldBoundsMin.X, WorldBoundsMax.X),
-			FMath::Max(WorldBoundsMin.Y, WorldBoundsMax.Y));
 		bHasResolvedArenaBounds = true;
 	}
 }
@@ -271,8 +280,40 @@ void AIFTacticalCameraRig::SetMarqueeSelectionActive(bool bActive)
 void AIFTacticalCameraRig::FocusOnLocation(const FVector& WorldLocation)
 {
 	const FVector Clamped = ClampLocationToBounds(WorldLocation);
+	CurrentPanVelocity = FVector::ZeroVector;
 	FocusTargetLocation = FVector(Clamped.X, Clamped.Y, CurrentGroundZ);
 	bIsFocusing = true;
+}
+
+void AIFTacticalCameraRig::SnapFocusToLocation(const FVector& WorldLocation)
+{
+	const FVector Clamped = ClampLocationToBounds(WorldLocation);
+	bIsFocusing = false;
+	CurrentPanVelocity = FVector::ZeroVector;
+	bNeedsInitialGroundTrace = true;
+	UpdateTerrainFollowZ(Clamped.X, Clamped.Y, 1.f);
+	SetActorLocation(FVector(Clamped.X, Clamped.Y, CurrentGroundZ));
+}
+
+float AIFTacticalCameraRig::GetCurrentArmLength() const
+{
+	return IsValid(CameraBoom) ? CameraBoom->TargetArmLength : FMath::Lerp(MinArmLength, MaxArmLength, CurrentZoomAlpha);
+}
+
+bool AIFTacticalCameraRig::GetTacticalCameraView(FMinimalViewInfo& OutView) const
+{
+	if (!IsValid(TacticalCamera))
+	{
+		return false;
+	}
+	TacticalCamera->GetCameraView(0.f, OutView);
+	return true;
+}
+
+void AIFTacticalCameraRig::GetResolvedArenaBoundsXY(FVector2D& OutMin, FVector2D& OutMax) const
+{
+	OutMin = ResolvedArenaBoundsMin;
+	OutMax = ResolvedArenaBoundsMax;
 }
 
 void AIFTacticalCameraRig::ClearControlInputs()

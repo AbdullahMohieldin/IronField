@@ -27,6 +27,36 @@ enum class EIFTacticalFormationType : uint8
 	Circle
 };
 
+/** Combat and mobility modifiers granted by a squad's active tactical formation. */
+USTRUCT(BlueprintType)
+struct IRONFIELD_API FIFFormationModifiers
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "IronField|Tactical|Formation")
+	float DamageDealtMultiplier = 1.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "IronField|Tactical|Formation")
+	float DamageTakenMultiplier = 1.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "IronField|Tactical|Formation")
+	float MoveSpeedMultiplier = 1.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "IronField|Tactical|Formation")
+	FText DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "IronField|Tactical|Formation")
+	FText BuffSummaryText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "IronField|Tactical|Formation")
+	FText DebuffSummaryText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "IronField|Tactical|Formation")
+	FText TooltipText;
+
+	static FIFFormationModifiers GetForFormation(EIFTacticalFormationType FormationType);
+};
+
 UENUM(BlueprintType)
 enum class EIFTacticalRingMode : uint8
 {
@@ -100,6 +130,7 @@ struct FIFFormationPlan
 	TArray<FIFFormationMember> Members;
 	FVector Center = FVector::ZeroVector;
 	float MarchSpeed = 0.f;
+	EIFTacticalFormationType FormationType = EIFTacticalFormationType::Line;
 
 	void Reset()
 	{
@@ -107,6 +138,7 @@ struct FIFFormationPlan
 		Members.Reset();
 		Center = FVector::ZeroVector;
 		MarchSpeed = 0.f;
+		FormationType = EIFTacticalFormationType::Line;
 	}
 };
 

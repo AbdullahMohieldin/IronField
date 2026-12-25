@@ -97,7 +97,14 @@ public:
 	const TArray<TWeakObjectPtr<AIFSiegeEngine>>& GetSelectedSiegeEngines() const { return SelectionState.GetSelectedSiegeEngines(); }
 
 	AActor* GetTacticalCameraRigActor() const;
+	AIFTacticalCameraRig* GetTacticalCameraRig() const { return TacticalCameraRig; }
 	UIFTacticalHUDWidget* GetTacticalHUDWidget() const { return TacticalHUDWidget; }
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Tactical|Camera")
+	void FocusCameraOnWorldLocation(const FVector& WorldLocation, bool bSnapImmediate = false);
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Tactical|Orders")
+	bool IssueMinimapMoveOrder(const FVector& WorldXYLocation);
 
 protected:
 	virtual void BeginPlay() override;
@@ -115,6 +122,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera", meta = (ClampMin = "0.0"))
 	float CameraBlendOutSeconds = 0.30f;
+
+	/** Initial yaw when entering Tactical Mode (90 = North-Up aligned 1:1 with the minimap). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera")
+	float DefaultTacticalYawDegrees = 90.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera")
 	TSubclassOf<AIFTacticalCameraRig> TacticalCameraRigClass;

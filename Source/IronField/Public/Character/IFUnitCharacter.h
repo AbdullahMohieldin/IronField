@@ -225,6 +225,21 @@ public:
 	void ClearCohesiveMarchSpeedOverride();
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) override;
 	virtual void HandleSlowTerrainMultiplierChanged() override { SetDesiredMoveSpeed(UnscaledDesiredMoveSpeed); }
+
+	UFUNCTION(BlueprintCallable, Category = "IronField|Unit|Formation")
+	void SetActiveFormation(EIFTacticalFormationType NewFormation);
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Formation")
+	EIFTacticalFormationType GetActiveFormation() const { return ActiveFormationType; }
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Formation")
+	virtual float GetFormationDamageDealtMultiplier() const override;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Formation")
+	virtual float GetFormationDamageTakenMultiplier() const override;
+
+	UFUNCTION(BlueprintPure, Category = "IronField|Unit|Formation")
+	virtual float GetFormationMoveSpeedMultiplier() const override;
 	float GetDefaultMoveSpeed() const { return DefaultMoveSpeed; }
 	float GetFollowCatchupMaxSpeed() const { return FollowCatchupMaxSpeed; }
 
@@ -349,6 +364,7 @@ private:
 	void HandleHealthChanged(float HealthPercent);
 
 	EIFTacticalRingMode TacticalRingMode = EIFTacticalRingMode::None;
+	EIFTacticalFormationType ActiveFormationType = EIFTacticalFormationType::Line;
 	bool bIsTacticalSelected = false;
 	bool bSelectionRingDisplayEnabled = false;
 	bool bOverheadWidgetLogicallyVisible = false;

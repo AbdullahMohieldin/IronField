@@ -41,9 +41,22 @@ public:
 	void SetYawInput(float InYawInput);
 	void SetMarqueeSelectionActive(bool bActive);
 	void FocusOnLocation(const FVector& WorldLocation);
+	void SnapFocusToLocation(const FVector& WorldLocation);
 	void ClearControlInputs();
 
 	bool IsTacticalCameraActive() const { return bIsTacticalActive; }
+	float GetCurrentArmLength() const;
+	bool GetTacticalCameraView(struct FMinimalViewInfo& OutView) const;
+	void GetResolvedArenaBoundsXY(FVector2D& OutMin, FVector2D& OutMax) const;
+
+	/** Resolves world XY playable bounds identically to this rig (CameraBoundsVolume -> NavMeshBounds -> Fallback). */
+	static bool ComputeArenaBoundsXY(
+		const UWorld* World,
+		FVector2D& OutMin,
+		FVector2D& OutMax,
+		float NavMeshInsetCm = 500.f,
+		const FVector2D& FallbackMin = FVector2D(-22500.f, -25000.f),
+		const FVector2D& FallbackMax = FVector2D(22500.f, 25000.f));
 
 protected:
 	virtual void BeginPlay() override;
@@ -86,7 +99,7 @@ protected:
 	float DefaultPitchDegrees = -52.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Angle", meta = (ClampMin = "0.1"))
-	float PitchInterpSpeed = 10.f;
+	float PitchInterpSpeed = 18.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Angle", meta = (ClampMin = "0.01"))
 	float PitchSensitivityDegPerPixel = 0.22f;
@@ -110,19 +123,19 @@ protected:
 	float EdgeScrollMarginPixels = 18.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
-	float FocusInterpSpeed = 10.f;
+	float FocusInterpSpeed = 14.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
-	float PanAccelerationInterpSpeed = 15.f;
+	float PanAccelerationInterpSpeed = 26.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
-	float PanDecelerationInterpSpeed = 9.f;
+	float PanDecelerationInterpSpeed = 20.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
-	float YawAccelerationInterpSpeed = 14.f;
+	float YawAccelerationInterpSpeed = 22.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
-	float YawDecelerationInterpSpeed = 10.f;
+	float YawDecelerationInterpSpeed = 18.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Bounds", meta = (ClampMin = "0.0"))
 	float MaxPanRadiusFromCommander = 0.f;

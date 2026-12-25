@@ -144,6 +144,21 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> ReleaseCrewLabel;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UBorder> FormationStatsBorder;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FormationNameText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FormationBuffText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FormationStatsDivider;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FormationDebuffText;
+
 private:
 	UFUNCTION()
 	void HandleLineClicked();
@@ -167,6 +182,7 @@ private:
 	void ApplyReleaseCrewVisuals() const;
 	void ApplySquadBarVisuals();
 	void ApplyFormationButtonVisual(UBorder* Frame, UBorder* Outline, UImage* Icon, UTextBlock* Label, bool bActive) const;
+	void RefreshFormationStatsStrip(EIFTacticalFormationType ActiveType) const;
 	UIFRoleChipWidget* AcquireRoleChip(int32 PoolIndex);
 
 	void ReturnFocusToViewport() const;

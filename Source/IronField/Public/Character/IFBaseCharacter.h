@@ -57,6 +57,10 @@ public:
 	float GetTeamMoveSpeedMultiplier() const;
 	virtual void HandleTeamStarvationStateChanged(bool bIsStarving) {}
 
+	virtual float GetFormationDamageDealtMultiplier() const { return 1.f; }
+	virtual float GetFormationDamageTakenMultiplier() const { return 1.f; }
+	virtual float GetFormationMoveSpeedMultiplier() const { return 1.f; }
+
 	void EnterSlowTerrainVolume(const AActor* VolumeActor, float SpeedMultiplier);
 	void LeaveSlowTerrainVolume(const AActor* VolumeActor);
 	void ClearSlowTerrainVolumes();
