@@ -54,7 +54,7 @@ IronField/
     ├── Economy/             # Economy DataAssets
     ├── Environment/         # Landscape/environment assets
     ├── Input/               # Enhanced Input actions & mapping contexts
-    ├── Maps/                # CastleBuildingDemo, FortressShowcase, MainLevel, StressTestLevel
+    ├── Maps/                # MainLevel, StressTestLevel
     ├── Materials/           # Shared master materials
     ├── Siege/               # Unified Siege Engine Blueprints & meshes
     ├── Structures/          # Unified modular structure Blueprints, meshes, materials, textures
