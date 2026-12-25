@@ -1,4 +1,4 @@
-#include "AI/IFAIDeveloperSettings.h"
+#include "AI/IFAISettings.h"
 
 #include "HAL/IConsoleManager.h"
 
@@ -13,19 +13,19 @@ namespace IFAIDebugCVars
 	static TAutoConsoleVariable<float> CVarIntentInertiaBonus(
 		TEXT("if.ai.IntentInertiaBonus"),
 		0.15f,
-		TEXT("Score bonus applied to the currently active commander intent."),
+		TEXT("Fallback score bonus applied to the currently active commander intent."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<float> CVarMinIntentHoldSeconds(
 		TEXT("if.ai.MinIntentHoldSeconds"),
 		5.0f,
-		TEXT("Minimum seconds a commander holds an intent before non-urgent switches."),
+		TEXT("Fallback minimum seconds a commander holds an intent before non-urgent switches."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<float> CVarUrgentOverrideMargin(
 		TEXT("if.ai.UrgentOverrideMargin"),
 		0.35f,
-		TEXT("Utility margin required to override an active intent before hold expiration."),
+		TEXT("Fallback utility margin required to override an active intent before hold expiration."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<float> CVarCombatTickInterval(
@@ -47,19 +47,19 @@ namespace IFAIDebugCVars
 		ECVF_Default);
 }
 
-UIFAIDeveloperSettings::UIFAIDeveloperSettings(const FObjectInitializer& ObjectInitializer)
+UIFAISettings::UIFAISettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	CategoryName = TEXT("Game");
 }
 
-const UIFAIDeveloperSettings* UIFAIDeveloperSettings::Get()
+const UIFAISettings* UIFAISettings::Get()
 {
-	return GetDefault<UIFAIDeveloperSettings>();
+	return GetDefault<UIFAISettings>();
 }
 
 #if WITH_EDITOR
-void UIFAIDeveloperSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UIFAISettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	ExportValuesToConsoleVariables(PropertyChangedEvent.Property);

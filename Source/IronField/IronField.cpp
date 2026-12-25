@@ -21,6 +21,10 @@ public:
 			IGameplayDebugger::FOnGetCategory::CreateStatic(&FIFGameplayDebuggerCategory::MakeInstance),
 			EGameplayDebuggerCategoryState::EnabledInGameAndSimulate);
 		GameplayDebuggerModule.NotifyCategoriesChanged();
+
+		// Disable the built-in Spectator extension (binds Tab to DebugCamera) so Tab toggles Tactical Mode cleanly under EnableGDT.
+		GameplayDebuggerModule.UnregisterExtension(TEXT("Spectator"));
+		GameplayDebuggerModule.NotifyExtensionsChanged();
 #endif
 	}
 

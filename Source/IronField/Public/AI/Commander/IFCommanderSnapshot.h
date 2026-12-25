@@ -68,6 +68,7 @@ struct IRONFIELD_API FIFCommanderSnapshot
 	int32 WallCount = 0;
 	int32 WallStairsCount = 0;
 	int32 DefenseStructureCount = 0;
+	int32 UnderConstructionCount = 0;
 
 	// Active & pending field siege engines
 	int32 ActiveRamCount = 0;
@@ -82,12 +83,14 @@ struct IRONFIELD_API FIFCommanderSnapshot
 	int32 FriendlyMarksmanUnits = 0;
 	int32 FriendlySiegeUnits = 0;
 	int32 FriendlyWorkerUnits = 0;
+	int32 FriendlyWorkerCount = 0;
 
 	int32 QueuedCombatUnits = 0;
 	int32 QueuedMeleeUnits = 0;
 	int32 QueuedBruteUnits = 0;
 	int32 QueuedMarksmanUnits = 0;
 	int32 QueuedSiegeUnits = 0;
+	int32 QueuedWorkerCount = 0;
 
 	int32 EnemyCombatUnits = 0;
 

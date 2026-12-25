@@ -1,6 +1,6 @@
 #include "AI/IFSiegeEngineAIController.h"
 
-#include "AI/IFAIDeveloperSettings.h"
+#include "AI/IFAISettings.h"
 #include "AI/IFNavAreas.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBatteringRam.h"
@@ -325,7 +325,7 @@ void AIFSiegeEngineAIController::StartStateTimer()
 		return;
 	}
 
-	const UIFAIDeveloperSettings* const Settings = UIFAIDeveloperSettings::Get();
+	const UIFAISettings* const Settings = UIFAISettings::Get();
 	const float Interval = Settings ? Settings->CombatTickInterval : 0.25f;
 	SetStaggeredTimer(StateTimerHandle, this, &AIFSiegeEngineAIController::HandleStateTick, Interval);
 }

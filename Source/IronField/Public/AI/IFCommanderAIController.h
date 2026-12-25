@@ -6,6 +6,8 @@
 #include "AI/Commander/IFCommanderPersonalityDataAsset.h"
 #include "AI/Commander/IFCommanderSnapshot.h"
 #include "AI/Commander/IFCommanderUtilityBrain.h"
+#include "AI/IFOrderTypes.h"
+#include "Tactical/IFTacticalTypes.h"
 #include "IFCommanderAIController.generated.h"
 
 class AActor;
@@ -39,9 +41,17 @@ public:
 	EIFCommanderIntent GetCommittedIntent() const { return LastDecision.ActiveIntent; }
 	const FIFCommanderBrainDecision& GetLastBrainDecision() const { return LastDecision; }
 	EIFCommanderPersonalityPreset GetActivePersonalityPreset() const { return ActivePersonalityPreset; }
+	FIFCommanderPresetProfile GetEffectivePresetProfile() const;
 	FString GetActiveBuildGoalSummary() const;
 	bool IsCommanderRetreating() const { return bCommanderRetreating; }
 	bool IsCommanderInLastStand() const { return bCommanderInLastStand; }
+
+	int32 GetRalliedUnitCount() const;
+	int32 GetDispatchedMainUnitCount() const;
+	bool IsUnitRallied(const AActor* Unit) const;
+	bool IsUnitDispatchedMain(const AActor* Unit) const;
+	FVector GetCurrentRallyLocation() const { return CurrentRallyLocation; }
+	int32 GetMinReinforcementWaveSize() const { return MinReinforcementWaveSize; }
 
 #if ENABLE_VISUAL_LOG
 	virtual void GrabDebugSnapshot(FVisualLogEntry* Snapshot) const override;
@@ -63,6 +73,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy")
 	bool bRandomizePersonalityPerMatch = true;
+
+	/** Minimum number of newly spawned units to stage at the rally point before dispatching an offensive wave. */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Commander|Strategy", meta = (ClampMin = "1"))
+	int32 MinReinforcementWaveSize = 5;
 
 	/** Preserved legacy reference slot so existing Blueprints load without warnings. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Commander|AI")
@@ -93,10 +107,12 @@ private:
 	void HandleCommanderRespawned(AIFCommanderCharacter* RespawnedCommander);
 	void RequestThrottledDamageEval();
 
+	const UIFCommanderPersonalityDataAsset* ResolvePersonalityAsset() const;
 	float ComputeRecentCriticalDamageRatio(double NowSeconds) const;
 	void DispatchSquadAndSiegeOrders(const FIFCommanderSnapshot& Snapshot, EIFCommanderIntent Intent);
 	void BindTrackedSiegeTowers(const TArray<class AIFSiegeEngine*>& FriendlyEngines);
 	void UpdateDynamicGateControls();
+	void ResetDispatchedOrderCache();
 
 	FTimerHandle MacroTimerHandle;
 	FTimerHandle DamageReevalTimerHandle;
@@ -117,6 +133,8 @@ private:
 
 	FVector CurrentObjectiveLocation = FVector::ZeroVector;
 	bool bHasObjectiveLocation = false;
+	FVector CachedHomeBaseLocation = FVector::ZeroVector;
+	FVector CurrentRallyLocation = FVector::ZeroVector;
 	FVector LastHeroMoveGoal = FVector::ZeroVector;
 	bool bHasHeroMoveGoal = false;
 	bool bCommanderRetreating = false;
@@ -126,4 +144,16 @@ private:
 	double LastDamageEvalTimeSeconds = -1000.0;
 	double LastRetreatStartTimeSeconds = -1000.0;
 	double LastResumeTimeSeconds = -1000.0;
+
+	EIFCommanderIntent LastDispatchedIntent = EIFCommanderIntent::None;
+	EIFOrderType LastDispatchedOrderType = EIFOrderType::Stop;
+	EIFTacticalFormationType LastDispatchedFormation = EIFTacticalFormationType::Line;
+	FVector LastDispatchedObjectiveLocation = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> LastDispatchedTargetActor;
+	bool bHasDispatchedMainOrder = false;
+	TSet<TWeakObjectPtr<AActor>> DispatchedMainOrderUnits;
+	TSet<TWeakObjectPtr<AActor>> RalliedReinforcementUnits;
+
+	TWeakObjectPtr<AActor> LastEscortTargetActor;
+	TSet<TWeakObjectPtr<AActor>> DispatchedEscortUnits;
 };

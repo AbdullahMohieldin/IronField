@@ -425,7 +425,17 @@ void AIFTerritory::SetTerritoryOwner(FGenericTeamId NewTeamID, bool bPreserveStr
 void AIFTerritory::AssignMatchStartOwner(FGenericTeamId NewTeamID)
 {
 	InitialTeamID = NewTeamID;
-	SetTerritoryOwner(NewTeamID, false);
+	SetTerritoryOwner(NewTeamID, true);
+
+	// Explicitly sync alive structures even when PreviousTeam == NewTeamID
+	// because SetTerritoryOwner early-returns when the territory owner is unchanged.
+	for (const TWeakObjectPtr<AIFStructure>& StructPtr : OwnedStructures)
+	{
+		if (AIFStructure* const Structure = StructPtr.Get(); IsValid(Structure) && Structure->IsStructureAlive())
+		{
+			Structure->SetGenericTeamId(NewTeamID);
+		}
+	}
 }
 
 void AIFTerritory::SetGenericTeamId(const FGenericTeamId& InTeamID)

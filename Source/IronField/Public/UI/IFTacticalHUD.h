@@ -18,17 +18,21 @@ public:
 	void SetMarqueeSelectionRect(bool bInActive, const FVector2D& InStartScreenPos, const FVector2D& InCurrentScreenPos);
 	void SetFormationPreview(bool bInActive, const TArray<FIFFormationSlot>& InSlots);
 
+	const FLinearColor& GetMarqueeFillColor() const { return MarqueeFillColor; }
+	const FLinearColor& GetMarqueeBorderColor() const { return MarqueeBorderColor; }
+	float GetMarqueeBorderThickness() const { return MarqueeBorderThickness; }
+
 	virtual void DrawHUD() override;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD")
-	FLinearColor MarqueeFillColor = FLinearColor(0.068f, 0.198f, 0.386f, 0.14f);
+	FLinearColor MarqueeFillColor = FLinearColor(0.10f, 0.72f, 1.0f, 0.22f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD")
-	FLinearColor MarqueeBorderColor = FLinearColor(0.068f, 0.198f, 0.386f, 0.90f);
+	FLinearColor MarqueeBorderColor = FLinearColor(0.28f, 0.88f, 1.0f, 0.95f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD", meta = (ClampMin = "0.5"))
-	float MarqueeBorderThickness = 1.5f;
+	float MarqueeBorderThickness = 2.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|HUD")
 	FLinearColor FormationFacingArrowColor = FLinearColor(0.30f, 0.78f, 1.f, 0.40f);

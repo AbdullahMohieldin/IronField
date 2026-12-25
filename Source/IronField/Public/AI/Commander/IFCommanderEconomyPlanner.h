@@ -39,7 +39,7 @@ public:
 	bool IsFoodGuardActive() const { return bFoodGuardActive; }
 
 private:
-	void PinBuildGoal(
+	bool PinBuildGoal(
 		const UWorld* World,
 		EIFStructureType GoalType,
 		double NowSeconds,

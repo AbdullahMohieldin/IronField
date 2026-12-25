@@ -23,7 +23,7 @@ enum class EIFCommanderIntent : uint8
 struct IRONFIELD_API FIFCommanderPresetProfile
 {
 	EIFCommanderPersonalityPreset Preset = EIFCommanderPersonalityPreset::Balanced;
-	const TCHAR* Label = TEXT("Balanced");
+	FString Label = TEXT("Balanced");
 
 	// Intent score multipliers
 	float ExpandWeight = 1.0f;
@@ -38,6 +38,8 @@ struct IRONFIELD_API FIFCommanderPresetProfile
 	int32 MaxArmySize = 36;
 	int32 MaxBarracksCount = 2;
 	int32 TargetEconomyStructureCount = 5;
+	int32 MaxEcoStructuresPerTypePerKeep = 2;
+	int32 MaxConcurrentUnderConstruction = 2;
 	int32 TargetDefenseStructureCount = 12;
 	int32 MaxActiveSiegeEngines = 2;
 
@@ -49,7 +51,7 @@ struct IRONFIELD_API FIFCommanderPresetProfile
 };
 
 /**
- * 3-layer hysteresis parameters sourced from UIFAIDeveloperSettings.
+ * 3-layer hysteresis parameters sourced from UIFCommanderPersonalityDataAsset (with UIFAISettings fallback).
  */
 struct IRONFIELD_API FIFCommanderHysteresisConfig
 {

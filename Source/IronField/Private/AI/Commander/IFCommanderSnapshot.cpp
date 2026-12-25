@@ -101,6 +101,7 @@ void FIFCommanderSnapshotBuilder::BuildSnapshot(
 		OutSnapshot.QueuedBruteUnits = Recruit->GetQueuedCount(MyTeamRaw, EIFRecruitUnitType::HeavyMeleeUnit);
 		OutSnapshot.QueuedMarksmanUnits = Recruit->GetQueuedCount(MyTeamRaw, EIFRecruitUnitType::RangedUnit);
 		OutSnapshot.QueuedSiegeUnits = Recruit->GetQueuedCount(MyTeamRaw, EIFRecruitUnitType::SiegeUnit);
+		OutSnapshot.QueuedWorkerCount = Recruit->GetQueuedCount(MyTeamRaw, EIFRecruitUnitType::WorkerUnit);
 		OutSnapshot.QueuedCombatUnits = OutSnapshot.QueuedMeleeUnits
 			+ OutSnapshot.QueuedBruteUnits
 			+ OutSnapshot.QueuedMarksmanUnits
@@ -137,6 +138,10 @@ void FIFCommanderSnapshotBuilder::BuildSnapshot(
 
 		const EIFStructureType Type = Struct->GetStructureType();
 		const bool bActive = Struct->IsStructureActive();
+		if (Struct->IsUnderConstruction())
+		{
+			++OutSnapshot.UnderConstructionCount;
+		}
 
 		switch (Type)
 		{
@@ -244,6 +249,7 @@ void FIFCommanderSnapshotBuilder::BuildSnapshot(
 				{
 				case EIFUnitRole::Worker:
 					++OutSnapshot.FriendlyWorkerUnits;
+					++OutSnapshot.FriendlyWorkerCount;
 					break;
 				case EIFUnitRole::Melee:
 					++OutSnapshot.FriendlyMeleeUnits;

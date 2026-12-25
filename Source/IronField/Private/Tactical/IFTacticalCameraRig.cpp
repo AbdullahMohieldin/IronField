@@ -7,12 +7,16 @@
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/App.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
 
 AIFTacticalCameraRig::AIFTacticalCameraRig()
 {
@@ -32,7 +36,7 @@ AIFTacticalCameraRig::AIFTacticalCameraRig()
 	CameraBoom->bInheritYaw = true;
 	CameraBoom->bInheritRoll = false;
 	CameraBoom->TargetArmLength = FMath::Lerp(MinArmLength, MaxArmLength, DefaultZoomAlpha);
-	CameraBoom->SetRelativeRotation(FRotator(FMath::Lerp(NearPitch, FarPitch, DefaultZoomAlpha), 0.f, 0.f));
+	CameraBoom->SetRelativeRotation(FRotator(FMath::Clamp(DefaultPitchDegrees, MinPitchDegrees, MaxPitchDegrees), 0.f, 0.f));
 
 	TacticalCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("TacticalCamera"));
 	TacticalCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
@@ -42,21 +46,78 @@ AIFTacticalCameraRig::AIFTacticalCameraRig()
 void AIFTacticalCameraRig::BeginPlay()
 {
 	Super::BeginPlay();
+	ResolveArenaBoundsXY();
+}
 
-	// One-time init scan: derive pan bounds from the first placed bounds volume, if any.
-	bHasCameraBoundsVolume = false;
-	if (UWorld* const World = GetWorld())
+void AIFTacticalCameraRig::ResolveArenaBoundsXY()
+{
+	bHasResolvedArenaBounds = false;
+	ResolvedArenaBoundsMin = WorldBoundsMin;
+	ResolvedArenaBoundsMax = WorldBoundsMax;
+
+	UWorld* const World = GetWorld();
+	if (!IsValid(World))
 	{
-		for (TActorIterator<AIFTacticalCameraBoundsVolume> It(World); It; ++It)
+		return;
+	}
+
+	// (a) First placed AIFTacticalCameraBoundsVolume takes priority.
+	for (TActorIterator<AIFTacticalCameraBoundsVolume> It(World); It; ++It)
+	{
+		AIFTacticalCameraBoundsVolume* const Volume = *It;
+		if (IsValid(Volume))
 		{
-			AIFTacticalCameraBoundsVolume* const Volume = *It;
-			if (IsValid(Volume))
-			{
-				Volume->GetWorldBoundsXY(CameraBoundsVolumeMin, CameraBoundsVolumeMax);
-				bHasCameraBoundsVolume = true;
-				break;
-			}
+			Volume->GetWorldBoundsXY(ResolvedArenaBoundsMin, ResolvedArenaBoundsMax);
+			bHasResolvedArenaBounds = true;
+			return;
 		}
+	}
+
+	// (b) Union of placed ANavMeshBoundsVolume XY extents, inset by NavMeshBoundsInsetCm.
+	FBox2D NavUnion(ForceInit);
+	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
+	{
+		const ANavMeshBoundsVolume* const NavVolume = *It;
+		if (!IsValid(NavVolume))
+		{
+			continue;
+		}
+		FVector Origin = FVector::ZeroVector;
+		FVector Extent = FVector::ZeroVector;
+		NavVolume->GetActorBounds(false, Origin, Extent);
+		NavUnion += FVector2D(Origin.X - Extent.X, Origin.Y - Extent.Y);
+		NavUnion += FVector2D(Origin.X + Extent.X, Origin.Y + Extent.Y);
+	}
+
+	if (NavUnion.bIsValid)
+	{
+		const FVector2D Inset(NavMeshBoundsInsetCm, NavMeshBoundsInsetCm);
+		const FVector2D InsetMin = NavUnion.Min + Inset;
+		const FVector2D InsetMax = NavUnion.Max - Inset;
+		if (InsetMin.X < InsetMax.X && InsetMin.Y < InsetMax.Y)
+		{
+			ResolvedArenaBoundsMin = InsetMin;
+			ResolvedArenaBoundsMax = InsetMax;
+		}
+		else
+		{
+			ResolvedArenaBoundsMin = NavUnion.Min;
+			ResolvedArenaBoundsMax = NavUnion.Max;
+		}
+		bHasResolvedArenaBounds = true;
+		return;
+	}
+
+	// (c) Fallback WorldBoundsMin/Max (-22500..22500, -25000..25000).
+	if (bUseWorldBoundsClamp)
+	{
+		ResolvedArenaBoundsMin = FVector2D(
+			FMath::Min(WorldBoundsMin.X, WorldBoundsMax.X),
+			FMath::Min(WorldBoundsMin.Y, WorldBoundsMax.Y));
+		ResolvedArenaBoundsMax = FVector2D(
+			FMath::Max(WorldBoundsMin.X, WorldBoundsMax.X),
+			FMath::Max(WorldBoundsMin.Y, WorldBoundsMax.Y));
+		bHasResolvedArenaBounds = true;
 	}
 }
 
@@ -66,23 +127,39 @@ void AIFTacticalCameraRig::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AIFTacticalCameraRig::ActivateTacticalCamera(const APawn* CommanderPawn, float InitialYaw, float InTargetTimeDilation, float InRampDurationSeconds)
+void AIFTacticalCameraRig::ActivateTacticalCamera(
+	const APawn* CommanderPawn,
+	float InitialYaw,
+	float InTargetTimeDilation,
+	float InRampDurationSeconds,
+	APlayerController* InPlayerController)
 {
 	bIsTacticalActive = true;
 	TrackedCommander = CommanderPawn;
+	OwningPlayerController = InPlayerController;
 	ClearControlInputs();
 	CurrentPanVelocity = FVector::ZeroVector;
-	CurrentYawVelocity = 0.f;
+	CurrentYawDegrees = FRotator::NormalizeAxis(InitialYaw);
+	TargetYawDegrees = CurrentYawDegrees;
 
-	CurrentZoomAlpha = FMath::Clamp(DefaultZoomAlpha, 0.f, 1.f);
-	TargetZoomAlpha = CurrentZoomAlpha;
-	ApplyCameraZoomAndPitch();
+	// Preserve zoom and pitch across Tab toggles; initialize only on first activation.
+	if (!bHasInitializedZoom)
+	{
+		CurrentZoomAlpha = FMath::Clamp(DefaultZoomAlpha, 0.f, 1.f);
+		TargetZoomAlpha = CurrentZoomAlpha;
+		CurrentPitchDegrees = FMath::Clamp(DefaultPitchDegrees, MinPitchDegrees, MaxPitchDegrees);
+		TargetPitchDegrees = CurrentPitchDegrees;
+		bHasInitializedZoom = true;
+	}
+	ApplyCameraZoom();
+	ApplyCameraPitch();
 
 	FVector InitialLocation = GetActorLocation();
 	if (IsValid(CommanderPawn))
 	{
 		InitialLocation = CommanderPawn->GetActorLocation();
 	}
+	InitialLocation = ClampLocationToBounds(InitialLocation);
 
 	ActivationOrigin = InitialLocation;
 	CurrentGroundZ = InitialLocation.Z;
@@ -119,7 +196,6 @@ void AIFTacticalCameraRig::DeactivateTacticalCamera(float InRampDurationSeconds)
 	bIsTacticalActive = false;
 	ClearControlInputs();
 	CurrentPanVelocity = FVector::ZeroVector;
-	CurrentYawVelocity = 0.f;
 	TargetTacticalFadeAlpha = 0.f;
 
 	if (InRampDurationSeconds <= 0.f)
@@ -147,7 +223,6 @@ void AIFTacticalCameraRig::ForceResetTimeDilation()
 	bIsTacticalActive = false;
 	ClearControlInputs();
 	CurrentPanVelocity = FVector::ZeroVector;
-	CurrentYawVelocity = 0.f;
 	CurrentTimeDilation = 1.f;
 	TargetTimeDilation = 1.f;
 	TimeDilationRampRate = 0.f;
@@ -166,6 +241,10 @@ void AIFTacticalCameraRig::ForceResetTimeDilation()
 void AIFTacticalCameraRig::SetPanInput(const FVector2D& InPanInput)
 {
 	ActivePanInput = InPanInput.GetClampedToMaxSize(1.f);
+	if (!ActivePanInput.IsNearlyZero())
+	{
+		bIsFocusing = false;
+	}
 }
 
 void AIFTacticalCameraRig::AddZoomInput(float WheelDelta)
@@ -184,10 +263,25 @@ void AIFTacticalCameraRig::SetYawInput(float InYawInput)
 	ActiveYawInput = FMath::Clamp(InYawInput, -1.f, 1.f);
 }
 
+void AIFTacticalCameraRig::SetMarqueeSelectionActive(bool bActive)
+{
+	bIsMarqueeSelectionActive = bActive;
+}
+
+void AIFTacticalCameraRig::FocusOnLocation(const FVector& WorldLocation)
+{
+	const FVector Clamped = ClampLocationToBounds(WorldLocation);
+	FocusTargetLocation = FVector(Clamped.X, Clamped.Y, CurrentGroundZ);
+	bIsFocusing = true;
+}
+
 void AIFTacticalCameraRig::ClearControlInputs()
 {
 	ActivePanInput = FVector2D::ZeroVector;
 	ActiveYawInput = 0.f;
+	bIsMMBOrbiting = false;
+	bIsMarqueeSelectionActive = false;
+	bIsFocusing = false;
 }
 
 void AIFTacticalCameraRig::Tick(float DeltaSeconds)
@@ -213,25 +307,43 @@ void AIFTacticalCameraRig::Tick(float DeltaSeconds)
 	if (!FMath::IsNearlyEqual(CurrentZoomAlpha, TargetZoomAlpha, 0.0005f))
 	{
 		CurrentZoomAlpha = FMath::FInterpTo(CurrentZoomAlpha, TargetZoomAlpha, RealDeltaSeconds, ZoomInterpSpeed);
-		ApplyCameraZoomAndPitch();
+		ApplyCameraZoom();
 	}
 
-	const float TargetYawVel = ActiveYawInput * YawRotationSpeed;
-	const float YawInterpSpeed = FMath::IsNearlyZero(ActiveYawInput) ? YawDecelerationInterpSpeed : YawAccelerationInterpSpeed;
-	CurrentYawVelocity = FMath::FInterpTo(CurrentYawVelocity, TargetYawVel, RealDeltaSeconds, YawInterpSpeed);
-	if (!FMath::IsNearlyZero(CurrentYawVelocity, 0.05f))
+	if (!FMath::IsNearlyEqual(CurrentPitchDegrees, TargetPitchDegrees, 0.01f))
 	{
+		CurrentPitchDegrees = FMath::FInterpTo(CurrentPitchDegrees, TargetPitchDegrees, RealDeltaSeconds, PitchInterpSpeed);
+		ApplyCameraPitch();
+	}
+
+	PollMMBOrbit();
+
+	if (!FMath::IsNearlyZero(ActiveYawInput))
+	{
+		TargetYawDegrees = FRotator::NormalizeAxis(TargetYawDegrees + ActiveYawInput * YawRotationSpeed * RealDeltaSeconds);
+	}
+
+	const float YawDelta = FRotator::NormalizeAxis(TargetYawDegrees - CurrentYawDegrees);
+	if (!FMath::IsNearlyZero(YawDelta, 0.01f))
+	{
+		const float YawInterpSpeed = FMath::IsNearlyZero(ActiveYawInput) && !bIsMMBOrbiting ? YawDecelerationInterpSpeed : YawAccelerationInterpSpeed;
+		const float Step = FMath::FInterpTo(0.f, YawDelta, RealDeltaSeconds, YawInterpSpeed);
+		CurrentYawDegrees = FRotator::NormalizeAxis(CurrentYawDegrees + Step);
 		FRotator NewRot = GetActorRotation();
-		NewRot.Yaw = FRotator::NormalizeAxis(NewRot.Yaw + CurrentYawVelocity * RealDeltaSeconds);
+		NewRot.Yaw = CurrentYawDegrees;
 		SetActorRotation(NewRot);
 	}
-	else if (FMath::IsNearlyZero(ActiveYawInput))
+
+	FVector NewLocation = GetActorLocation();
+	const FVector2D EdgePanInput = PollEdgeScrollInput();
+	const FVector2D CombinedPanInput = (!ActivePanInput.IsNearlyZero() ? ActivePanInput : EdgePanInput).GetClampedToMaxSize(1.f);
+	if (!CombinedPanInput.IsNearlyZero())
 	{
-		CurrentYawVelocity = 0.f;
+		bIsFocusing = false;
 	}
 
 	FVector TargetPanVelocity = FVector::ZeroVector;
-	if (!ActivePanInput.IsNearlyZero())
+	if (!CombinedPanInput.IsNearlyZero())
 	{
 		const FRotator YawOnly(0.f, GetActorRotation().Yaw, 0.f);
 		const FRotationMatrix YawMatrix(YawOnly);
@@ -239,22 +351,141 @@ void AIFTacticalCameraRig::Tick(float DeltaSeconds)
 		const FVector Right2D = YawMatrix.GetUnitAxis(EAxis::Y);
 
 		const float PanSpeed = FMath::Lerp(MinPanSpeed, MaxPanSpeed, CurrentZoomAlpha);
-		TargetPanVelocity = (Forward2D * ActivePanInput.Y + Right2D * ActivePanInput.X) * PanSpeed;
+		TargetPanVelocity = (Forward2D * CombinedPanInput.Y + Right2D * CombinedPanInput.X) * PanSpeed;
 	}
 
-	const float PanInterpSpeed = ActivePanInput.IsNearlyZero() ? PanDecelerationInterpSpeed : PanAccelerationInterpSpeed;
+	const float PanInterpSpeed = CombinedPanInput.IsNearlyZero() ? PanDecelerationInterpSpeed : PanAccelerationInterpSpeed;
 	CurrentPanVelocity = FMath::VInterpTo(CurrentPanVelocity, TargetPanVelocity, RealDeltaSeconds, PanInterpSpeed);
-	if (ActivePanInput.IsNearlyZero() && CurrentPanVelocity.SizeSquared2D() < 1.f)
+	if (CombinedPanInput.IsNearlyZero() && CurrentPanVelocity.SizeSquared2D() < 1.f)
 	{
 		CurrentPanVelocity = FVector::ZeroVector;
 	}
 
-	FVector NewLocation = GetActorLocation() + CurrentPanVelocity * RealDeltaSeconds;
+	if (bIsFocusing)
+	{
+		const FVector2D CurrentXY(NewLocation.X, NewLocation.Y);
+		const FVector2D TargetXY(FocusTargetLocation.X, FocusTargetLocation.Y);
+		const FVector2D InterpedXY = FMath::Vector2DInterpTo(CurrentXY, TargetXY, RealDeltaSeconds, FocusInterpSpeed);
+		NewLocation.X = InterpedXY.X;
+		NewLocation.Y = InterpedXY.Y;
+		if (FVector2D::DistSquared(InterpedXY, TargetXY) <= FMath::Square(25.f))
+		{
+			bIsFocusing = false;
+		}
+	}
+	else
+	{
+		NewLocation += CurrentPanVelocity * RealDeltaSeconds;
+	}
+
 	NewLocation = ClampLocationToBounds(NewLocation);
 	UpdateTerrainFollowZ(NewLocation.X, NewLocation.Y, RealDeltaSeconds);
 	NewLocation.Z = CurrentGroundZ;
 
 	SetActorLocation(NewLocation);
+}
+
+FVector2D AIFTacticalCameraRig::PollEdgeScrollInput() const
+{
+	if (!bEnableEdgeScroll || bIsMMBOrbiting || bIsMarqueeSelectionActive)
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	if (FSlateApplication::IsInitialized() && !FSlateApplication::Get().IsActive())
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	const APlayerController* const PC = OwningPlayerController.Get();
+	if (!IsValid(PC))
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	int32 ViewportX = 0;
+	int32 ViewportY = 0;
+	PC->GetViewportSize(ViewportX, ViewportY);
+	if (ViewportX <= 0 || ViewportY <= 0)
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	float MouseX = 0.f;
+	float MouseY = 0.f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	// Suppress when cursor lies outside the active viewport bounds.
+	if (MouseX < 0.f || MouseY < 0.f || MouseX > static_cast<float>(ViewportX) || MouseY > static_cast<float>(ViewportY))
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	FVector2D EdgeInput = FVector2D::ZeroVector;
+	if (MouseX <= EdgeScrollMarginPixels)
+	{
+		EdgeInput.X = -1.f;
+	}
+	else if (MouseX >= static_cast<float>(ViewportX) - EdgeScrollMarginPixels)
+	{
+		EdgeInput.X = 1.f;
+	}
+
+	if (MouseY <= EdgeScrollMarginPixels)
+	{
+		EdgeInput.Y = 1.f;
+	}
+	else if (MouseY >= static_cast<float>(ViewportY) - EdgeScrollMarginPixels)
+	{
+		EdgeInput.Y = -1.f;
+	}
+
+	return EdgeInput;
+}
+
+void AIFTacticalCameraRig::PollMMBOrbit()
+{
+	const APlayerController* const PC = OwningPlayerController.Get();
+	if (!IsValid(PC) || !PC->IsInputKeyDown(EKeys::MiddleMouseButton))
+	{
+		bIsMMBOrbiting = false;
+		return;
+	}
+
+	float MouseX = 0.f;
+	float MouseY = 0.f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		bIsMMBOrbiting = false;
+		return;
+	}
+
+	const FVector2D CurrentMouse(MouseX, MouseY);
+	if (!bIsMMBOrbiting)
+	{
+		bIsMMBOrbiting = true;
+		LastOrbitMousePos = CurrentMouse;
+		return;
+	}
+
+	const float DeltaX = CurrentMouse.X - LastOrbitMousePos.X;
+	const float DeltaY = CurrentMouse.Y - LastOrbitMousePos.Y;
+	LastOrbitMousePos = CurrentMouse;
+
+	if (!FMath::IsNearlyZero(DeltaX))
+	{
+		TargetYawDegrees = FRotator::NormalizeAxis(TargetYawDegrees + DeltaX * OrbitSensitivityDegPerPixel);
+	}
+	if (!FMath::IsNearlyZero(DeltaY))
+	{
+		TargetPitchDegrees = FMath::Clamp(
+			TargetPitchDegrees - DeltaY * PitchSensitivityDegPerPixel,
+			MinPitchDegrees,
+			MaxPitchDegrees);
+	}
 }
 
 void AIFTacticalCameraRig::UpdateTimeDilationRamp(float RealDeltaSeconds)
@@ -306,7 +537,7 @@ void AIFTacticalCameraRig::WriteTacticalFadeAlphaToMPC(float Alpha)
 	}
 }
 
-void AIFTacticalCameraRig::ApplyCameraZoomAndPitch()
+void AIFTacticalCameraRig::ApplyCameraZoom()
 {
 	if (!IsValid(CameraBoom))
 	{
@@ -314,14 +545,23 @@ void AIFTacticalCameraRig::ApplyCameraZoomAndPitch()
 	}
 
 	CameraBoom->TargetArmLength = FMath::Lerp(MinArmLength, MaxArmLength, CurrentZoomAlpha);
-	const float DesiredPitch = FMath::Lerp(NearPitch, FarPitch, CurrentZoomAlpha);
-	CameraBoom->SetRelativeRotation(FRotator(DesiredPitch, 0.f, 0.f));
+}
+
+void AIFTacticalCameraRig::ApplyCameraPitch()
+{
+	if (!IsValid(CameraBoom))
+	{
+		return;
+	}
+
+	CameraBoom->SetRelativeRotation(FRotator(CurrentPitchDegrees, 0.f, 0.f));
 }
 
 void AIFTacticalCameraRig::UpdateTerrainFollowZ(float XYLocationX, float XYLocationY, float RealDeltaSeconds)
 {
 	if (!bNeedsInitialGroundTrace
 		&& CurrentPanVelocity.IsNearlyZero()
+		&& !bIsFocusing
 		&& FMath::IsNearlyEqual(CurrentGroundZ, TargetGroundZ, 0.5f))
 	{
 		return;
@@ -375,7 +615,7 @@ FVector AIFTacticalCameraRig::ClampLocationToBounds(const FVector& DesiredLocati
 {
 	FVector Clamped = DesiredLocation;
 
-	if (!bHasCameraBoundsVolume && MaxPanRadiusFromCommander > 0.f)
+	if (!bHasResolvedArenaBounds && MaxPanRadiusFromCommander > 0.f)
 	{
 		const APawn* const Commander = TrackedCommander.Get();
 		const FVector Anchor = IsValid(Commander) ? Commander->GetActorLocation() : ActivationOrigin;
@@ -390,10 +630,10 @@ FVector AIFTacticalCameraRig::ClampLocationToBounds(const FVector& DesiredLocati
 		}
 	}
 
-	if (bHasCameraBoundsVolume)
+	if (bHasResolvedArenaBounds)
 	{
-		Clamped.X = FMath::Clamp(Clamped.X, FMath::Min(CameraBoundsVolumeMin.X, CameraBoundsVolumeMax.X), FMath::Max(CameraBoundsVolumeMin.X, CameraBoundsVolumeMax.X));
-		Clamped.Y = FMath::Clamp(Clamped.Y, FMath::Min(CameraBoundsVolumeMin.Y, CameraBoundsVolumeMax.Y), FMath::Max(CameraBoundsVolumeMin.Y, CameraBoundsVolumeMax.Y));
+		Clamped.X = FMath::Clamp(Clamped.X, ResolvedArenaBoundsMin.X, ResolvedArenaBoundsMax.X);
+		Clamped.Y = FMath::Clamp(Clamped.Y, ResolvedArenaBoundsMin.Y, ResolvedArenaBoundsMax.Y);
 	}
 	else if (bUseWorldBoundsClamp)
 	{

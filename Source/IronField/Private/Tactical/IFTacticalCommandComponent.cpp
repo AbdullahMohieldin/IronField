@@ -52,7 +52,8 @@ namespace
 
 UIFTacticalCommandComponent::UIFTacticalCommandComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	TacticalCameraRigClass = AIFTacticalCameraRig::StaticClass();
 }
 
@@ -288,21 +289,6 @@ void UIFTacticalCommandComponent::BindTacticalInputActions()
 		EnhancedInput->BindAction(Command, ETriggerEvent::Canceled, this, &UIFTacticalCommandComponent::CancelFormationDragPreview);
 	}
 
-	if (UInputAction* const LineAct = FormationLineAction.Get(); ClaimAction(LineAct))
-	{
-		EnhancedInput->BindAction(LineAct, ETriggerEvent::Started, this, &UIFTacticalCommandComponent::HandleFormationLineInput);
-	}
-
-	if (UInputAction* const SquareAct = FormationSquareAction.Get(); ClaimAction(SquareAct))
-	{
-		EnhancedInput->BindAction(SquareAct, ETriggerEvent::Started, this, &UIFTacticalCommandComponent::HandleFormationSquareInput);
-	}
-
-	if (UInputAction* const CircleAct = FormationCircleAction.Get(); ClaimAction(CircleAct))
-	{
-		EnhancedInput->BindAction(CircleAct, ETriggerEvent::Started, this, &UIFTacticalCommandComponent::HandleFormationCircleInput);
-	}
-
 	if (UInputAction* const RotateBuildAct = RotateBuildAction.Get(); ClaimAction(RotateBuildAct))
 	{
 		EnhancedInput->BindAction(RotateBuildAct, ETriggerEvent::Started, this, &UIFTacticalCommandComponent::HandleRotateBuildInput);
@@ -357,7 +343,7 @@ void UIFTacticalCommandComponent::EnterTacticalMode()
 
 	const float StartDilation = UGameplayStatics::GetGlobalTimeDilation(this);
 	const float TargetDilation = FMath::Clamp(TacticalTimeDilation, 0.1f, 1.f);
-	Rig->ActivateTacticalCamera(PlayerChar, PC->GetControlRotation().Yaw, TargetDilation, TimeDilationRampSeconds);
+	Rig->ActivateTacticalCamera(PlayerChar, PC->GetControlRotation().Yaw, TargetDilation, TimeDilationRampSeconds, PC);
 	SyncOrderMarkerTimeDilation(TargetDilation);
 
 	const float CompensatedBlendIn = ComputeDilatedBlendTime(CameraBlendInSeconds, StartDilation, TargetDilation);
@@ -467,7 +453,45 @@ void UIFTacticalCommandComponent::HandleMatchPausedChanged(bool bIsPaused)
 void UIFTacticalCommandComponent::CancelMarqueeSelection()
 {
 	SelectionState.CancelMarquee();
+	SetComponentTickEnabled(false);
+	if (IsValid(TacticalCameraRig))
+	{
+		TacticalCameraRig->SetMarqueeSelectionActive(false);
+	}
 	UpdateHUDMarqueeRect(false);
+}
+
+void UIFTacticalCommandComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (!bIsTacticalModeActive || !SelectionState.IsSelectPressed())
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
+
+	const AIFPlayerController* const PC = GetOwningPlayerController();
+	if (!IsValid(PC))
+	{
+		return;
+	}
+
+	float MouseX = 0.f;
+	float MouseY = 0.f;
+	if (!PC->GetMousePosition(MouseX, MouseY))
+	{
+		return;
+	}
+
+	if (SelectionState.UpdateMarqueeDrag(FVector2D(MouseX, MouseY), MarqueeDragThresholdPixels))
+	{
+		if (IsValid(TacticalCameraRig))
+		{
+			TacticalCameraRig->SetMarqueeSelectionActive(true);
+		}
+		UpdateHUDMarqueeRect(true);
+	}
 }
 
 void UIFTacticalCommandComponent::CancelFormationDragPreview()
@@ -692,6 +716,7 @@ void UIFTacticalCommandComponent::HandleSelectStarted()
 	}
 
 	SelectionState.BeginMarqueePress(FVector2D(MouseX, MouseY));
+	SetComponentTickEnabled(true);
 	UpdateHUDMarqueeRect(false);
 }
 
@@ -717,6 +742,10 @@ void UIFTacticalCommandComponent::HandleSelectTriggered()
 
 	if (SelectionState.UpdateMarqueeDrag(FVector2D(MouseX, MouseY), MarqueeDragThresholdPixels))
 	{
+		if (IsValid(TacticalCameraRig))
+		{
+			TacticalCameraRig->SetMarqueeSelectionActive(true);
+		}
 		UpdateHUDMarqueeRect(true);
 	}
 }
@@ -1325,13 +1354,23 @@ void UIFTacticalCommandComponent::PruneInvalidUnits()
 
 void UIFTacticalCommandComponent::UpdateHUDMarqueeRect(bool bActive)
 {
-	if (AIFTacticalHUD* const HUD = GetTacticalHUD())
+	if (!IsValid(TacticalHUDWidget))
 	{
-		HUD->SetMarqueeSelectionRect(
-			bActive,
-			SelectionState.GetMarqueeStartScreenPos(),
-			SelectionState.GetMarqueeCurrentScreenPos());
+		return;
 	}
+
+	const AIFTacticalHUD* const HUD = GetTacticalHUD();
+	const FLinearColor& FillColor = IsValid(HUD) ? HUD->GetMarqueeFillColor() : DefaultMarqueeFillColor;
+	const FLinearColor& BorderColor = IsValid(HUD) ? HUD->GetMarqueeBorderColor() : DefaultMarqueeBorderColor;
+	const float BorderThickness = IsValid(HUD) ? HUD->GetMarqueeBorderThickness() : DefaultMarqueeBorderThickness;
+
+	TacticalHUDWidget->SetMarqueeSelectionRect(
+		bActive,
+		SelectionState.GetMarqueeStartScreenPos(),
+		SelectionState.GetMarqueeCurrentScreenPos(),
+		FillColor,
+		BorderColor,
+		BorderThickness);
 }
 
 void UIFTacticalCommandComponent::UpdateHUDFormationPreview(bool bActive)

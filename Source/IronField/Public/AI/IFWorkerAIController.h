@@ -70,8 +70,10 @@ private:
 	EIFWorkerAIState WorkerState = EIFWorkerAIState::Idle;
 
 	TWeakObjectPtr<AIFStructure> AssignedStructure;
+	TMap<TWeakObjectPtr<AIFStructure>, double> StructureStuckBackoffUntil;
 	FVector PendingMoveDestination = FVector::ZeroVector;
 	FVector LastPolledLocation = FVector::ZeroVector;
+	double AutoDispatchSuppressUntil = -1.0;
 	int32 StuckPollCount = 0;
 	bool bStuckRepathAttempted = false;
 	FTimerHandle StateTimerHandle;

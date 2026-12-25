@@ -1,6 +1,7 @@
 #include "UI/IFTacticalHUDWidget.h"
 
 #include "Animation/WidgetAnimation.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Castle/IFBuildingComponent.h"
 #include "Castle/IFGateDoor.h"
 #include "Castle/IFStructure.h"
@@ -14,6 +15,8 @@
 #include "Economy/IFRecruitmentSubsystem.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/CoreStyle.h"
 #include "Tactical/IFTacticalCommandComponent.h"
 #include "TimerManager.h"
 #include "UI/IFBuildPaletteWidget.h"
@@ -170,6 +173,11 @@ void UIFTacticalHUDWidget::BindToTacticalComponent(UIFTacticalCommandComponent* 
 void UIFTacticalHUDWidget::UnbindFromTacticalComponent()
 {
 	HideOrderToast();
+	if (bIsMarqueeActive)
+	{
+		bIsMarqueeActive = false;
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
 	if (UIFTacticalCommandComponent* const Tactical = BoundTacticalComponent.Get())
 	{
 		Tactical->OnTacticalModeChanged.RemoveDynamic(this, &UIFTacticalHUDWidget::HandleTacticalModeChanged);
@@ -634,24 +642,24 @@ void UIFTacticalHUDWidget::UpdateControlsHintText()
 	else if (ActiveDockIndex == DockIndex_StructureAction)
 	{
 		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeyConfirm", "LMB"), NSLOCTEXT("IronFieldTactical", "HintLabDeselect", "Deselect"));
-		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeyCamera", "WASD / Wheel / Q·E"), NSLOCTEXT("IronFieldTactical", "HintLabCamera", "Camera"));
-		HideSegment(2);
+		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeyCamera", "WASD · MMB · Wheel"), NSLOCTEXT("IronFieldTactical", "HintLabCamera", "Move · Tilt · Zoom"));
+		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyHero", "Tab"), NSLOCTEXT("IronFieldTactical", "HintLabHero", "Hero"));
 		SetDividerVisible(HintDiv0.Get(), true);
-		SetDividerVisible(HintDiv1.Get(), false);
+		SetDividerVisible(HintDiv1.Get(), true);
 	}
 	else if (SelectedCount > 0)
 	{
-		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeyMove", "RMB / Drag"), NSLOCTEXT("IronFieldTactical", "HintLabMove", "Move"));
+		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeyMove", "RMB / Drag"), NSLOCTEXT("IronFieldTactical", "HintLabMoveFormation", "Move / Formation"));
 		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeyAttack", "RMB Enemy"), NSLOCTEXT("IronFieldTactical", "HintLabAttack", "Attack"));
-		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyFormation", "1/2/3"), NSLOCTEXT("IronFieldTactical", "HintLabFormation", "Formation"));
+		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyHero", "Tab"), NSLOCTEXT("IronFieldTactical", "HintLabHero", "Hero"));
 		SetDividerVisible(HintDiv0.Get(), true);
 		SetDividerVisible(HintDiv1.Get(), true);
 	}
 	else
 	{
 		ApplySegment(0, NSLOCTEXT("IronFieldTactical", "HintKeySelect", "LMB / Drag"), NSLOCTEXT("IronFieldTactical", "HintLabSelect", "Select"));
-		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeySelectType", "Double-click"), NSLOCTEXT("IronFieldTactical", "HintLabSelectType", "Select Type"));
-		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyCamera", "WASD / Wheel / Q·E"), NSLOCTEXT("IronFieldTactical", "HintLabCamera", "Camera"));
+		ApplySegment(1, NSLOCTEXT("IronFieldTactical", "HintKeyCamera", "WASD · MMB · Wheel"), NSLOCTEXT("IronFieldTactical", "HintLabCamera", "Move · Tilt · Zoom"));
+		ApplySegment(2, NSLOCTEXT("IronFieldTactical", "HintKeyHero", "Tab"), NSLOCTEXT("IronFieldTactical", "HintLabHero", "Hero"));
 		SetDividerVisible(HintDiv0.Get(), true);
 		SetDividerVisible(HintDiv1.Get(), true);
 	}
@@ -717,6 +725,118 @@ void UIFTacticalHUDWidget::HideOrderToast()
 	{
 		StatusStripBorder->SetVisibility(ESlateVisibility::Collapsed);
 	}
+}
+
+void UIFTacticalHUDWidget::SetMarqueeSelectionRect(
+	bool bInActive,
+	const FVector2D& InStartScreenPos,
+	const FVector2D& InCurrentScreenPos,
+	const FLinearColor& InFillColor,
+	const FLinearColor& InBorderColor,
+	float InBorderThickness)
+{
+	const bool bChanged = (bIsMarqueeActive != bInActive)
+		|| (bInActive && (!MarqueeStartScreenPos.Equals(InStartScreenPos, 0.25f)
+			|| !MarqueeCurrentScreenPos.Equals(InCurrentScreenPos, 0.25f)));
+
+	bIsMarqueeActive = bInActive;
+	MarqueeStartScreenPos = InStartScreenPos;
+	MarqueeCurrentScreenPos = InCurrentScreenPos;
+	MarqueeFillColor = InFillColor;
+	MarqueeBorderColor = InBorderColor;
+	MarqueeBorderThickness = FMath::Max(0.5f, InBorderThickness);
+
+	if (bChanged)
+	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
+FVector2D UIFTacticalHUDWidget::ViewportPixelToWidgetLocal(const FVector2D& ViewportPixelPos, float ViewportScale)
+{
+	return ViewportPixelPos / FMath::Max(0.01f, ViewportScale);
+}
+
+int32 UIFTacticalHUDWidget::NativePaint(
+	const FPaintArgs& Args,
+	const FGeometry& AllottedGeometry,
+	const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements,
+	int32 LayerId,
+	const FWidgetStyle& InWidgetStyle,
+	bool bParentEnabled) const
+{
+	int32 OutLayerId = Super::NativePaint(
+		Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+	if (!bIsMarqueeActive)
+	{
+		return OutLayerId;
+	}
+
+	const float ViewportScale = UWidgetLayoutLibrary::GetViewportScale(this);
+	const FVector2D LocalStart = ViewportPixelToWidgetLocal(MarqueeStartScreenPos, ViewportScale);
+	const FVector2D LocalCurrent = ViewportPixelToWidgetLocal(MarqueeCurrentScreenPos, ViewportScale);
+
+	const float MinX = FMath::Min(LocalStart.X, LocalCurrent.X);
+	const float MinY = FMath::Min(LocalStart.Y, LocalCurrent.Y);
+	const float Width = FMath::Abs(LocalCurrent.X - LocalStart.X);
+	const float Height = FMath::Abs(LocalCurrent.Y - LocalStart.Y);
+	if (Width < 2.f && Height < 2.f)
+	{
+		return OutLayerId;
+	}
+
+	const FSlateBrush* const WhiteBrush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
+	const FVector2D BoxTopLeft(MinX, MinY);
+	const FVector2D BoxSize(Width, Height);
+	const int32 FillLayer = OutLayerId + 10;
+	const int32 BorderLayer = FillLayer + 1;
+
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		FillLayer,
+		AllottedGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxTopLeft)),
+		WhiteBrush,
+		ESlateDrawEffect::None,
+		MarqueeFillColor);
+
+	const float T = FMath::Max(0.5f, MarqueeBorderThickness);
+
+	// Top
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		BorderLayer,
+		AllottedGeometry.ToPaintGeometry(FVector2D(Width, T), FSlateLayoutTransform(BoxTopLeft)),
+		WhiteBrush,
+		ESlateDrawEffect::None,
+		MarqueeBorderColor);
+	// Bottom
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		BorderLayer,
+		AllottedGeometry.ToPaintGeometry(FVector2D(Width, T), FSlateLayoutTransform(FVector2D(MinX, MinY + Height - T))),
+		WhiteBrush,
+		ESlateDrawEffect::None,
+		MarqueeBorderColor);
+	// Left
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		BorderLayer,
+		AllottedGeometry.ToPaintGeometry(FVector2D(T, Height), FSlateLayoutTransform(BoxTopLeft)),
+		WhiteBrush,
+		ESlateDrawEffect::None,
+		MarqueeBorderColor);
+	// Right
+	FSlateDrawElement::MakeBox(
+		OutDrawElements,
+		BorderLayer,
+		AllottedGeometry.ToPaintGeometry(FVector2D(T, Height), FSlateLayoutTransform(FVector2D(MinX + Width - T, MinY))),
+		WhiteBrush,
+		ESlateDrawEffect::None,
+		MarqueeBorderColor);
+
+	return BorderLayer;
 }
 
 void UIFTacticalHUDWidget::ApplyStatusStripVisual(

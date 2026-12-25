@@ -121,10 +121,13 @@ namespace
 	void AppendRanks(
 		FMemberBand& Band, int32 Columns, float LateralSpacing, float RankSpacing, float WingGap,
 		const FVector& Anchor, const FVector& Forward, bool bApproachFromFront,
-		float& RankOffset, float& PreviousRankRadius, FLayoutSlots& OutSlots)
+		float& RankOffset, float& PreviousRankRadius, FLayoutSlots& OutSlots, bool bSortBand = true)
 	{
 		const FVector Right = GetRight(Forward);
-		SortAlong(Band, bApproachFromFront ? Forward : -Forward);
+		if (bSortBand)
+		{
+			SortAlong(Band, bApproachFromFront ? Forward : -Forward);
+		}
 		for (int32 First = 0; First < Band.Num(); First += Columns)
 		{
 			const TArrayView<const FIFFormationMember*> Row(Band.GetData() + First, FMath::Min(Columns, Band.Num() - First));
@@ -263,10 +266,25 @@ namespace
 
 		float RankOffset = 0.f;
 		float PreviousRankRadius = 0.f;
-		for (FMemberBand& Band : Bands)
+		if (bSquare)
 		{
-			AppendRanks(Band, Columns, LateralSpacing, bSquare ? FMath::Max(Request.RankSpacing, LateralSpacing) : Request.RankSpacing,
-				0.f, OutAnchor, Forward, bApproachFromFront, RankOffset, PreviousRankRadius, OutSlots);
+			FMemberBand Merged;
+			Merged.Reserve(Count);
+			for (FMemberBand& Band : Bands)
+			{
+				SortAlong(Band, bApproachFromFront ? Forward : -Forward);
+				Merged.Append(Band);
+			}
+			AppendRanks(Merged, Columns, LateralSpacing, FMath::Max(Request.RankSpacing, LateralSpacing),
+				0.f, OutAnchor, Forward, bApproachFromFront, RankOffset, PreviousRankRadius, OutSlots, false);
+		}
+		else
+		{
+			for (FMemberBand& Band : Bands)
+			{
+				AppendRanks(Band, Columns, LateralSpacing, Request.RankSpacing,
+					0.f, OutAnchor, Forward, bApproachFromFront, RankOffset, PreviousRankRadius, OutSlots);
+			}
 		}
 		if (!Request.bIsDrag)
 		{
@@ -465,7 +483,9 @@ FIFOrderDispatchResult UIFSquadCommandSubsystem::DispatchOrder(
 		}
 	};
 
-	const bool bIsSpatialMoveOrder = (Order.Type == EIFOrderType::MoveTo || Order.Type == EIFOrderType::AttackMove);
+	const bool bIsSpatialMoveOrder = (Order.Type == EIFOrderType::MoveTo
+		|| Order.Type == EIFOrderType::AttackMove
+		|| Order.Type == EIFOrderType::GuardAnchor);
 
 	if (bIsSpatialMoveOrder && (Infantry.Num() > 1 || OptionalFormationReq != nullptr) && !Infantry.IsEmpty())
 	{
@@ -527,11 +547,37 @@ FIFOrderDispatchResult UIFSquadCommandSubsystem::DispatchOrder(
 				TryIssue(*FoundAgent, SlotOrder);
 				AgentByActor.Remove(UnitActor);
 			}
-			Result.RejectedCount += AgentByActor.Num();
 		}
-		else
+
+		// Never silently drop units when formation planning fails or leaves unassigned members.
+		if (!AgentByActor.IsEmpty())
 		{
-			Result.RejectedCount += Infantry.Num();
+			FVector FallbackLocation = Order.TargetLocation;
+			if (const UNavigationSystemV1* const Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+			{
+				if (const ANavigationData* const NavData = Nav->GetDefaultNavDataInstance())
+				{
+					FNavLocation Projected;
+					if (NavData->ProjectPoint(Order.TargetLocation, Projected, FVector(700.f, 700.f, 300.f)))
+					{
+						FallbackLocation = Projected.Location;
+					}
+				}
+			}
+
+			FIFTacticalOrder FallbackOrder = Order;
+			FallbackOrder.TargetLocation = FallbackLocation;
+			for (const TPair<AActor*, IIFOrderableAgent*>& Remaining : AgentByActor)
+			{
+				if (Remaining.Value)
+				{
+					TryIssue(Remaining.Value, FallbackOrder);
+				}
+				else
+				{
+					++Result.RejectedCount;
+				}
+			}
 		}
 	}
 	else if (Order.Type == EIFOrderType::FollowActor && !Infantry.IsEmpty() && IsValid(Order.TargetActor.Get()))
@@ -735,8 +781,29 @@ bool UIFSquadCommandSubsystem::BuildFormationPlan(
 	const float CellSize = BuildLayout(Request, Members, Forward, Anchor, Layout);
 	FNavLocation Surface;
 	const double FallbackHeight = bClampGroundProjectionZ ? GroundSlotMaxProjectionZ : (Request.bOverrideFacingYaw ? 350.0 : 75.0);
-	if (!NavData->ProjectPoint(Anchor, Surface, FVector(60.0, 60.0, 75.0))
-		&& !NavData->ProjectPoint(Request.AnchorPoint, Surface, FVector(90.0, 90.0, FallbackHeight)))
+	const FVector WideExtent(700.f, 700.f, 300.f);
+	bool bProjectedAnchor = NavData->ProjectPoint(Anchor, Surface, FVector(60.0, 60.0, 75.0))
+		|| NavData->ProjectPoint(Request.AnchorPoint, Surface, FVector(90.0, 90.0, FallbackHeight))
+		|| NavData->ProjectPoint(Anchor, Surface, WideExtent);
+
+	if (!bProjectedAnchor)
+	{
+		const FVector ToCentroid = (Request.SquadCentroid - Anchor).GetSafeNormal2D();
+		if (!ToCentroid.IsNearlyZero())
+		{
+			for (float StepDist = 150.f; StepDist <= 600.f; StepDist += 150.f)
+			{
+				const FVector SteppedAnchor = Anchor + ToCentroid * StepDist;
+				if (NavData->ProjectPoint(SteppedAnchor, Surface, WideExtent))
+				{
+					bProjectedAnchor = true;
+					break;
+				}
+			}
+		}
+	}
+
+	if (!bProjectedAnchor)
 	{
 		return false;
 	}

@@ -216,7 +216,7 @@ void FIFGameplayDebuggerCategory::CollectData(APlayerController* OwnerPC, AActor
 				const FIFCommanderBrainDecision& Decision = Cmd->GetLastBrainDecision();
 				FCommanderTelemetry Telemetry;
 				Telemetry.TeamId = TeamId;
-				Telemetry.PresetLabel = FIFCommanderUtilityBrain::GetPresetProfile(Cmd->GetActivePersonalityPreset()).Label;
+				Telemetry.PresetLabel = Cmd->GetEffectivePresetProfile().Label;
 				Telemetry.ActiveIntent = FIFCommanderUtilityBrain::IntentToString(Decision.ActiveIntent);
 				Telemetry.ReasonTag = Decision.ReasonTag;
 				Telemetry.ExpandScore = Decision.Scoreboard.Expand;

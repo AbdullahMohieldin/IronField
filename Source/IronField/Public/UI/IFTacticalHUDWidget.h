@@ -51,9 +51,28 @@ public:
 
 	void RefreshTacticalAndPromptVisibility(bool bTacticalActive);
 
+	void SetMarqueeSelectionRect(
+		bool bInActive,
+		const FVector2D& InStartScreenPos,
+		const FVector2D& InCurrentScreenPos,
+		const FLinearColor& InFillColor,
+		const FLinearColor& InBorderColor,
+		float InBorderThickness);
+
+	/** Converts viewport pixel coordinates to widget-local Slate units using the active DPI scale. */
+	static FVector2D ViewportPixelToWidgetLocal(const FVector2D& ViewportPixelPos, float ViewportScale);
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual int32 NativePaint(
+		const FPaintArgs& Args,
+		const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FWidgetStyle& InWidgetStyle,
+		bool bParentEnabled) const override;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Tactical|UI")
 	TObjectPtr<UIFUIStyleDataAsset> StyleAsset;
@@ -200,4 +219,11 @@ private:
 	bool bUserForcedBuildTab = false;
 	bool bOrderToastVisible = false;
 	int32 ActiveDockIndex = INDEX_NONE;
+
+	bool bIsMarqueeActive = false;
+	FVector2D MarqueeStartScreenPos = FVector2D::ZeroVector;
+	FVector2D MarqueeCurrentScreenPos = FVector2D::ZeroVector;
+	FLinearColor MarqueeFillColor = FLinearColor::Transparent;
+	FLinearColor MarqueeBorderColor = FLinearColor::White;
+	float MarqueeBorderThickness = 2.0f;
 };

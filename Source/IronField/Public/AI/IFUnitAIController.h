@@ -174,6 +174,7 @@ private:
 	uint32 PendingPathQueryId = INVALID_NAVQUERYID;
 	uint32 RequestedNavRevision = 0;
 	uint32 FailedNavRevision = 0;
+	FVector ActivePathStartLocation = FVector::ZeroVector;
 	FVector ActiveGoalLocation = FVector::ZeroVector;
 	float ActiveAcceptance = 0.f;
 	bool bPendingYieldPath = false;
