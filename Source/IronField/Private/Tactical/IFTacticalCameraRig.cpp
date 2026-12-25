@@ -3,6 +3,7 @@
 #include "Tactical/IFTacticalCameraBoundsVolume.h"
 
 #include "Camera/CameraComponent.h"
+#include "Camera/CameraTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
@@ -279,6 +280,7 @@ void AIFTacticalCameraRig::SetMarqueeSelectionActive(bool bActive)
 void AIFTacticalCameraRig::FocusOnLocation(const FVector& WorldLocation)
 {
 	const FVector Clamped = ClampLocationToBounds(WorldLocation);
+	CurrentPanVelocity = FVector::ZeroVector;
 	FocusTargetLocation = FVector(Clamped.X, Clamped.Y, CurrentGroundZ);
 	bIsFocusing = true;
 }
@@ -296,6 +298,16 @@ void AIFTacticalCameraRig::SnapFocusToLocation(const FVector& WorldLocation)
 float AIFTacticalCameraRig::GetCurrentArmLength() const
 {
 	return IsValid(CameraBoom) ? CameraBoom->TargetArmLength : FMath::Lerp(MinArmLength, MaxArmLength, CurrentZoomAlpha);
+}
+
+bool AIFTacticalCameraRig::GetTacticalCameraView(FMinimalViewInfo& OutView) const
+{
+	if (!IsValid(TacticalCamera))
+	{
+		return false;
+	}
+	TacticalCamera->GetCameraView(0.f, OutView);
+	return true;
 }
 
 void AIFTacticalCameraRig::GetResolvedArenaBoundsXY(FVector2D& OutMin, FVector2D& OutMax) const
@@ -364,9 +376,9 @@ void AIFTacticalCameraRig::Tick(float DeltaSeconds)
 	}
 
 	FVector NewLocation = GetActorLocation();
-	const FVector2D EdgePanInput = PollEdgeScrollInput();
+	const FVector2D EdgePanInput = bIsFocusing ? FVector2D::ZeroVector : PollEdgeScrollInput();
 	const FVector2D CombinedPanInput = (!ActivePanInput.IsNearlyZero() ? ActivePanInput : EdgePanInput).GetClampedToMaxSize(1.f);
-	if (!CombinedPanInput.IsNearlyZero())
+	if (!ActivePanInput.IsNearlyZero())
 	{
 		bIsFocusing = false;
 	}

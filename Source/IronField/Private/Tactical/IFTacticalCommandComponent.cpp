@@ -343,7 +343,7 @@ void UIFTacticalCommandComponent::EnterTacticalMode()
 
 	const float StartDilation = UGameplayStatics::GetGlobalTimeDilation(this);
 	const float TargetDilation = FMath::Clamp(TacticalTimeDilation, 0.1f, 1.f);
-	Rig->ActivateTacticalCamera(PlayerChar, PC->GetControlRotation().Yaw, TargetDilation, TimeDilationRampSeconds, PC);
+	Rig->ActivateTacticalCamera(PlayerChar, DefaultTacticalYawDegrees, TargetDilation, TimeDilationRampSeconds, PC);
 	SyncOrderMarkerTimeDilation(TargetDilation);
 
 	const float CompensatedBlendIn = ComputeDilatedBlendTime(CameraBlendInSeconds, StartDilation, TargetDilation);

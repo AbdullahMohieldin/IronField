@@ -46,6 +46,7 @@ public:
 
 	bool IsTacticalCameraActive() const { return bIsTacticalActive; }
 	float GetCurrentArmLength() const;
+	bool GetTacticalCameraView(struct FMinimalViewInfo& OutView) const;
 	void GetResolvedArenaBoundsXY(FVector2D& OutMin, FVector2D& OutMax) const;
 
 	/** Resolves world XY playable bounds identically to this rig (CameraBoundsVolume -> NavMeshBounds -> Fallback). */
@@ -122,7 +123,7 @@ protected:
 	float EdgeScrollMarginPixels = 18.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
-	float FocusInterpSpeed = 10.f;
+	float FocusInterpSpeed = 6.5f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera|Movement", meta = (ClampMin = "1.0"))
 	float PanAccelerationInterpSpeed = 15.f;

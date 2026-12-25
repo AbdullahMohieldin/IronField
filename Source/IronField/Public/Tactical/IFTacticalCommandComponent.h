@@ -123,6 +123,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera", meta = (ClampMin = "0.0"))
 	float CameraBlendOutSeconds = 0.30f;
 
+	/** Initial yaw when entering Tactical Mode (90 = North-Up aligned 1:1 with the minimap). */
+	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera")
+	float DefaultTacticalYawDegrees = 90.f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Tactical|Camera")
 	TSubclassOf<AIFTacticalCameraRig> TacticalCameraRigClass;
 

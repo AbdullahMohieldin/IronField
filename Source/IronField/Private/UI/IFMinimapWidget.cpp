@@ -2,6 +2,7 @@
 
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "Blueprint/WidgetTree.h"
+#include "Camera/CameraTypes.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFTerritory.h"
 #include "Character/IFBaseCharacter.h"
@@ -210,6 +211,15 @@ FVector2D UIFMinimapCanvasWidget::WorldToMinimapUV(const FVector& WorldLocation)
 	return FVector2D(U, V);
 }
 
+FVector2D UIFMinimapCanvasWidget::WorldToMinimapPixelUnclamped(const FVector& WorldLocation, const FVector2D& CanvasSize) const
+{
+	const float SpanX = FMath::Max(1.f, ArenaBoundsMax.X - ArenaBoundsMin.X);
+	const float SpanY = FMath::Max(1.f, ArenaBoundsMax.Y - ArenaBoundsMin.Y);
+	const float RawU = 1.f - ((static_cast<float>(WorldLocation.X) - ArenaBoundsMin.X) / SpanX);
+	const float RawV = 1.f - ((static_cast<float>(WorldLocation.Y) - ArenaBoundsMin.Y) / SpanY);
+	return FVector2D(RawU * CanvasSize.X, RawV * CanvasSize.Y);
+}
+
 FVector UIFMinimapCanvasWidget::MinimapUVToWorld(const FVector2D& UV) const
 {
 	const float ClampedU = FMath::Clamp(static_cast<float>(UV.X), 0.f, 1.f);
@@ -396,27 +406,6 @@ void UIFMinimapCanvasWidget::RefreshMapSnapshot()
 		bHasHeroBlip = true;
 		HeroUV = WorldToMinimapUV(LocalPawn->GetActorLocation());
 		HeroYawDeg = static_cast<float>(LocalPawn->GetActorRotation().Yaw);
-	}
-
-	// Update camera viewport indicator when Tactical Mode is active.
-	bCameraViewportActive = false;
-	if (const UIFTacticalCommandComponent* const Tactical = GetTacticalComponent(); IsValid(Tactical) && Tactical->IsTacticalModeActive())
-	{
-		if (const AIFTacticalCameraRig* const Rig = Tactical->GetTacticalCameraRig(); IsValid(Rig))
-		{
-			bCameraViewportActive = true;
-			CameraCenterUV = WorldToMinimapUV(Rig->GetActorLocation());
-			CameraYawDeg = static_cast<float>(Rig->GetActorRotation().Yaw);
-
-			const float ArmLen = FMath::Max(1000.f, Rig->GetCurrentArmLength());
-			const float SpanX = FMath::Max(1.f, ArenaBoundsMax.X - ArenaBoundsMin.X);
-			const float SpanY = FMath::Max(1.f, ArenaBoundsMax.Y - ArenaBoundsMin.Y);
-			const float HalfWorldW = ArmLen * 0.50f;
-			const float HalfWorldH = ArmLen * 0.30f;
-			CameraHalfExtentUV = FVector2D(
-				FMath::Clamp(HalfWorldW / SpanX, 0.03f, 0.28f),
-				FMath::Clamp(HalfWorldH / SpanY, 0.025f, 0.22f));
-		}
 	}
 }
 
@@ -716,66 +705,73 @@ int32 UIFMinimapCanvasWidget::NativePaint(
 			Alert.bIsCritical ? FLinearColor(1.0f, 0.22f, 0.22f, 1.f) : FLinearColor(1.0f, 0.65f, 0.22f, 1.f));
 	}
 
-	// 7. Tactical Camera viewport rectangle (thin, clipped strictly inside map edges)
+	// 7. Tactical Camera viewport frustum trapezoid (live 60 FPS projection, clipped strictly inside map edges)
 	const int32 CamLayer = AlertLayer + 2;
-	if (bCameraViewportActive)
+	if (const UIFTacticalCommandComponent* const Tactical = GetTacticalComponent(); IsValid(Tactical) && Tactical->IsTacticalModeActive())
 	{
-		const FVector2D Center(CameraCenterUV.X * Size.X, CameraCenterUV.Y * Size.Y);
-		const float HalfW = CameraHalfExtentUV.X * Size.X;
-		const float HalfH = CameraHalfExtentUV.Y * Size.Y;
-
-		// Non-mirrored UE top-down: +X left (-U), +Y top (-V)
-		const float YawRad = FMath::DegreesToRadians(CameraYawDeg);
-		const FVector2D Forward2D(-FMath::Cos(YawRad), -FMath::Sin(YawRad));
-		const FVector2D Right2D(-Forward2D.Y, Forward2D.X);
-
-		TArray<FVector2D> CamPoly;
-		CamPoly.Reserve(5);
-		CamPoly.Add(Center + Forward2D * HalfH - Right2D * HalfW);
-		CamPoly.Add(Center + Forward2D * HalfH + Right2D * HalfW);
-		CamPoly.Add(Center - Forward2D * HalfH + Right2D * HalfW);
-		CamPoly.Add(Center - Forward2D * HalfH - Right2D * HalfW);
-
-		const FVector2D ClipMin(1.5f, 1.5f);
-		const FVector2D ClipMax(Size.X - 1.5f, Size.Y - 1.5f);
-		ClipPolygonToRect(CamPoly, ClipMin, ClipMax);
-
-		if (CamPoly.Num() >= 3)
+		if (const AIFTacticalCameraRig* const Rig = Tactical->GetTacticalCameraRig(); IsValid(Rig))
 		{
-			const FVector2D FirstPt = CamPoly[0];
-			CamPoly.Add(FirstPt);
-			FSlateDrawElement::MakeLines(
-				OutDrawElements,
-				CamLayer,
-				AllottedGeometry.ToPaintGeometry(),
-				CamPoly,
-				ESlateDrawEffect::None,
-				FLinearColor(0.95f, 0.98f, 1.0f, 0.85f),
-				true,
-				1.0f);
-		}
+			FMinimalViewInfo CamView;
+			if (Rig->GetTacticalCameraView(CamView))
+			{
+				float AspectRatio = 16.f / 9.f;
+				if (const APlayerController* const PC = GetOwningPlayer())
+				{
+					int32 VPW = 0;
+					int32 VPH = 0;
+					PC->GetViewportSize(VPW, VPH);
+					if (VPW > 0 && VPH > 0)
+					{
+						AspectRatio = static_cast<float>(VPW) / static_cast<float>(VPH);
+					}
+				}
 
-		// Tiny forward direction tick, only if strictly inside map bounds
-		const FVector2D TickStart = Center + Forward2D * HalfH;
-		const FVector2D TickEnd = Center + Forward2D * (HalfH + 3.f);
-		auto IsInsideClip = [&](const FVector2D& P)
-		{
-			return P.X >= ClipMin.X && P.X <= ClipMax.X && P.Y >= ClipMin.Y && P.Y <= ClipMax.Y;
-		};
-		if (IsInsideClip(TickStart) && IsInsideClip(TickEnd))
-		{
-			TArray<FVector2D> ForwardTick;
-			ForwardTick.Add(TickStart);
-			ForwardTick.Add(TickEnd);
-			FSlateDrawElement::MakeLines(
-				OutDrawElements,
-				CamLayer,
-				AllottedGeometry.ToPaintGeometry(),
-				ForwardTick,
-				ESlateDrawEffect::None,
-				FLinearColor(0.35f, 0.85f, 1.0f, 0.90f),
-				true,
-				1.0f);
+				const FRotationMatrix RotMat(CamView.Rotation);
+				const FVector Forward = RotMat.GetUnitAxis(EAxis::X);
+				const FVector Right = RotMat.GetUnitAxis(EAxis::Y);
+				const FVector Up = RotMat.GetUnitAxis(EAxis::Z);
+				const float TanHalfH = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(CamView.FOV, 20.f, 140.f) * 0.5f));
+				const float TanHalfV = TanHalfH / FMath::Max(0.5f, AspectRatio);
+
+				const FVector CornerDirs[4] = {
+					(Forward - Right * TanHalfH + Up * TanHalfV).GetSafeNormal(),
+					(Forward + Right * TanHalfH + Up * TanHalfV).GetSafeNormal(),
+					(Forward + Right * TanHalfH - Up * TanHalfV).GetSafeNormal(),
+					(Forward - Right * TanHalfH - Up * TanHalfV).GetSafeNormal()
+				};
+
+				const float GroundZ = static_cast<float>(Rig->GetActorLocation().Z);
+				const float CamZ = static_cast<float>(CamView.Location.Z);
+
+				TArray<FVector2D> CamPoly;
+				CamPoly.Reserve(5);
+				for (const FVector& Dir : CornerDirs)
+				{
+					const float Denom = FMath::Min(-0.08f, static_cast<float>(Dir.Z));
+					const float Dist = FMath::Clamp((GroundZ - CamZ) / Denom, 100.f, 22000.f);
+					const FVector HitWorld = CamView.Location + Dir * Dist;
+					CamPoly.Add(WorldToMinimapPixelUnclamped(HitWorld, Size));
+				}
+
+				const FVector2D ClipMin(1.5f, 1.5f);
+				const FVector2D ClipMax(Size.X - 1.5f, Size.Y - 1.5f);
+				ClipPolygonToRect(CamPoly, ClipMin, ClipMax);
+
+				if (CamPoly.Num() >= 3)
+				{
+					const FVector2D FirstPt = CamPoly[0];
+					CamPoly.Add(FirstPt);
+					FSlateDrawElement::MakeLines(
+						OutDrawElements,
+						CamLayer,
+						AllottedGeometry.ToPaintGeometry(),
+						CamPoly,
+						ESlateDrawEffect::None,
+						FLinearColor(0.95f, 0.98f, 1.0f, 0.88f),
+						true,
+						1.0f);
+				}
+			}
 		}
 	}
 
@@ -838,7 +834,7 @@ FReply UIFMinimapCanvasWidget::NativeOnMouseMove(const FGeometry& InGeometry, co
 	{
 		if (InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 		{
-			FocusCameraFromGeometry(InGeometry, InMouseEvent.GetScreenSpacePosition(), true);
+			FocusCameraFromGeometry(InGeometry, InMouseEvent.GetScreenSpacePosition(), false);
 			return FReply::Handled();
 		}
 		bIsDraggingCamera = false;

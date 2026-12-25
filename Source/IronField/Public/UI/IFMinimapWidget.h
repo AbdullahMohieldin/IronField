@@ -113,6 +113,7 @@ private:
 	void RefreshBackgroundBrush();
 	static void ClipPolygonToRect(TArray<FVector2D>& Poly, const FVector2D& RectMin, const FVector2D& RectMax);
 	void ResolveArenaBounds();
+	FVector2D WorldToMinimapPixelUnclamped(const FVector& WorldLocation, const FVector2D& CanvasSize) const;
 	void FocusCameraFromGeometry(const FGeometry& Geometry, const FVector2D& ScreenSpacePos, bool bSnapImmediate);
 	FVector2D ScreenPosToClampedUV(const FGeometry& Geometry, const FVector2D& ScreenSpacePos) const;
 	UIFTacticalCommandComponent* GetTacticalComponent() const;
@@ -135,11 +136,6 @@ private:
 	bool bHasHeroBlip = false;
 	FVector2D HeroUV = FVector2D(0.5f, 0.5f);
 	float HeroYawDeg = 0.f;
-
-	bool bCameraViewportActive = false;
-	FVector2D CameraCenterUV = FVector2D(0.5f, 0.5f);
-	FVector2D CameraHalfExtentUV = FVector2D(0.10f, 0.08f);
-	float CameraYawDeg = 0.f;
 
 	bool bIsDraggingCamera = false;
 };
