@@ -71,6 +71,13 @@ void UIFBuildPaletteWidget::NativeDestruct()
 	{
 		SiegeTabButton->OnClicked.RemoveDynamic(this, &UIFBuildPaletteWidget::HandleSiegeTabClicked);
 	}
+	for (const TObjectPtr<UIFBuildCardWidget>& Card : SpawnedCards)
+	{
+		if (IsValid(Card))
+		{
+			Card->OnCardClicked.Unbind();
+		}
+	}
 	Super::NativeDestruct();
 }
 
@@ -110,6 +117,13 @@ void UIFBuildPaletteWidget::PopulateFromBuildables(
 		return;
 	}
 
+	for (const TObjectPtr<UIFBuildCardWidget>& Card : SpawnedCards)
+	{
+		if (IsValid(Card))
+		{
+			Card->OnCardClicked.Unbind();
+		}
+	}
 	SpawnedCards.Reset();
 	PopulatedAssets.Reset();
 

@@ -99,6 +99,11 @@ void AIFProjectile::BeginPlay()
 
 void AIFProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (IsValid(CollisionSphere))
+	{
+		CollisionSphere->OnComponentBeginOverlap.RemoveDynamic(this, &AIFProjectile::HandleSphereOverlap);
+		CollisionSphere->OnComponentHit.RemoveDynamic(this, &AIFProjectile::HandleSphereHit);
+	}
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(LifeSpanTimerHandle);

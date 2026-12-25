@@ -132,6 +132,23 @@ void UIFTacticalHUDWidget::NativeDestruct()
 			Economy->OnResourceBalanceChanged.RemoveDynamic(this, &UIFTacticalHUDWidget::HandleResourceBalanceChanged);
 		}
 	}
+	if (IsValid(BuildPaletteWidget))
+	{
+		BuildPaletteWidget->OnStructureSelected.Unbind();
+	}
+	if (IsValid(SquadCommandBarWidget))
+	{
+		SquadCommandBarWidget->OnFormationRequested.Unbind();
+		SquadCommandBarWidget->OnBuildPaletteRequested.Unbind();
+	}
+	if (IsValid(StructureActionBarWidget))
+	{
+		StructureActionBarWidget->OnMoveRequested.Unbind();
+		StructureActionBarWidget->OnDemolishRequested.Unbind();
+		StructureActionBarWidget->OnRepairRequested.Unbind();
+		StructureActionBarWidget->OnToggleGateRequested.Unbind();
+		StructureActionBarWidget->OnRecruitUnitRequested.Unbind();
+	}
 	HideOrderToast();
 	UnbindFromBuildingComponent();
 	UnbindFromTacticalComponent();
@@ -176,6 +193,7 @@ void UIFTacticalHUDWidget::UnbindFromTacticalComponent()
 	if (bIsMarqueeActive)
 	{
 		bIsMarqueeActive = false;
+		ForceVolatile(false);
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 	if (UIFTacticalCommandComponent* const Tactical = BoundTacticalComponent.Get())
@@ -260,6 +278,12 @@ void UIFTacticalHUDWidget::RefreshTacticalAndPromptVisibility(bool bTacticalActi
 	else
 	{
 		HideOrderToast();
+		if (bIsMarqueeActive)
+		{
+			bIsMarqueeActive = false;
+			ForceVolatile(false);
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
 	}
 }
 
@@ -735,8 +759,14 @@ void UIFTacticalHUDWidget::SetMarqueeSelectionRect(
 	const FLinearColor& InBorderColor,
 	float InBorderThickness)
 {
-	const bool bChanged = (bIsMarqueeActive != bInActive)
-		|| (bInActive && (!MarqueeStartScreenPos.Equals(InStartScreenPos, 0.25f)
+	const float ClampedThickness = FMath::Max(0.5f, InBorderThickness);
+	const bool bActiveChanged = (bIsMarqueeActive != bInActive);
+	const bool bVisualChanged = !MarqueeFillColor.Equals(InFillColor, 0.001f)
+		|| !MarqueeBorderColor.Equals(InBorderColor, 0.001f)
+		|| !FMath::IsNearlyEqual(MarqueeBorderThickness, ClampedThickness, 0.01f);
+	const bool bChanged = bActiveChanged
+		|| (bInActive && (bVisualChanged
+			|| !MarqueeStartScreenPos.Equals(InStartScreenPos, 0.25f)
 			|| !MarqueeCurrentScreenPos.Equals(InCurrentScreenPos, 0.25f)));
 
 	bIsMarqueeActive = bInActive;
@@ -744,7 +774,12 @@ void UIFTacticalHUDWidget::SetMarqueeSelectionRect(
 	MarqueeCurrentScreenPos = InCurrentScreenPos;
 	MarqueeFillColor = InFillColor;
 	MarqueeBorderColor = InBorderColor;
-	MarqueeBorderThickness = FMath::Max(0.5f, InBorderThickness);
+	MarqueeBorderThickness = ClampedThickness;
+
+	if (bActiveChanged)
+	{
+		ForceVolatile(bInActive);
+	}
 
 	if (bChanged)
 	{
@@ -774,9 +809,21 @@ int32 UIFTacticalHUDWidget::NativePaint(
 		return OutLayerId;
 	}
 
-	const float ViewportScale = UWidgetLayoutLibrary::GetViewportScale(this);
-	const FVector2D LocalStart = ViewportPixelToWidgetLocal(MarqueeStartScreenPos, ViewportScale);
-	const FVector2D LocalCurrent = ViewportPixelToWidgetLocal(MarqueeCurrentScreenPos, ViewportScale);
+	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+	const FVector2D ViewportPixelSize = UWidgetLayoutLibrary::GetViewportSize(this);
+	const float FallbackScale = UWidgetLayoutLibrary::GetViewportScale(this);
+	const float EffectiveScaleX = (ViewportPixelSize.X > 1.f && LocalSize.X > 1.f)
+		? static_cast<float>(ViewportPixelSize.X / LocalSize.X)
+		: FallbackScale;
+	const float EffectiveScaleY = (ViewportPixelSize.Y > 1.f && LocalSize.Y > 1.f)
+		? static_cast<float>(ViewportPixelSize.Y / LocalSize.Y)
+		: FallbackScale;
+	const FVector2D LocalStart(
+		ViewportPixelToWidgetLocal(MarqueeStartScreenPos, EffectiveScaleX).X,
+		ViewportPixelToWidgetLocal(MarqueeStartScreenPos, EffectiveScaleY).Y);
+	const FVector2D LocalCurrent(
+		ViewportPixelToWidgetLocal(MarqueeCurrentScreenPos, EffectiveScaleX).X,
+		ViewportPixelToWidgetLocal(MarqueeCurrentScreenPos, EffectiveScaleY).Y);
 
 	const float MinX = FMath::Min(LocalStart.X, LocalCurrent.X);
 	const float MinY = FMath::Min(LocalStart.Y, LocalCurrent.Y);
@@ -788,6 +835,10 @@ int32 UIFTacticalHUDWidget::NativePaint(
 	}
 
 	const FSlateBrush* const WhiteBrush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
+	if (!WhiteBrush)
+	{
+		return OutLayerId;
+	}
 	const FVector2D BoxTopLeft(MinX, MinY);
 	const FVector2D BoxSize(Width, Height);
 	const int32 FillLayer = OutLayerId + 10;
@@ -802,12 +853,14 @@ int32 UIFTacticalHUDWidget::NativePaint(
 		MarqueeFillColor);
 
 	const float T = FMath::Max(0.5f, MarqueeBorderThickness);
+	const float EdgeWidth = FMath::Min(T, FMath::Max(Width, 0.5f));
+	const float EdgeHeight = FMath::Min(T, FMath::Max(Height, 0.5f));
 
 	// Top
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		BorderLayer,
-		AllottedGeometry.ToPaintGeometry(FVector2D(Width, T), FSlateLayoutTransform(BoxTopLeft)),
+		AllottedGeometry.ToPaintGeometry(FVector2D(Width, EdgeHeight), FSlateLayoutTransform(BoxTopLeft)),
 		WhiteBrush,
 		ESlateDrawEffect::None,
 		MarqueeBorderColor);
@@ -815,7 +868,7 @@ int32 UIFTacticalHUDWidget::NativePaint(
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		BorderLayer,
-		AllottedGeometry.ToPaintGeometry(FVector2D(Width, T), FSlateLayoutTransform(FVector2D(MinX, MinY + Height - T))),
+		AllottedGeometry.ToPaintGeometry(FVector2D(Width, EdgeHeight), FSlateLayoutTransform(FVector2D(MinX, MinY + FMath::Max(0.f, Height - EdgeHeight)))),
 		WhiteBrush,
 		ESlateDrawEffect::None,
 		MarqueeBorderColor);
@@ -823,7 +876,7 @@ int32 UIFTacticalHUDWidget::NativePaint(
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		BorderLayer,
-		AllottedGeometry.ToPaintGeometry(FVector2D(T, Height), FSlateLayoutTransform(BoxTopLeft)),
+		AllottedGeometry.ToPaintGeometry(FVector2D(EdgeWidth, Height), FSlateLayoutTransform(BoxTopLeft)),
 		WhiteBrush,
 		ESlateDrawEffect::None,
 		MarqueeBorderColor);
@@ -831,7 +884,7 @@ int32 UIFTacticalHUDWidget::NativePaint(
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
 		BorderLayer,
-		AllottedGeometry.ToPaintGeometry(FVector2D(T, Height), FSlateLayoutTransform(FVector2D(MinX + Width - T, MinY))),
+		AllottedGeometry.ToPaintGeometry(FVector2D(EdgeWidth, Height), FSlateLayoutTransform(FVector2D(MinX + FMath::Max(0.f, Width - EdgeWidth), MinY))),
 		WhiteBrush,
 		ESlateDrawEffect::None,
 		MarqueeBorderColor);

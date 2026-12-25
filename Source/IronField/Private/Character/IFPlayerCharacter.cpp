@@ -726,8 +726,9 @@ void AIFPlayerCharacter::RefreshInteractionPrompt()
 	UpdateInteractionPromptTimer();
 
 	AActor* const Nearest = GetNearestInteractable();
-	const FText PromptText = IsValid(Nearest)
-		? Cast<IIFInteractable>(Nearest)->GetInteractPromptText(this)
+	IIFInteractable* const Interactable = IsValid(Nearest) ? Cast<IIFInteractable>(Nearest) : nullptr;
+	const FText PromptText = (Interactable != nullptr)
+		? Interactable->GetInteractPromptText(this)
 		: FText::GetEmpty();
 
 	if (!PromptText.EqualTo(LastDisplayedPromptText))
@@ -785,10 +786,13 @@ void AIFPlayerCharacter::HandleInteract()
 		return;
 	}
 
-	if (AActor* const Nearest = GetNearestInteractable())
+	if (AActor* const Nearest = GetNearestInteractable(); IsValid(Nearest))
 	{
-		Cast<IIFInteractable>(Nearest)->Interact(this);
-		RefreshInteractionPrompt();
+		if (IIFInteractable* const Interactable = Cast<IIFInteractable>(Nearest))
+		{
+			Interactable->Interact(this);
+			RefreshInteractionPrompt();
+		}
 	}
 }
 

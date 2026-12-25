@@ -326,7 +326,6 @@ private:
 	void UnbindStructureDestroyed(AIFStructure* Structure);
 	void PruneInvalidUnits();
 	void UpdateHUDMarqueeRect(bool bActive);
-	void UpdateHUDFormationPreview(bool bActive);
 	void BroadcastSelectionCount();
 
 	bool IsSelectModifierDown() const;
