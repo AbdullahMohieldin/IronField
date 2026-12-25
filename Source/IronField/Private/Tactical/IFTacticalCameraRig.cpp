@@ -376,9 +376,9 @@ void AIFTacticalCameraRig::Tick(float DeltaSeconds)
 	}
 
 	FVector NewLocation = GetActorLocation();
-	const FVector2D EdgePanInput = bIsFocusing ? FVector2D::ZeroVector : PollEdgeScrollInput();
+	const FVector2D EdgePanInput = PollEdgeScrollInput();
 	const FVector2D CombinedPanInput = (!ActivePanInput.IsNearlyZero() ? ActivePanInput : EdgePanInput).GetClampedToMaxSize(1.f);
-	if (!ActivePanInput.IsNearlyZero())
+	if (!CombinedPanInput.IsNearlyZero())
 	{
 		bIsFocusing = false;
 	}

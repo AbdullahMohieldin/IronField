@@ -54,7 +54,7 @@ public:
 	void SetActiveAlerts(const TArray<FIFMinimapAttackAlert>& InAlerts);
 	void RefreshMapSnapshot();
 
-	/** Converts a world XY position to normalized [0..1] minimap UV (+X right, +Y up). */
+	/** Converts a world XY position to normalized [0..1] minimap UV (+X left/-U, +Y top/-V, matching top-down capture). */
 	FVector2D WorldToMinimapUV(const FVector& WorldLocation) const;
 
 	/** Converts a normalized [0..1] minimap UV back to world XY (Z=0). */
