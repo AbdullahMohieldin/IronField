@@ -1,6 +1,6 @@
 #include "AI/IFUnitAIController.h"
 
-#include "AI/IFAIDeveloperSettings.h"
+#include "AI/IFAISettings.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFCommanderAIController.h"
 #include "AI/IFNavAreas.h"
@@ -46,7 +46,7 @@ const FIFUnitAITuningConfig& AIFUnitAIController::GetAITuning() const
 
 float AIFUnitAIController::GetIdleIntervalSeconds() const
 {
-	if (const UIFAIDeveloperSettings* const Settings = UIFAIDeveloperSettings::Get())
+	if (const UIFAISettings* const Settings = UIFAISettings::Get())
 	{
 		return FMath::Max(0.05f, Settings->IdleTickInterval);
 	}
@@ -55,7 +55,7 @@ float AIFUnitAIController::GetIdleIntervalSeconds() const
 
 float AIFUnitAIController::GetCombatIntervalSeconds() const
 {
-	if (const UIFAIDeveloperSettings* const Settings = UIFAIDeveloperSettings::Get())
+	if (const UIFAISettings* const Settings = UIFAISettings::Get())
 	{
 		return FMath::Max(0.05f, Settings->CombatTickInterval);
 	}
@@ -172,6 +172,13 @@ void AIFUnitAIController::ReceiveOrder(const FIFTacticalOrder& Order)
 		break;
 
 	case EIFOrderType::AttackMove:
+		if (Order.Source == EIFTacticalOrderSource::AICommander
+			&& FSMState == EIFUnitFSMState::EngageTarget
+			&& UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), CurrentTarget.Get())
+			&& FVector::Dist2D(CurrentTarget->GetActorLocation(), Order.TargetLocation) <= 900.f)
+		{
+			break;
+		}
 		Unit->DetachFromSiegeCrew();
 		EnterMoveToSlot(Order.TargetLocation, Order.FacingYaw, Order.CohesiveMarchSpeed, true, true, false);
 		break;
@@ -542,6 +549,15 @@ void AIFUnitAIController::EnterMoveToSlot(
 	{
 		return;
 	}
+	if (FSMState == EIFUnitFSMState::MoveToSlot
+		&& bAttackMove == bIsAttackMove
+		&& bReturningToPost == bIsReturning
+		&& FVector::Dist2D(AssignedSlot, Destination) <= 60.f)
+	{
+		AssignedSlot = Destination;
+		TargetFacingYaw = FRotator::NormalizeAxis(FacingYaw);
+		return;
+	}
 	FollowLeader.Reset();
 	bExplicitAttackOrder = false;
 	AssignedSlot = Destination;
@@ -568,6 +584,12 @@ void AIFUnitAIController::EnterFollowLeader(AActor* LeaderActor, const FVector& 
 {
 	AIFUnitCharacter* const Unit = GetUnit();
 	if (!IsValid(Unit) || Unit->IsDead() || !IsValid(LeaderActor))
+	{
+		return;
+	}
+	if (FSMState == EIFUnitFSMState::FollowLeader
+		&& FollowLeader.Get() == LeaderActor
+		&& FollowLocalOffset.Equals(LocalOffset, 15.f))
 	{
 		return;
 	}
@@ -778,6 +800,7 @@ void AIFUnitAIController::ApplyPathResult(uint32 QueryId, ENavigationQueryResult
 
 	Path->EnableRecalculationOnInvalidation(false);
 	ActiveMoveRequestId = FAIRequestID::InvalidRequest;
+	ActivePathStartLocation = IsValid(GetUnit()) ? GetUnit()->GetCrowdAgentLocation() : FVector::ZeroVector;
 	ActiveGoalLocation = PendingMoveRequest.GetGoalLocation();
 	ActiveAcceptance = PendingMoveRequest.GetAcceptanceRadius();
 	bActiveYieldPath = bPendingYieldPath;
@@ -820,6 +843,20 @@ void AIFUnitAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFol
 	GetPathFollowingComponent()->SetComponentTickEnabled(false);
 	if (PendingPathQueryId == INVALID_NAVQUERYID)
 	{
+		if (Result.IsSuccess() && bActivePartialPath && !bActiveYieldPath && TravelGoal.IsSet())
+		{
+			if (const AIFUnitCharacter* const Unit = GetUnit(); IsValid(Unit))
+			{
+				const float StartDist = FVector::Dist2D(ActivePathStartLocation, ActiveGoalLocation);
+				const float EndDist = FVector::Dist2D(Unit->GetCrowdAgentLocation(), ActiveGoalLocation);
+				if ((StartDist - EndDist) > 100.f)
+				{
+					SubmitPath(TravelGoal.GetValue());
+					return;
+				}
+			}
+		}
+
 		const bool bArrived = Result.IsSuccess() && !bActivePartialPath && IsAtDestination(ActiveGoalLocation, ActiveAcceptance + 2.f);
 		const bool bBlocked = Result.Code == EPathFollowingResult::Blocked || (Result.IsSuccess() && !bActivePartialPath && !bArrived);
 		FinishTravel(bArrived, bActiveYieldPath, bBlocked, ActiveNavRevision);
@@ -876,9 +913,10 @@ void AIFUnitAIController::FinishTravel(bool bArrived, bool bYieldPath, bool bBlo
 	ReleaseGateClaim();
 	GateCrossings.Reset();
 	NextGateIndex = 0;
-	if (bArrived && FSMState != EIFUnitFSMState::EngageTarget)
+	if (bArrived)
 	{
 		TravelGoal.Reset();
+		bWaitingForNav = false;
 		if (UWorld* const World = GetWorld())
 		{
 			World->GetTimerManager().ClearTimer(TravelTimerHandle);
@@ -888,6 +926,17 @@ void AIFUnitAIController::FinishTravel(bool bArrived, bool bYieldPath, bool bBlo
 			SavedPostLocation = GetUnit()->GetCrowdAgentLocation();
 			SavedPostFacingYaw = bReturningToPost ? SavedPostFacingYaw : TargetFacingYaw;
 			EnterIdleGuard();
+		}
+		else if (FSMState == EIFUnitFSMState::EngageTarget)
+		{
+			AIFUnitCharacter* const Unit = GetUnit();
+			AActor* const Target = CurrentTarget.Get();
+			if (IsValid(Unit) && UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target)
+				&& Unit->IsTargetWithinAttackRange(Target, bAtAttackPosition)
+				&& (!Unit->IsRangedUnit() || Unit->HasLineOfSightToTarget(Target)))
+			{
+				AttackFromPosition(*Unit, *Target);
+			}
 		}
 		return;
 	}
@@ -1222,6 +1271,7 @@ void AIFUnitAIController::OnCombatTimer()
 	}
 	if (!UIFCombatantRegistrySubsystem::IsValidHostileTarget(GetGenericTeamId(), Target))
 	{
+		LeaveAttackPosition();
 		AActor* Next = nullptr;
 		bool bFound = false;
 		if (bExplicitAttackOrder && IsValid(Registry))
@@ -1386,7 +1436,7 @@ void AIFUnitAIController::AttackFromPosition(AIFUnitCharacter& Unit, AActor& Tar
 	const AIFStructure* Structure = Cast<AIFStructure>(&Target);
 	const AIFSiegeEngine* SiegeTarget = Cast<AIFSiegeEngine>(&Target);
 	const FVector Point = Structure
-		? Structure->GetClosestSurfacePoint(Unit.GetActorLocation())
+		? (Unit.IsRangedUnit() ? Structure->GetProjectileAimPoint(Unit.GetRangedMuzzleLocation()) : Structure->GetClosestSurfacePoint(Unit.GetActorLocation()))
 		: (SiegeTarget ? SiegeTarget->GetClosestSurfacePoint2D(Unit.GetActorLocation()) : Target.GetActorLocation());
 	const FVector Direction = (Point - Unit.GetActorLocation()).GetSafeNormal2D();
 	if (Direction.IsNearlyZero())
@@ -1506,16 +1556,20 @@ void AIFUnitAIController::IssueApproachMove(AActor& Target, AIFUnitCharacter& Un
 {
 	const FIFUnitAITuningConfig& Tuning = Unit.GetAITuningConfig();
 	const FVector TargetLocation = Target.GetActorLocation();
+	const bool bHasActiveApproach = ActiveMoveRequestId.IsValid() || PendingPathQueryId != INVALID_NAVQUERYID || bWaitingForNav;
 	if (bWaitingForGateTraffic || ClaimedGate.IsValid()
-		|| (LastApproachTargetLocation.IsSet() && TargetLocation.Equals(LastApproachTargetLocation.GetValue(), Tuning.ApproachRepathDistance)))
+		|| (bHasActiveApproach && LastApproachTargetLocation.IsSet() && TargetLocation.Equals(LastApproachTargetLocation.GetValue(), Tuning.ApproachRepathDistance)))
 	{
 		return;
 	}
+	const bool bStoppedAtSameTarget = !bHasActiveApproach && LastApproachTargetLocation.IsSet()
+		&& TargetLocation.Equals(LastApproachTargetLocation.GetValue(), Tuning.ApproachRepathDistance);
 	const AIFStructure* Structure = Cast<AIFStructure>(&Target);
 	const AIFSiegeEngine* SiegeTarget = Cast<AIFSiegeEngine>(&Target);
 	FVector Approach = Structure
 		? Structure->GetClosestSurfacePoint(Unit.GetActorLocation())
 		: (SiegeTarget ? SiegeTarget->GetClosestSurfacePoint2D(Unit.GetActorLocation()) : TargetLocation);
+	float AcceptanceRadius = Tuning.TravelAcceptance;
 	if (Unit.IsRangedUnit())
 	{
 		const bool bTooClose = Unit.IsTargetTooCloseForAttack(&Target);
@@ -1542,13 +1596,35 @@ void AIFUnitAIController::IssueApproachMove(AActor& Target, AIFUnitCharacter& Un
 		}
 		Approach.Z = Unit.GetCrowdAgentLocation().Z;
 	}
-	else if (UIFUnitCrowdSubsystem* Navigation = GetCrowdSubsystem())
+	else
 	{
-		Approach = Navigation->ReserveMeleeApproach(Unit, Target);
+		UIFUnitCrowdSubsystem* Navigation = GetCrowdSubsystem();
+		if (bStoppedAtSameTarget)
+		{
+			if (IsValid(Navigation))
+			{
+				Navigation->ReleaseMeleeApproach(&Unit, &Target);
+			}
+			FVector Outward = (Unit.GetCrowdAgentLocation() - Approach).GetSafeNormal2D();
+			if (Outward.IsNearlyZero())
+			{
+				Outward = -Unit.GetActorForwardVector().GetSafeNormal2D();
+			}
+			const float CloseStandoff = Unit.GetSimpleCollisionRadius()
+				+ ((Structure != nullptr || SiegeTarget != nullptr) ? 0.f : Target.GetSimpleCollisionRadius())
+				+ 6.f;
+			Approach = FVector(Approach.X + Outward.X * CloseStandoff, Approach.Y + Outward.Y * CloseStandoff, Unit.GetCrowdAgentLocation().Z);
+			AcceptanceRadius = 12.f;
+		}
+		else if (IsValid(Navigation))
+		{
+			Approach = Navigation->ReserveMeleeApproach(Unit, Target);
+			AcceptanceRadius = FMath::Min(Tuning.TravelAcceptance, 16.f);
+		}
 	}
 	LastApproachTargetLocation = TargetLocation;
 	RestoreMovementFacing();
-	SetTravelGoal({ Approach, Tuning.TravelAcceptance, false });
+	SetTravelGoal({ Approach, AcceptanceRadius, false });
 }
 
 void AIFUnitAIController::UpdateFollowHeading(const AActor* Leader)

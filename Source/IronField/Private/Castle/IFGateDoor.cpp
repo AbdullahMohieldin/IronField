@@ -145,6 +145,29 @@ const UBoxComponent* AIFGateDoor::GetDoorwayBox() const
 	return nullptr;
 }
 
+FVector AIFGateDoor::GetProjectileAimPoint(const FVector& FromLocation) const
+{
+	if (!bIsGateOpen)
+	{
+		if (const UBoxComponent* const Doorway = GetDoorwayBox(); IsValid(Doorway))
+		{
+			const FVector DoorCenter = Doorway->GetComponentLocation();
+			const FVector TargetPt(DoorCenter.X, DoorCenter.Y, FMath::Clamp(FromLocation.Z, DoorCenter.Z - 60.f, DoorCenter.Z + 80.f));
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(IFGateAimPoint), false);
+			FHitResult Hit;
+			for (UStaticMeshComponent* const Leaf : { LeftDoorMesh.Get(), RightDoorMesh.Get() })
+			{
+				if (IsValid(Leaf) && Leaf->IsCollisionEnabled() && Leaf->LineTraceComponent(Hit, FromLocation, TargetPt, Params))
+				{
+					return Hit.ImpactPoint + (TargetPt - FromLocation).GetSafeNormal() * 12.f;
+				}
+			}
+			return TargetPt;
+		}
+	}
+	return Super::GetProjectileAimPoint(FromLocation);
+}
+
 void AIFGateDoor::ToggleGateOpen()
 {
 	SetGateOpen(!bIsGateOpen);

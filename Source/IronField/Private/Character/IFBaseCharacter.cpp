@@ -57,7 +57,7 @@ AIFBaseCharacter::AIFBaseCharacter(const FObjectInitializer& ObjectInitializer)
 
 bool AIFBaseCharacter::IsDead() const
 {
-	return IsValid(HealthComponent) && HealthComponent->IsDead();
+	return bHasDied || (IsValid(HealthComponent) && HealthComponent->IsDead());
 }
 
 float AIFBaseCharacter::GetTeamMoveSpeedMultiplier() const

@@ -3,12 +3,14 @@
 #include "AI/Commander/IFCommanderBuildCatalog.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "Castle/IFStructure.h"
+#include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Castle/IFStructurePlacementService.h"
 #include "Castle/IFTerritory.h"
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
 #include "Core/IFGameMode.h"
+#include "Core/IFLog.h"
 #include "Economy/IFEconomyBonusZone.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
@@ -19,6 +21,28 @@ namespace
 	constexpr float GroundTraceHalfHeightCm = 900.f;
 	constexpr float ConnectorSnapRadiusCm = 130.f;
 	constexpr float BonusPadSnapRadiusCm = 110.f;
+	constexpr float ConnectorOccupancyProbeCm = 35.f;
+
+	FVector2D Rotate2DLocal(const FVector2D& Vec, float YawDegrees)
+	{
+		const float Rad = FMath::DegreesToRadians(YawDegrees);
+		const float C = FMath::Cos(Rad);
+		const float S = FMath::Sin(Rad);
+		return FVector2D(Vec.X * C - Vec.Y * S, Vec.X * S + Vec.Y * C);
+	}
+
+	bool IsPointInsideAnyBox2DLocal(const FVector2D& Point, TConstArrayView<FIFWorldCollisionBox> Boxes)
+	{
+		for (const FIFWorldCollisionBox& Box : Boxes)
+		{
+			const FVector2D Local = Rotate2DLocal(Point - FVector2D(Box.WorldCenter), -Box.WorldRotation.Yaw);
+			if (FMath::Abs(Local.X) <= Box.HalfExtent.X && FMath::Abs(Local.Y) <= Box.HalfExtent.Y)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	int32 YawToFreeYawIndex(float YawDegrees)
 	{
@@ -240,6 +264,12 @@ AIFStructure* FIFBasePlacementPlanner::TryPlaceStructure(
 	AIFStructure* const Placed = TryValidateAndPlaceCandidates(World, Snapshot.TeamId, StructureData, Candidates, OutInvalidReason);
 	if (!IsValid(Placed) && OutInvalidReason != EIFPlacementInvalidReason::InsufficientResources)
 	{
+		UE_LOG(LogIFCommander, Log, TEXT("[%.1fs] Team %u failed to place %s (%d candidates, reason=%d)."),
+			Snapshot.WorldTimeSeconds,
+			Snapshot.TeamId.GetId(),
+			StructureTypeToLabel(StructureType),
+			Candidates.Num(),
+			static_cast<int32>(OutInvalidReason));
 		SetBackoff(StructureType, Snapshot.WorldTimeSeconds);
 	}
 	return Placed;
@@ -259,6 +289,18 @@ AIFStructure* FIFBasePlacementPlanner::TryValidateAndPlaceCandidates(
 	}
 
 	FIFBuildingSnapSolver::GatherAliveStructures(World, TeamId, nullptr, SnapScratch);
+
+	TArray<AIFEconomyBonusZone*> BonusZones;
+	const bool bAvoidBonusZones = !IsEconomyStructureType(StructureData->StructureType);
+	if (bAvoidBonusZones)
+	{
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			Registry->GetBonusZones(BonusZones);
+		}
+	}
+	const float BonusZoneAvoidRadiusSq = FMath::Square(
+		StructureData->StructureType == EIFStructureType::Keep ? 450.f : 360.f);
 
 	for (const FCandidatePose& Candidate : Candidates)
 	{
@@ -285,6 +327,24 @@ AIFStructure* FIFBasePlacementPlanner::TryValidateAndPlaceCandidates(
 		{
 			SnapResult.Location = GroundLoc;
 			SnapResult.YawDegrees = Candidate.YawDegrees;
+		}
+
+		if (bAvoidBonusZones && !BonusZones.IsEmpty())
+		{
+			bool bTooCloseToBonusZone = false;
+			for (const AIFEconomyBonusZone* const Zone : BonusZones)
+			{
+				if (IsValid(Zone) && FVector::DistSquared2D(SnapResult.Location, Zone->GetActorLocation()) < BonusZoneAvoidRadiusSq)
+				{
+					bTooCloseToBonusZone = true;
+					break;
+				}
+			}
+			if (bTooCloseToBonusZone)
+			{
+				OutInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
+				continue;
+			}
 		}
 
 		FIFPlacementValidationContext ValidCtx;
@@ -448,20 +508,33 @@ void FIFBasePlacementPlanner::BuildPerimeterArcCandidates(
 
 	const FVector Center = Territory->GetActorLocation();
 	const FVector2D HalfExtent = Territory->GetTerritoryHalfExtent();
-	const float ArcRadius = FMath::Max(450.f, FMath::Min(HalfExtent.X, HalfExtent.Y) * FrontArcExtentRatio);
+	const float MinHalfExtent = FMath::Min(HalfExtent.X, HalfExtent.Y);
+	const float ArcRadii[] = {
+		FMath::Max(450.f, MinHalfExtent * 0.70f),
+		FMath::Max(450.f, MinHalfExtent * 0.60f),
+		FMath::Max(450.f, MinHalfExtent * FrontArcExtentRatio)
+	};
 	const float ForwardYaw = ForwardDir.Rotation().Yaw;
 	const float WallRunYaw = FRotator::NormalizeAxis(ForwardYaw + 90.f);
 
 	if (StructureType == EIFStructureType::Gate)
 	{
-		static constexpr float GateAngles[] = { 0.f, 14.f, -14.f };
-		for (const float OffsetDeg : GateAngles)
+		static constexpr float GateAngles[] = { 0.f, 14.f, -14.f, 28.f, -28.f, 42.f, -42.f };
+		for (const float ArcRadius : ArcRadii)
 		{
-			const FVector Dir = FRotator(0.f, ForwardYaw + OffsetDeg, 0.f).Vector();
-			FCandidatePose Pose;
-			Pose.Location = Center + Dir * ArcRadius;
-			Pose.YawDegrees = WallRunYaw;
-			OutCandidates.Add(Pose);
+			for (const float OffsetDeg : GateAngles)
+			{
+				const FVector Dir = FRotator(0.f, ForwardYaw + OffsetDeg, 0.f).Vector();
+				const FVector Pos = Center + Dir * ArcRadius;
+				if (!Territory->ContainsPoint2D(Pos))
+				{
+					continue;
+				}
+				FCandidatePose Pose;
+				Pose.Location = Pos;
+				Pose.YawDegrees = WallRunYaw;
+				OutCandidates.Add(Pose);
+			}
 		}
 		return;
 	}
@@ -492,6 +565,142 @@ void FIFBasePlacementPlanner::BuildPerimeterArcCandidates(
 		return;
 	}
 
+	// For WallSegment and GuardTower, first chain onto open PerimeterWall Snap Connectors
+	// of existing friendly Gate / WallSegment / GuardTower structures in this territory
+	// using the same orientation and outward-face polarity rules as SolveEndSnap.
+	if (StructureType == EIFStructureType::WallSegment || StructureType == EIFStructureType::GuardTower)
+	{
+		const UIFStructureDataAsset* const PieceData = ResolveStructureData(World, StructureType);
+		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
+		if (IsValid(PieceData) && IsValid(Registry) && IFStructureBounds::HasSnapConnectors(PieceData))
+		{
+			const FIFStructureBlueprintLayout& PieceLayout = IFStructureBounds::GetBlueprintLayout(PieceData);
+			TArray<FIFModularConnector, TInlineAllocator<8>> PiecePerimeterConns;
+			for (const FIFModularConnector& Conn : PieceLayout.LocalConnectors)
+			{
+				if (Conn.Channel == EIFConnectorChannel::PerimeterWall)
+				{
+					PiecePerimeterConns.Add(Conn);
+				}
+			}
+
+			if (!PiecePerimeterConns.IsEmpty())
+			{
+				TArray<AIFStructure*> FriendlyStructures;
+				Registry->GetStructuresForTeam(Snapshot.TeamId, FriendlyStructures);
+
+				TArray<FIFWorldConnector> HostConnectors;
+				TArray<FIFWorldCollisionBox> OtherBoxes;
+
+				for (const AIFStructure* const HostStruct : FriendlyStructures)
+				{
+					if (!IsValid(HostStruct) || !HostStruct->IsStructureAlive() || HostStruct->GetOwningTerritory() != Territory)
+					{
+						continue;
+					}
+					const EIFStructureType HostType = HostStruct->GetStructureType();
+					if (HostType != EIFStructureType::Gate
+						&& HostType != EIFStructureType::WallSegment
+						&& HostType != EIFStructureType::GuardTower)
+					{
+						continue;
+					}
+
+					const UIFStructureDataAsset* const HostDA = HostStruct->GetStructureData();
+					if (!IsValid(HostDA) || !IFStructureBounds::HasSnapConnectors(HostDA))
+					{
+						continue;
+					}
+
+					HostConnectors.Reset();
+					HostStruct->GetWorldConnectors(HostConnectors);
+
+					const bool bHostDirectionalOuterFace =
+						(HostType == EIFStructureType::WallSegment || HostType == EIFStructureType::Gate);
+					const FVector2D HostOuterDir = Rotate2DLocal(FVector2D(0.f, 1.f), HostStruct->GetActorRotation().Yaw);
+
+					for (const FIFWorldConnector& TargetConn : HostConnectors)
+					{
+						if (TargetConn.Channel != EIFConnectorChannel::PerimeterWall)
+						{
+							continue;
+						}
+
+						const FVector2D TargetNormal = TargetConn.WorldOutwardNormal.GetSafeNormal();
+						if (TargetNormal.IsNearlyZero())
+						{
+							continue;
+						}
+
+						const FVector2D ProbePos = TargetConn.WorldPosition + TargetNormal * ConnectorOccupancyProbeCm;
+						bool bOccupied = false;
+						for (const AIFStructure* const OtherStruct : FriendlyStructures)
+						{
+							if (!IsValid(OtherStruct) || !OtherStruct->IsStructureAlive() || OtherStruct == HostStruct)
+							{
+								continue;
+							}
+							const UIFStructureDataAsset* const OtherDA = OtherStruct->GetStructureData();
+							if (!IsValid(OtherDA))
+							{
+								continue;
+							}
+							const FIFStructureBlueprintLayout& OtherLayout = IFStructureBounds::GetBlueprintLayout(OtherDA);
+							const bool bSharesChannel = OtherLayout.LocalConnectors.ContainsByPredicate(
+								[](const FIFModularConnector& C) { return C.Channel == EIFConnectorChannel::PerimeterWall; });
+							if (!bSharesChannel)
+							{
+								continue;
+							}
+							OtherBoxes.Reset();
+							OtherStruct->GetWorldCollisionBoxes(OtherBoxes);
+							if (IsPointInsideAnyBox2DLocal(ProbePos, OtherBoxes))
+							{
+								bOccupied = true;
+								break;
+							}
+						}
+						if (bOccupied)
+						{
+							continue;
+						}
+
+						const float TargetAngleRad = FMath::Atan2(-TargetNormal.Y, -TargetNormal.X);
+						for (const FIFModularConnector& GhostConn : PiecePerimeterConns)
+						{
+							const float GhostAngleRad = FMath::Atan2(GhostConn.LocalOutwardNormal.Y, GhostConn.LocalOutwardNormal.X);
+							const float RequiredYaw = FRotator::NormalizeAxis(FMath::RadiansToDegrees(TargetAngleRad - GhostAngleRad));
+
+							if (bHostDirectionalOuterFace && PiecePerimeterConns.Num() > 1)
+							{
+								const FVector2D CandOuterDir = Rotate2DLocal(FVector2D(0.f, 1.f), RequiredYaw);
+								if (FVector2D::DotProduct(HostOuterDir, CandOuterDir) < -0.01f)
+								{
+									continue;
+								}
+							}
+
+							const FVector2D RotatedLocal = Rotate2DLocal(GhostConn.LocalPosition, RequiredYaw);
+							const FVector CandidatePos(
+								TargetConn.WorldPosition.X - RotatedLocal.X,
+								TargetConn.WorldPosition.Y - RotatedLocal.Y,
+								HostStruct->GetActorLocation().Z);
+							if (!Territory->ContainsPoint2D(CandidatePos))
+							{
+								continue;
+							}
+
+							FCandidatePose Pose;
+							Pose.Location = CandidatePos;
+							Pose.YawDegrees = RequiredYaw;
+							OutCandidates.Add(Pose);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	// Flanking GuardTowers & WallSegments along the enemy-facing front arc (0.78 * TerritoryHalfExtent)
 	TArray<float, TInlineAllocator<12>> ArcAngles;
 	if (StructureType == EIFStructureType::GuardTower)
@@ -503,17 +712,20 @@ void FIFBasePlacementPlanner::BuildPerimeterArcCandidates(
 		ArcAngles = { 16.f, -16.f, 34.f, -34.f, 52.f, -52.f, 68.f, -68.f };
 	}
 
-	for (const float OffsetDeg : ArcAngles)
+	for (const float ArcRadius : ArcRadii)
 	{
-		const FVector Dir = FRotator(0.f, ForwardYaw + OffsetDeg, 0.f).Vector();
-		const FVector Pos = Center + Dir * ArcRadius;
-		if (!Territory->ContainsPoint2D(Pos))
+		for (const float OffsetDeg : ArcAngles)
 		{
-			continue;
+			const FVector Dir = FRotator(0.f, ForwardYaw + OffsetDeg, 0.f).Vector();
+			const FVector Pos = Center + Dir * ArcRadius;
+			if (!Territory->ContainsPoint2D(Pos))
+			{
+				continue;
+			}
+			FCandidatePose Pose;
+			Pose.Location = Pos;
+			Pose.YawDegrees = FRotator::NormalizeAxis(ForwardYaw + OffsetDeg + 90.f);
+			OutCandidates.Add(Pose);
 		}
-		FCandidatePose Pose;
-		Pose.Location = Pos;
-		Pose.YawDegrees = FRotator::NormalizeAxis(ForwardYaw + OffsetDeg + 90.f);
-		OutCandidates.Add(Pose);
 	}
 }

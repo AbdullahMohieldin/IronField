@@ -285,7 +285,7 @@ protected:
 	float AttackRange = 65.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Combat", meta = (ClampMin = "0.0"))
-	float AttackRangeBuffer = 30.f;
+	float AttackRangeBuffer = 15.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Unit|Combat", meta = (ClampMin = "20.0"))
 	float MaxMeleeVerticalDistance = 120.f;

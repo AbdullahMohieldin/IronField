@@ -1,6 +1,6 @@
 #include "AI/IFWorkerAIController.h"
 
-#include "AI/IFAIDeveloperSettings.h"
+#include "AI/IFAISettings.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFNavAreas.h"
 #include "Castle/IFStructure.h"
@@ -19,6 +19,18 @@ namespace
 	constexpr float WorkerStuckMoveThresholdCm = 25.f;
 	constexpr int32 WorkerStuckRepathPolls = 3;
 	constexpr int32 WorkerStuckReleasePolls = 6;
+
+	double GetWorkerStuckBackoffSeconds()
+	{
+		const UIFAISettings* const Settings = UIFAISettings::Get();
+		return Settings ? static_cast<double>(FMath::Max(1.0f, Settings->WorkerStuckBackoffSeconds)) : 8.0;
+	}
+
+	double GetWorkerPlayerOrderSuppressSeconds()
+	{
+		const UIFAISettings* const Settings = UIFAISettings::Get();
+		return Settings ? static_cast<double>(FMath::Max(0.0f, Settings->WorkerPlayerOrderSuppressSeconds)) : 4.0;
+	}
 }
 
 AIFWorkerAIController::AIFWorkerAIController(const FObjectInitializer& ObjectInitializer)
@@ -93,6 +105,10 @@ void AIFWorkerAIController::ReceiveOrder(const FIFTacticalOrder& Order)
 	case EIFOrderType::Stop:
 		StopMovement();
 		ReleaseCurrentStructure();
+		if (const UWorld* const World = GetWorld())
+		{
+			AutoDispatchSuppressUntil = World->GetTimeSeconds() + GetWorkerPlayerOrderSuppressSeconds();
+		}
 		SetWorkerState(EIFWorkerAIState::Idle);
 		break;
 
@@ -105,6 +121,8 @@ void AIFWorkerAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 	WorkerState = EIFWorkerAIState::Idle;
+	StructureStuckBackoffUntil.Reset();
+	AutoDispatchSuppressUntil = -1.0;
 	ResetWatchdog(InPawn);
 	StartStateTimer();
 }
@@ -141,6 +159,10 @@ void AIFWorkerAIController::OrderMoveToLocation(const FVector& Destination)
 	}
 
 	ReleaseCurrentStructure();
+	if (const UWorld* const World = GetWorld())
+	{
+		AutoDispatchSuppressUntil = World->GetTimeSeconds() + GetWorkerPlayerOrderSuppressSeconds();
+	}
 	PendingMoveDestination = Destination;
 	ResetWatchdog(ControlledPawn);
 	SyncNavigationRevision();
@@ -163,6 +185,7 @@ void AIFWorkerAIController::OrderWorkOnStructure(AIFStructure* TargetStructure)
 		ReleaseCurrentStructure();
 		AssignedStructure = TargetStructure;
 	}
+	AutoDispatchSuppressUntil = -1.0;
 
 	if (IsWithinWorkReach(*TargetStructure, *ControlledPawn))
 	{
@@ -206,11 +229,16 @@ void AIFWorkerAIController::OnExitState(EIFWorkerAIState OldState)
 {
 	if (OldState == EIFWorkerAIState::Working)
 	{
-		ReleaseCurrentStructure();
-	}
-	else if (OldState == EIFWorkerAIState::MovingToWorkSite && AssignedStructure.IsValid())
-	{
-		// Keep AssignedStructure only when transitioning into Working; otherwise handled by caller.
+		// Unregister from the active structure without clearing AssignedStructure so switching
+		// a Working Worker directly to a new site preserves the newly assigned target.
+		if (AIFStructure* const Current = AssignedStructure.Get(); IsValid(Current) && bRegisteredAsActiveWorker)
+		{
+			if (APawn* const ControlledPawn = GetPawn())
+			{
+				Current->UnregisterActiveWorker(ControlledPawn);
+			}
+		}
+		bRegisteredAsActiveWorker = false;
 	}
 	ResetWatchdog(GetPawn());
 }
@@ -237,7 +265,7 @@ void AIFWorkerAIController::ResetWatchdog(const APawn* ControlledPawn)
 
 void AIFWorkerAIController::StartStateTimer()
 {
-	const UIFAIDeveloperSettings* const Settings = UIFAIDeveloperSettings::Get();
+	const UIFAISettings* const Settings = UIFAISettings::Get();
 	const float IdleInterval = Settings ? FMath::Max(0.05f, Settings->IdleTickInterval) : 0.5f;
 	const float Interval = (WorkerState == EIFWorkerAIState::Idle)
 		? IdleInterval
@@ -290,6 +318,10 @@ void AIFWorkerAIController::HandleStateTick()
 	case EIFWorkerAIState::MovingToPoint:
 		if (FVector::Dist2D(CurrentLoc, PendingMoveDestination) <= WorkerMoveArrivalToleranceCm)
 		{
+			if (const UWorld* const World = GetWorld())
+			{
+				AutoDispatchSuppressUntil = FMath::Max(AutoDispatchSuppressUntil, World->GetTimeSeconds() + GetWorkerPlayerOrderSuppressSeconds());
+			}
 			SetWorkerState(EIFWorkerAIState::Idle);
 			break;
 		}
@@ -356,6 +388,10 @@ void AIFWorkerAIController::HandleStateTick()
 			}
 			else if (StuckPollCount >= WorkerStuckReleasePolls)
 			{
+				if (const UWorld* const World = GetWorld(); IsValid(World) && IsValid(Target))
+				{
+					StructureStuckBackoffUntil.Add(Target, World->GetTimeSeconds() + GetWorkerStuckBackoffSeconds());
+				}
 				StopMovement();
 				ReleaseCurrentStructure();
 				SetWorkerState(EIFWorkerAIState::Idle);
@@ -404,10 +440,26 @@ void AIFWorkerAIController::TryAutoDispatchToWorkSite()
 		return;
 	}
 
+	const double NowSeconds = World->GetTimeSeconds();
+	if (NowSeconds < AutoDispatchSuppressUntil)
+	{
+		return;
+	}
+
+	// Prune expired or invalid stuck-site backoff entries.
+	for (auto It = StructureStuckBackoffUntil.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid() || NowSeconds >= It.Value())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 	TArray<AIFStructure*> FriendlyStructures;
 	Registry->GetStructuresForTeam(GetGenericTeamId(), FriendlyStructures);
 
 	AIFStructure* BestTarget = nullptr;
+	bool bBestIsUnfinishedKeep = false;
 	double BestDistSq = TNumericLimits<double>::Max();
 	const FVector WorkerLoc = ControlledPawn->GetActorLocation();
 
@@ -417,9 +469,18 @@ void AIFWorkerAIController::TryAutoDispatchToWorkSite()
 		{
 			continue;
 		}
-		const double DistSq = FVector::DistSquared2D(WorkerLoc, Structure->GetActorLocation());
-		if (DistSq < BestDistSq)
+		if (const double* const BackoffUntil = StructureStuckBackoffUntil.Find(Structure);
+			BackoffUntil != nullptr && NowSeconds < *BackoffUntil)
 		{
+			continue;
+		}
+		// Unfinished Keeps with zero active workers get top cross-map priority so one worker starts the Keep while others finish local builds.
+		const bool bIsUnfinishedKeep = Structure->IsKeep() && Structure->IsUnderConstruction() && (Structure->GetActiveWorkerCount() == 0);
+		const double DistSq = FVector::DistSquared2D(WorkerLoc, Structure->GetActorLocation());
+		if ((bIsUnfinishedKeep && !bBestIsUnfinishedKeep)
+			|| (bIsUnfinishedKeep == bBestIsUnfinishedKeep && DistSq < BestDistSq))
+		{
+			bBestIsUnfinishedKeep = bIsUnfinishedKeep;
 			BestDistSq = DistSq;
 			BestTarget = Structure;
 		}

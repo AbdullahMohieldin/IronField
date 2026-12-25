@@ -104,6 +104,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Combat")
 	FVector GetClosestSurfacePoint(const FVector& FromLocation) const;
 
+	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Combat")
+	virtual FVector GetProjectileAimPoint(const FVector& FromLocation) const;
+
 	FVector GetSpreadCombatApproachPoint(const FVector& FromLocation, float CapsuleRadius, float LateralOffset) const;
 
 	UFUNCTION(BlueprintPure, Category = "IronField|Structure|Combat")

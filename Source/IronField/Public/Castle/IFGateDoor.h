@@ -32,6 +32,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IronField|GateDoor")
 	bool IsGateOpen() const { return bIsGateOpen; }
 	const UBoxComponent* GetDoorwayBox() const;
+	virtual FVector GetProjectileAimPoint(const FVector& FromLocation) const override;
 
 	// IIFInteractable
 	virtual bool CanInteract(AActor* Interactor) const override;

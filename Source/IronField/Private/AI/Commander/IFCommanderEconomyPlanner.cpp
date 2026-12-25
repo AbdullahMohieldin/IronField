@@ -44,10 +44,12 @@ namespace
 		}
 	}
 
-	EIFStructureType SelectLowestNetEconomyStructure(
+	bool SelectLowestNetEconomyStructure(
 		const UWorld* World,
 		const FIFCommanderSnapshot& Snapshot,
-		const FIFBasePlacementPlanner& Planner)
+		const FIFBasePlacementPlanner& Planner,
+		int32 MaxEcoPerType,
+		EIFStructureType& OutBestType)
 	{
 		// Prefer unoccupied bonus zones matching the lowest net rate first
 		const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
@@ -93,20 +95,23 @@ namespace
 		{
 			EIFStructureType Type;
 			int32 NetRate;
+			int32 Count;
 			bool bHasPad;
 		};
 
 		const FEcoCandidate Candidates[3] = {
-			{ EIFStructureType::GoldMine,       Snapshot.NetSuppliesPerCycle, bHasSupplyPad },
-			{ EIFStructureType::PowerExtractor, Snapshot.NetPowerPerCycle,    bHasPowerPad  },
-			{ EIFStructureType::Farm,           Snapshot.NetFoodPerCycle,     bHasFoodPad   }
+			{ EIFStructureType::GoldMine,       Snapshot.NetSuppliesPerCycle, Snapshot.SupplyBayCount,      bHasSupplyPad },
+			{ EIFStructureType::PowerExtractor, Snapshot.NetPowerPerCycle,    Snapshot.PowerExtractorCount, bHasPowerPad  },
+			{ EIFStructureType::Farm,           Snapshot.NetFoodPerCycle,     Snapshot.FarmCount,           bHasFoodPad   }
 		};
 
-		EIFStructureType BestType = EIFStructureType::GoldMine;
+		bool bFound = false;
 		int32 BestScore = INT32_MAX;
 		for (const FEcoCandidate& Cand : Candidates)
 		{
-			if (Planner.IsOnBackoff(Cand.Type, Snapshot.WorldTimeSeconds))
+			if (Cand.Count >= MaxEcoPerType
+				|| Planner.IsOnBackoff(Cand.Type, Snapshot.WorldTimeSeconds)
+				|| !IsValid(FIFBasePlacementPlanner::ResolveStructureData(World, Cand.Type)))
 			{
 				continue;
 			}
@@ -115,10 +120,11 @@ namespace
 			if (EffectiveScore < BestScore)
 			{
 				BestScore = EffectiveScore;
-				BestType = Cand.Type;
+				OutBestType = Cand.Type;
+				bFound = true;
 			}
 		}
-		return BestType;
+		return bFound;
 	}
 }
 
@@ -129,7 +135,7 @@ void FIFCommanderEconomyPlanner::Reset()
 	bFoodGuardActive = false;
 }
 
-void FIFCommanderEconomyPlanner::PinBuildGoal(
+bool FIFCommanderEconomyPlanner::PinBuildGoal(
 	const UWorld* World,
 	EIFStructureType GoalType,
 	double NowSeconds,
@@ -137,7 +143,14 @@ void FIFCommanderEconomyPlanner::PinBuildGoal(
 {
 	if (bHasActiveBuildGoal && ActiveBuildGoalType == GoalType && ActiveBuildGoalTerritory.Get() == PreferredTerritory)
 	{
-		return;
+		return true;
+	}
+
+	const UIFStructureDataAsset* const StructureData = FIFBasePlacementPlanner::ResolveStructureData(World, GoalType);
+	if (!IsValid(StructureData))
+	{
+		PlacementPlanner.SetBackoff(GoalType, NowSeconds);
+		return false;
 	}
 
 	bHasActiveBuildGoal = true;
@@ -148,9 +161,9 @@ void FIFCommanderEconomyPlanner::PinBuildGoal(
 	ActiveEscrowCost = FIFResourceBundle();
 	if (const UIFEconomySubsystem* const Economy = IsValid(World) ? World->GetSubsystem<UIFEconomySubsystem>() : nullptr; IsValid(Economy))
 	{
-		const UIFStructureDataAsset* const Data = FIFBasePlacementPlanner::ResolveStructureData(World, GoalType);
-		ActiveEscrowCost = Economy->ResolveStructureCost(GoalType, Data);
+		ActiveEscrowCost = Economy->ResolveStructureCost(GoalType, StructureData);
 	}
+	return true;
 }
 
 void FIFCommanderEconomyPlanner::ClearBuildGoal()
@@ -198,9 +211,15 @@ void FIFCommanderEconomyPlanner::ExecuteMacroTick(
 	// =========================================================================
 	// Tier 0: Food Upkeep Guard
 	// =========================================================================
+	const int32 EffectiveMaxUC = FMath::Clamp(Preset.MaxConcurrentUnderConstruction + FMath::Max(0, Snapshot.KeepCount - 1), 2, 4);
+	const int32 MaxEcoPerTypePerKeep = FMath::Max(1, Preset.MaxEcoStructuresPerTypePerKeep);
 	const int32 ProjectedNetFood = Snapshot.NetFoodPerCycle - (Snapshot.QueuedCombatUnits * Snapshot.UnitFoodUpkeepPerCycle);
+	const int32 MaxFarmsAllowed = FMath::Max(1, Snapshot.ActiveKeepCount) * MaxEcoPerTypePerKeep;
 	bFoodGuardActive = Snapshot.bIsTeamStarving || (ProjectedNetFood < MinProjectedNetFood);
-	if (bFoodGuardActive && !PlacementPlanner.IsOnBackoff(EIFStructureType::Farm, Now))
+	if (bFoodGuardActive
+		&& Snapshot.UnderConstructionCount < EffectiveMaxUC
+		&& Snapshot.FarmCount < MaxFarmsAllowed
+		&& !PlacementPlanner.IsOnBackoff(EIFStructureType::Farm, Now))
 	{
 		PinBuildGoal(World, EIFStructureType::Farm, Now, Snapshot.HomeTerritory.Get());
 	}
@@ -280,15 +299,14 @@ bool FIFCommanderEconomyPlanner::SelectNextBuildGoal(
 	const double Now = Snapshot.WorldTimeSeconds;
 	OutPreferredTerritory = Snapshot.HomeTerritory.Get();
 
-	// 1. First Barracks
-	if (Snapshot.BarracksCount == 0 && Snapshot.ActiveKeepCount > 0 && !PlacementPlanner.IsOnBackoff(EIFStructureType::Barracks, Now))
+	auto CanBuildType = [this, World, Now](EIFStructureType Type) -> bool
 	{
-		OutGoalType = EIFStructureType::Barracks;
-		return true;
-	}
+		return !PlacementPlanner.IsOnBackoff(Type, Now)
+			&& IsValid(FIFBasePlacementPlanner::ResolveStructureData(World, Type));
+	};
 
-	// 2. Keep on captured neutral territory needing a Keep (requires friendly presence)
-	if (Snapshot.bHasCapturedTerritoryNeedingKeep && !PlacementPlanner.IsOnBackoff(EIFStructureType::Keep, Now))
+	// 2. Keep on captured neutral territory needing a Keep (emergency Keep bypasses UnderConstruction cap)
+	if (Snapshot.bHasCapturedTerritoryNeedingKeep && CanBuildType(EIFStructureType::Keep))
 	{
 		for (const FIFCommanderTerritoryInfo& Owned : Snapshot.OwnedTerritories)
 		{
@@ -301,31 +319,70 @@ bool FIFCommanderEconomyPlanner::SelectNextBuildGoal(
 		}
 	}
 
-	// 3. Unoccupied BonusZone / economy structure for lowest net rate up to preset cap
-	const int32 TotalEco = Snapshot.FarmCount + Snapshot.SupplyBayCount + Snapshot.PowerExtractorCount;
-	if (Snapshot.ActiveKeepCount > 0 && (Snapshot.UnoccupiedOwnedBonusZoneCount > 0 || TotalEco < Preset.TargetEconomyStructureCount))
+	// Gate all non-emergency-Keep build goals while at/above EffectiveMaxUC.
+	const int32 EffectiveMaxUC = FMath::Clamp(Preset.MaxConcurrentUnderConstruction + FMath::Max(0, Snapshot.KeepCount - 1), 2, 4);
+	if (Snapshot.UnderConstructionCount >= EffectiveMaxUC)
 	{
-		const EIFStructureType BestEco = SelectLowestNetEconomyStructure(World, Snapshot, PlacementPlanner);
-		if (!PlacementPlanner.IsOnBackoff(BestEco, Now))
+		return false;
+	}
+
+	// 1. First Barracks
+	if (Snapshot.BarracksCount == 0 && Snapshot.ActiveKeepCount > 0 && CanBuildType(EIFStructureType::Barracks))
+	{
+		OutGoalType = EIFStructureType::Barracks;
+		return true;
+	}
+
+	const int32 ActiveKeepScale = FMath::Max(1, Snapshot.ActiveKeepCount);
+	const int32 MaxEcoPerType = ActiveKeepScale * FMath::Max(1, Preset.MaxEcoStructuresPerTypePerKeep);
+	const int32 TotalEcoCap = Preset.TargetEconomyStructureCount * ActiveKeepScale;
+	const int32 TotalEco = Snapshot.FarmCount + Snapshot.SupplyBayCount + Snapshot.PowerExtractorCount;
+
+	// 3. Starter Economy (claim home bonus pads + 1 Farm before starting fortifications)
+	if (Snapshot.ActiveKeepCount > 0 && TotalEco < FMath::Min(TotalEcoCap, 3))
+	{
+		EIFStructureType BestEco = EIFStructureType::GoldMine;
+		if (SelectLowestNetEconomyStructure(World, Snapshot, PlacementPlanner, MaxEcoPerType, BestEco) && CanBuildType(BestEco))
 		{
 			OutGoalType = BestEco;
 			return true;
 		}
 	}
 
-	// 4. Field BatteringRam / SiegeTower when intent is Siege
+	// 4. Early Core Fortifications (Gate -> 2 GuardTowers -> initial WallSegments)
+	if (Snapshot.ActiveKeepCount > 0 && Snapshot.DefenseStructureCount < Preset.TargetDefenseStructureCount)
+	{
+		const int32 EarlyWallTarget = (Preset.Preset == EIFCommanderPersonalityPreset::Aggressive) ? 2 : 4;
+		if (Snapshot.GateCount == 0 && CanBuildType(EIFStructureType::Gate))
+		{
+			OutGoalType = EIFStructureType::Gate;
+			return true;
+		}
+		if (Snapshot.GuardTowerCount < 2 && CanBuildType(EIFStructureType::GuardTower))
+		{
+			OutGoalType = EIFStructureType::GuardTower;
+			return true;
+		}
+		if (Snapshot.WallCount < EarlyWallTarget && CanBuildType(EIFStructureType::WallSegment))
+		{
+			OutGoalType = EIFStructureType::WallSegment;
+			return true;
+		}
+	}
+
+	// 5. Field BatteringRam / SiegeTower when intent is Siege
 	if (ActiveIntent == EIFCommanderIntent::Siege && Snapshot.ActiveKeepCount > 0)
 	{
 		const int32 TotalRams = Snapshot.ActiveRamCount + Snapshot.PendingRamBuildCount;
 		const int32 TotalTowers = Snapshot.ActiveSiegeTowerCount + Snapshot.PendingSiegeTowerBuildCount;
 		if ((TotalRams + TotalTowers) < Preset.MaxActiveSiegeEngines)
 		{
-			if (TotalRams == 0 && !PlacementPlanner.IsOnBackoff(EIFStructureType::BatteringRam, Now))
+			if (TotalRams == 0 && CanBuildType(EIFStructureType::BatteringRam))
 			{
 				OutGoalType = EIFStructureType::BatteringRam;
 				return true;
 			}
-			if (TotalTowers == 0 && !PlacementPlanner.IsOnBackoff(EIFStructureType::SiegeTower, Now))
+			if (TotalTowers == 0 && CanBuildType(EIFStructureType::SiegeTower))
 			{
 				OutGoalType = EIFStructureType::SiegeTower;
 				return true;
@@ -333,37 +390,44 @@ bool FIFCommanderEconomyPlanner::SelectNextBuildGoal(
 		}
 	}
 
-	// 5. Second Barracks once army is underway
+	// 6. Second Barracks once army is underway
 	if (Snapshot.BarracksCount < Preset.MaxBarracksCount
 		&& Snapshot.ActiveKeepCount > 0
 		&& Snapshot.FriendlyCombatUnits >= 6
-		&& !PlacementPlanner.IsOnBackoff(EIFStructureType::Barracks, Now))
+		&& CanBuildType(EIFStructureType::Barracks))
 	{
 		OutGoalType = EIFStructureType::Barracks;
 		return true;
 	}
 
-	// 6. Perimeter defense (Gate -> GuardTowers -> Walls -> WallStairs) up to preset cap
-	if (Snapshot.ActiveKeepCount > 0 && Snapshot.DefenseStructureCount < Preset.TargetDefenseStructureCount)
+	// 7. Remaining Economy structures up to TotalEcoCap
+	if (Snapshot.ActiveKeepCount > 0 && TotalEco < TotalEcoCap)
 	{
-		if (Snapshot.GateCount == 0 && !PlacementPlanner.IsOnBackoff(EIFStructureType::Gate, Now))
+		EIFStructureType BestEco = EIFStructureType::GoldMine;
+		if (SelectLowestNetEconomyStructure(World, Snapshot, PlacementPlanner, MaxEcoPerType, BestEco) && CanBuildType(BestEco))
 		{
-			OutGoalType = EIFStructureType::Gate;
+			OutGoalType = BestEco;
 			return true;
 		}
-		if (Snapshot.GuardTowerCount < 2 && !PlacementPlanner.IsOnBackoff(EIFStructureType::GuardTower, Now))
+	}
+
+	// 8. Full Perimeter Expansion up to TargetDefenseStructureCount
+	if (Snapshot.ActiveKeepCount > 0 && Snapshot.DefenseStructureCount < Preset.TargetDefenseStructureCount)
+	{
+		const int32 MaxGuardTowers = FMath::Min(4, Preset.TargetDefenseStructureCount / 3);
+		if (Snapshot.GuardTowerCount < MaxGuardTowers && CanBuildType(EIFStructureType::GuardTower))
 		{
 			OutGoalType = EIFStructureType::GuardTower;
 			return true;
 		}
 		if (Snapshot.WallCount < FMath::Max(2, Preset.TargetDefenseStructureCount - 4)
-			&& !PlacementPlanner.IsOnBackoff(EIFStructureType::WallSegment, Now))
+			&& CanBuildType(EIFStructureType::WallSegment))
 		{
 			OutGoalType = EIFStructureType::WallSegment;
 			return true;
 		}
-		if (Snapshot.WallCount > 0 && Snapshot.WallStairsCount == 0
-			&& !PlacementPlanner.IsOnBackoff(EIFStructureType::WallStairs, Now))
+		if (Snapshot.WallCount >= 2 && Snapshot.WallStairsCount == 0
+			&& CanBuildType(EIFStructureType::WallStairs))
 		{
 			OutGoalType = EIFStructureType::WallStairs;
 			return true;
@@ -379,12 +443,45 @@ void FIFCommanderEconomyPlanner::ExecuteTier2Recruitment(
 	const FIFCommanderPresetProfile& Preset,
 	bool bEmergencyOnly)
 {
+	UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>();
+	if (!IsValid(Recruit))
+	{
+		return;
+	}
+
+	const uint8 TeamRaw = Snapshot.TeamId.GetId();
+	const bool bIsDefenseEmergency = (Snapshot.LocalAttackerCount > 0 && Snapshot.FriendlyCombatUnits < 3);
+	const FIFResourceBundle Balances = Snapshot.GetBalances();
+	const FIFResourceBundle Escrow = bIsDefenseEmergency ? FIFResourceBundle() : GetActiveEscrowCost();
+
+	// Prioritize replacing a lost Worker and scaling workforce for active construction or expansions.
+	const int32 TotalWorkers = Snapshot.FriendlyWorkerCount + Snapshot.QueuedWorkerCount;
+	const int32 EffectiveKeepCount = FMath::Max(Snapshot.ActiveKeepCount, Snapshot.KeepCount);
+	const int32 TargetWorkers = FMath::Clamp(EffectiveKeepCount * 2, 1, 4);
+	const bool bNeedFirstWorker = (TotalWorkers < 1);
+	const bool bNeedAdditionalWorker = (TotalWorkers < TargetWorkers)
+		&& (Snapshot.UnderConstructionCount > 0 || EffectiveKeepCount >= 2)
+		&& (Balances.Supplies - Escrow.Supplies) >= 120;
+	if ((Snapshot.ActiveKeepCount > 0 || Snapshot.ActiveBarracksCount > 0) && (bNeedFirstWorker || bNeedAdditionalWorker))
+	{
+		const FName WorkerId = UIFEconomyConfig::UnitTypeToId(EIFRecruitUnitType::WorkerUnit);
+		if (!WorkerId.IsNone())
+		{
+			const FIFResourceBundle WorkerCost = Recruit->GetRecruitCostById(WorkerId);
+			if (CanAffordAfterEscrow(Balances, Escrow, WorkerCost)
+				&& Recruit->CanRecruitById(TeamRaw, WorkerId)
+				&& Recruit->RequestRecruitById(TeamRaw, WorkerId))
+			{
+				return;
+			}
+		}
+	}
+
 	if (Snapshot.ActiveBarracksCount <= 0)
 	{
 		return;
 	}
 
-	const bool bIsDefenseEmergency = (Snapshot.LocalAttackerCount > 0 && Snapshot.FriendlyCombatUnits < 3);
 	if (bEmergencyOnly && !bIsDefenseEmergency)
 	{
 		return;
@@ -402,13 +499,6 @@ void FIFCommanderEconomyPlanner::ExecuteTier2Recruitment(
 		return;
 	}
 
-	UIFRecruitmentSubsystem* const Recruit = World->GetSubsystem<UIFRecruitmentSubsystem>();
-	if (!IsValid(Recruit))
-	{
-		return;
-	}
-
-	const uint8 TeamRaw = Snapshot.TeamId.GetId();
 	const int32 TargetTotal = FMath::Max(Preset.TargetArmySize, TotalMilitary + 1);
 
 	struct FRoleDeficit
@@ -436,9 +526,6 @@ void FIFCommanderEconomyPlanner::ExecuteTier2Recruitment(
 	{
 		return A.Deficit > B.Deficit;
 	});
-
-	const FIFResourceBundle Balances = Snapshot.GetBalances();
-	const FIFResourceBundle Escrow = bIsDefenseEmergency ? FIFResourceBundle() : GetActiveEscrowCost();
 
 	for (const FRoleDeficit& Role : Roles)
 	{
