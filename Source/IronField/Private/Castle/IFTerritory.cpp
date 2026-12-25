@@ -107,6 +107,23 @@ void AIFTerritory::BeginPlay()
 		{
 			GS->RegisterTerritory(this);
 		}
+
+		// Order-independent registration for level-placed structures that ran BeginPlay before this territory.
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>())
+		{
+			TArray<AIFStructure*> RegisteredStructures;
+			Registry->GetAllStructures(RegisteredStructures);
+			for (AIFStructure* const Structure : RegisteredStructures)
+			{
+				if (IsValid(Structure)
+					&& Structure->IsStructureAlive()
+					&& !IsValid(Structure->GetOwningTerritory())
+					&& ContainsPoint2D(Structure->GetActorLocation()))
+				{
+					RegisterStructure(Structure);
+				}
+			}
+		}
 	}
 
 	if (IsValid(FlagCaptureZone))
