@@ -59,16 +59,16 @@ protected:
 	TObjectPtr<UStaticMeshComponent> WheelRearRight;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Combat", meta = (ClampMin = "1.0"))
-	float BaseRamDamage = 90.f;
+	float BaseRamDamage = 100.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Combat", meta = (ClampMin = "0.5"))
-	float RamStrikeIntervalSeconds = 2.2f;
+	float RamStrikeIntervalSeconds = 2.1f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Combat", meta = (ClampMin = "0.1"))
-	float GateDamageMultiplier = 2.5f;
+	float GateDamageMultiplier = 2.2f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Combat", meta = (ClampMin = "0.1"))
-	float StructureDamageMultiplier = 0.8f;
+	float StructureDamageMultiplier = 0.9f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "IronField|Siege|Combat", meta = (ClampMin = "50.0"))
 	float RamAttackReachCm = 360.f;

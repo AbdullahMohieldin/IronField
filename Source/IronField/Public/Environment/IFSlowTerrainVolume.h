@@ -35,7 +35,7 @@ protected:
 
 	/** Movement speed multiplier applied while inside this volume (0.50 = half speed). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Terrain", meta = (ClampMin = "0.1", ClampMax = "1.0"))
-	float SpeedMultiplier = 0.50f;
+	float SpeedMultiplier = 0.55f;
 
 private:
 	void ConfigureOverlapCollision();

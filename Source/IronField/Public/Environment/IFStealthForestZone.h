@@ -39,11 +39,11 @@ protected:
 
 	/** Enemy proximity distance (cm) that exposes hidden units inside this grove. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Terrain|Stealth", meta = (ClampMin = "100.0"))
-	float CloseRevealRadius = 700.f;
+	float CloseRevealRadius = 600.f;
 
 	/** Duration (seconds) that attacking or firing exposes a stealthed unit. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IronField|Terrain|Stealth", meta = (ClampMin = "0.5"))
-	float AttackRevealDuration = 3.5f;
+	float AttackRevealDuration = 3.0f;
 
 private:
 	void ConfigureOverlapCollision();

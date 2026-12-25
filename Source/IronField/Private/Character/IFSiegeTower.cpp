@@ -32,10 +32,10 @@ AIFSiegeTower::AIFSiegeTower(const FObjectInitializer& ObjectInitializer)
 	AIControllerClass = AIFSiegeEngineAIController::StaticClass();
 
 	SiegeRole = EIFUnitRole::SiegeTower;
-	MaxHealth = 1200.f;
+	MaxHealth = 1250.f;
 	OverheadBarHeightCm = 590.f;
 	SelectionRingRadiusCm = 320.f;
-	DefaultMoveSpeed = 165.f;
+	DefaultMoveSpeed = 195.f;
 	TurnRateDegPerSec = 110.f;
 	CombatRadiusCm = 230.f;
 

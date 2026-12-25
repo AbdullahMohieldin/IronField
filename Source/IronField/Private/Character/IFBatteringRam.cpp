@@ -25,10 +25,10 @@ AIFBatteringRam::AIFBatteringRam(const FObjectInitializer& ObjectInitializer)
 	AIControllerClass = AIFSiegeEngineAIController::StaticClass();
 
 	SiegeRole = EIFUnitRole::BatteringRam;
-	MaxHealth = 900.f;
+	MaxHealth = 950.f;
 	OverheadBarHeightCm = 360.f;
 	SelectionRingRadiusCm = 270.f;
-	DefaultMoveSpeed = 200.f;
+	DefaultMoveSpeed = 230.f;
 	TurnRateDegPerSec = 150.f;
 	CombatRadiusCm = 175.f;
 

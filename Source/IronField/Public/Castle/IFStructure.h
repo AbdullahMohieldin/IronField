@@ -270,7 +270,7 @@ protected:
 
 	/** Time required to repair this structure from 0% to 100% health (seconds). */
 	UPROPERTY(EditDefaultsOnly, Category = "IronField|Structure|Repair", meta = (ClampMin = "1.0", DisplayName = "Full Repair Duration (s)"))
-	float RepairDurationSeconds = 5.0f;
+	float RepairDurationSeconds = 25.0f;
 
 	/** Extra horizontal padding added around the structure footprint for the tactical selection outline (cm). */
 	UPROPERTY(EditDefaultsOnly, AdvancedDisplay, Category = "IronField|Structure|Tactical", meta = (ClampMin = "0.0", DisplayName = "Selection Outline Margin (cm)"))
