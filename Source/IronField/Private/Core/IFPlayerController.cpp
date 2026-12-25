@@ -313,6 +313,7 @@ void AIFPlayerController::ShowGameOverScreen(EIFGameResult Result)
 void AIFPlayerController::RestartMatch()
 {
 	bIsGameOver = false;
+	ClosePauseMenu();
 	if (IsValid(GameOverScreenWidget))
 	{
 		GameOverScreenWidget->RemoveFromParent();
