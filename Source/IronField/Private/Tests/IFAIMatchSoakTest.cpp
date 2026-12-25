@@ -6,7 +6,10 @@
 #include "AI/Commander/IFCommanderUtilityBrain.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
 #include "AI/IFCommanderAIController.h"
+#include "AI/IFNavAreas.h"
 #include "AI/IFUnitAIController.h"
+#include "AI/IFWorkerAIController.h"
+#include "Castle/IFBuildingSnapInternal.h"
 #include "Castle/IFCastleTypes.h"
 #include "Castle/IFStructure.h"
 #include "Character/IFBaseCharacter.h"
@@ -20,6 +23,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Misc/ConfigCacheIni.h"
+#include "NavigationData.h"
+#include "NavigationSystem.h"
+#include "NavFilters/NavigationQueryFilter.h"
 #include "Tests/AutomationCommon.h"
 #include "UI/IFTacticalHUDWidget.h"
 
@@ -33,6 +39,9 @@ namespace IFAIMatchSoakInternal
 	constexpr float RallyValidRadiusCm = 600.f;
 	constexpr float KeepBonusZoneMinDistCm = 400.f;
 	constexpr int32 MaxAllowedFinalStuckIdle = 3;
+	constexpr double ConstructionAuditIntervalSeconds = 1.0;
+	constexpr double MaxZeroProgressIdleOrUnreachableSeconds = 45.0;
+	constexpr double MaxZeroProgressTotalSeconds = 90.0;
 
 	struct FTeamPeakStats
 	{
@@ -54,10 +63,233 @@ namespace IFAIMatchSoakInternal
 	{
 		double StartWorldSeconds = -1.0;
 		double NextLogWorldSeconds = 30.0;
+		double NextAuditWorldSeconds = ConstructionAuditIntervalSeconds;
+		double LastAuditWorldSeconds = 0.0;
 		double WaitStartPlatformSeconds = -1.0;
 		bool bLoggedCompletion = false;
 		TMap<uint8, FTeamPeakStats> PeakStats;
+		TMap<TWeakObjectPtr<AIFStructure>, double> ZeroProgressDurationSeconds;
+		TMap<TWeakObjectPtr<AIFStructure>, double> ZeroProgressUnreachableOrIdleSeconds;
+		TSet<FString> ReportedStackedPairs;
+		TSet<TWeakObjectPtr<AIFStructure>> ReportedStuckZeroProgress;
+		int32 StackedStructureViolationCount = 0;
+		int32 StuckZeroProgressViolationCount = 0;
 	};
+
+	void AuditStructuresForPlacementAndProgress(
+		FAutomationTestBase* Test,
+		UWorld* World,
+		double ElapsedSeconds,
+		double DeltaAuditSeconds,
+		FSoakState& State)
+	{
+		const UIFCombatantRegistrySubsystem* const Registry = IsValid(World)
+			? World->GetSubsystem<UIFCombatantRegistrySubsystem>()
+			: nullptr;
+		if (!IsValid(Registry))
+		{
+			return;
+		}
+
+		TArray<AIFStructure*> AllStructures;
+		Registry->GetAllStructures(AllStructures);
+
+		// Check 1: No alive structure horizontally overlaps another (prevents roof stacking).
+		TArray<FIFWorldCollisionBox> BoxesA;
+		TArray<FIFWorldCollisionBox> BoxesB;
+		for (int32 i = 0; i < AllStructures.Num(); ++i)
+		{
+			const AIFStructure* const StructA = AllStructures[i];
+			if (!IsValid(StructA) || !StructA->IsStructureAlive())
+			{
+				continue;
+			}
+			BoxesA.Reset();
+			StructA->GetWorldCollisionBoxes(BoxesA);
+			for (int32 j = i + 1; j < AllStructures.Num(); ++j)
+			{
+				const AIFStructure* const StructB = AllStructures[j];
+				if (!IsValid(StructB) || !StructB->IsStructureAlive())
+				{
+					continue;
+				}
+				BoxesB.Reset();
+				StructB->GetWorldCollisionBoxes(BoxesB);
+
+				bool bOverlaps2D = false;
+				for (const FIFWorldCollisionBox& BA : BoxesA)
+				{
+					for (const FIFWorldCollisionBox& BB : BoxesB)
+					{
+						if (IFBuildingSnapInternal::DoesWorldBoxOverlap2D(BA, BB, 3.0f))
+						{
+							bOverlaps2D = true;
+							break;
+						}
+					}
+					if (bOverlaps2D)
+					{
+						break;
+					}
+				}
+				if (!bOverlaps2D)
+				{
+					continue;
+				}
+
+				const FString NameA = StructA->GetName();
+				const FString NameB = StructB->GetName();
+				const FString PairKey = (NameA < NameB)
+					? FString::Printf(TEXT("%s|%s"), *NameA, *NameB)
+					: FString::Printf(TEXT("%s|%s"), *NameB, *NameA);
+				if (!State.ReportedStackedPairs.Contains(PairKey))
+				{
+					State.ReportedStackedPairs.Add(PairKey);
+					++State.StackedStructureViolationCount;
+					const FVector LocA = StructA->GetActorLocation();
+					const FVector LocB = StructB->GetActorLocation();
+					Test->AddError(FString::Printf(
+						TEXT("[IronField Soak][t=%.1fs] Overlapping/stacked structures: '%s' (type=%d, loc=(%.0f,%.0f,%.0f)) and '%s' (type=%d, loc=(%.0f,%.0f,%.0f))"),
+						ElapsedSeconds,
+						*NameA, static_cast<int32>(StructA->GetStructureType()), LocA.X, LocA.Y, LocA.Z,
+						*NameB, static_cast<int32>(StructB->GetStructureType()), LocB.X, LocB.Y, LocB.Z));
+				}
+			}
+		}
+
+		// Check 2: No structure stays at 0% construction progress while unreachable/idle (>= 45s) or past hard starvation cap (>= 90s).
+		TMap<uint8, int32> AliveWorkersByTeam;
+		TMap<uint8, int32> IdleWorkersByTeam;
+		TArray<AIFBaseCharacter*> AllChars;
+		Registry->GetAllCharacters(AllChars);
+		for (const AIFBaseCharacter* const Char : AllChars)
+		{
+			const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
+			if (IsValid(Unit) && Unit->IsAlive() && Unit->IsWorkerUnit())
+			{
+				const uint8 TeamRaw = Unit->GetGenericTeamId().GetId();
+				AliveWorkersByTeam.FindOrAdd(TeamRaw) += 1;
+				const AIFWorkerAIController* const WCtrl = Cast<AIFWorkerAIController>(Unit->GetController());
+				if (IsValid(WCtrl) && WCtrl->GetWorkerState() == EIFWorkerAIState::Idle)
+				{
+					IdleWorkersByTeam.FindOrAdd(TeamRaw) += 1;
+				}
+			}
+		}
+
+		const UNavigationSystemV1* const AuditNavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		const ANavigationData* const AuditNavData = IsValid(AuditNavSys) ? AuditNavSys->GetDefaultNavDataInstance() : nullptr;
+		const FSharedConstNavQueryFilter AuditGroundFilter = IsValid(AuditNavData)
+			? UNavigationQueryFilter::GetQueryFilter<UIFNavFilter_GroundOnly>(*AuditNavData)
+			: nullptr;
+
+		for (AIFStructure* const Struct : AllStructures)
+		{
+			if (!IsValid(Struct) || !Struct->IsStructureAlive())
+			{
+				State.ZeroProgressDurationSeconds.Remove(Struct);
+				State.ZeroProgressUnreachableOrIdleSeconds.Remove(Struct);
+				continue;
+			}
+			if (Struct->IsUnderConstruction() && Struct->GetConstructionProgress() <= KINDA_SMALL_NUMBER)
+			{
+				const uint8 TeamRaw = Struct->GetGenericTeamId().GetId();
+				if (AliveWorkersByTeam.FindRef(TeamRaw) > 0)
+				{
+					double& TotalSecs = State.ZeroProgressDurationSeconds.FindOrAdd(Struct);
+					TotalSecs += DeltaAuditSeconds;
+
+					const bool bHasIdleWorker = IdleWorkersByTeam.FindRef(TeamRaw) > 0;
+					bool bAnyWorkerCanReach = !IsValid(AuditNavSys) || !IsValid(AuditNavData);
+					if (!bAnyWorkerCanReach)
+					{
+						for (const AIFBaseCharacter* const Char : AllChars)
+						{
+							const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
+							if (!IsValid(Unit) || !Unit->IsAlive() || !Unit->IsWorkerUnit() || Unit->GetGenericTeamId().GetId() != TeamRaw)
+							{
+								continue;
+							}
+							const FVector WLoc = Unit->GetActorLocation();
+							const FVector StandLoc = Struct->GetWorkerStandLocation(Unit);
+							FNavLocation NavW, NavS;
+							if (AuditNavData->ProjectPoint(WLoc, NavW, FVector(220.f, 220.f, 220.f), AuditGroundFilter)
+								&& AuditNavData->ProjectPoint(StandLoc, NavS, FVector(120.f, 120.f, 150.f), AuditGroundFilter)
+								&& AuditNavSys->TestPathSync(FPathFindingQuery(nullptr, *AuditNavData, NavW.Location, NavS.Location, AuditGroundFilter), EPathFindingMode::Regular))
+							{
+								bAnyWorkerCanReach = true;
+								break;
+							}
+						}
+					}
+
+					double& IdleOrUnreachSecs = State.ZeroProgressUnreachableOrIdleSeconds.FindOrAdd(Struct);
+					if (bHasIdleWorker || !bAnyWorkerCanReach)
+					{
+						IdleOrUnreachSecs += DeltaAuditSeconds;
+					}
+
+					const bool bExceededIdleOrUnreach = IdleOrUnreachSecs >= MaxZeroProgressIdleOrUnreachableSeconds;
+					const bool bExceededHardCap = TotalSecs >= MaxZeroProgressTotalSeconds;
+					if ((bExceededIdleOrUnreach || bExceededHardCap) && !State.ReportedStuckZeroProgress.Contains(Struct))
+					{
+						State.ReportedStuckZeroProgress.Add(Struct);
+						++State.StuckZeroProgressViolationCount;
+						const FVector Loc = Struct->GetActorLocation();
+						Test->AddError(FString::Printf(
+							TEXT("[IronField Soak][t=%.1fs] Structure '%s' (team=%u, type=%d, loc=(%.0f,%.0f,%.0f)) stuck at 0%% construction progress (total=%.1fs, idleOrUnreach=%.1fs, anyReach=%d, idleWorkers=%d)"),
+							ElapsedSeconds,
+							*Struct->GetName(),
+							TeamRaw,
+							static_cast<int32>(Struct->GetStructureType()),
+							Loc.X, Loc.Y, Loc.Z,
+							TotalSecs,
+							IdleOrUnreachSecs,
+							bAnyWorkerCanReach ? 1 : 0,
+							IdleWorkersByTeam.FindRef(TeamRaw)));
+
+						const FVector Ext = Struct->GetFootprintExtent();
+						UE_LOG(LogTemp, Warning, TEXT("[SoakDiag-Stuck] Struct='%s' yaw=%.1f activeWorkers=%d ext=(%.0f,%.0f,%.0f)"),
+							*Struct->GetName(), Struct->GetActorRotation().Yaw, Struct->GetActiveWorkerCount(), Ext.X, Ext.Y, Ext.Z);
+						for (const AIFBaseCharacter* const Char : AllChars)
+						{
+							const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
+							if (!IsValid(Unit) || !Unit->IsAlive() || !Unit->IsWorkerUnit() || Unit->GetGenericTeamId().GetId() != TeamRaw)
+							{
+								continue;
+							}
+							const AIFWorkerAIController* const WCtrl = Cast<AIFWorkerAIController>(Unit->GetController());
+							const FVector WLoc = Unit->GetActorLocation();
+							const FVector StandLoc = Struct->GetWorkerStandLocation(Unit);
+							const float SurfDist = Struct->GetHorizontalSurfaceDistance(StandLoc);
+							FNavLocation NavW, NavS;
+							const bool bProjW = IsValid(AuditNavData) && AuditNavData->ProjectPoint(WLoc, NavW, FVector(220.f, 220.f, 220.f), AuditGroundFilter);
+							const bool bProjS = IsValid(AuditNavData) && AuditNavData->ProjectPoint(StandLoc, NavS, FVector(120.f, 120.f, 150.f), AuditGroundFilter);
+							const bool bPath = (bProjW && bProjS && IsValid(AuditNavSys))
+								? AuditNavSys->TestPathSync(FPathFindingQuery(nullptr, *AuditNavData, NavW.Location, NavS.Location, AuditGroundFilter), EPathFindingMode::Regular)
+								: false;
+							UE_LOG(LogTemp, Warning, TEXT("[SoakDiag-Stuck]   Worker='%s' loc=(%.0f,%.0f,%.0f) dist2D=%.0f state=%s assigned='%s' stand=(%.0f,%.0f,%.0f) surfDist=%.0f projW=%d(z=%.0f) projS=%d(z=%.0f) path=%d"),
+								*Unit->GetName(),
+								WLoc.X, WLoc.Y, WLoc.Z,
+								FVector::Dist2D(WLoc, Loc),
+								WCtrl ? *WCtrl->GetCurrentAIStateName().ToString() : TEXT("NoCtrl"),
+								(WCtrl && IsValid(WCtrl->GetAssignedStructure())) ? *WCtrl->GetAssignedStructure()->GetName() : TEXT("None"),
+								StandLoc.X, StandLoc.Y, StandLoc.Z,
+								SurfDist,
+								bProjW ? 1 : 0, bProjW ? NavW.Location.Z : -9999.f,
+								bProjS ? 1 : 0, bProjS ? NavS.Location.Z : -9999.f,
+								bPath ? 1 : 0);
+						}
+					}
+				}
+			}
+			else
+			{
+				State.ZeroProgressDurationSeconds.Remove(Struct);
+				State.ZeroProgressUnreachableOrIdleSeconds.Remove(Struct);
+			}
+		}
+	}
 
 	const TCHAR* GetTeamDisplayName(uint8 TeamId)
 	{
@@ -560,11 +792,23 @@ namespace IFAIMatchSoakInternal
 		{
 			State->StartWorldSeconds = NowWorld;
 			State->NextLogWorldSeconds = SummaryIntervalSeconds;
+			State->NextAuditWorldSeconds = ConstructionAuditIntervalSeconds;
+			State->LastAuditWorldSeconds = 0.0;
 			LogSoakSnapshot(Test, World, 0.0, TEXT("Start"), State->PeakStats);
 			return false;
 		}
 
 		const double Elapsed = NowWorld - State->StartWorldSeconds;
+		if (Elapsed >= State->NextAuditWorldSeconds)
+		{
+			const double DeltaAudit = FMath::Max(0.0, Elapsed - State->LastAuditWorldSeconds);
+			State->LastAuditWorldSeconds = Elapsed;
+			AuditStructuresForPlacementAndProgress(Test, World, Elapsed, DeltaAudit, *State);
+			while (State->NextAuditWorldSeconds <= Elapsed)
+			{
+				State->NextAuditWorldSeconds += ConstructionAuditIntervalSeconds;
+			}
+		}
 		if (Elapsed >= State->NextLogWorldSeconds && Elapsed < SoakDurationSeconds)
 		{
 			LogSoakSnapshot(Test, World, Elapsed, TEXT("Tick"), State->PeakStats);
@@ -584,11 +828,16 @@ namespace IFAIMatchSoakInternal
 		if (!State->bLoggedCompletion)
 		{
 			State->bLoggedCompletion = true;
+			const double FinalDeltaAudit = FMath::Max(0.0, Elapsed - State->LastAuditWorldSeconds);
+			State->LastAuditWorldSeconds = Elapsed;
+			AuditStructuresForPlacementAndProgress(Test, World, Elapsed, FinalDeltaAudit, *State);
 			const TCHAR* const FinalTag = bMatchEnded ? TEXT("MatchEnd") : TEXT("Final");
 			LogSoakSnapshot(Test, World, Elapsed, FinalTag, State->PeakStats);
 			LogDiagnosticSummary(Test, World, Elapsed, FinalTag, State->PeakStats);
 
 			Test->TestTrue(TEXT("Soak completed with valid game world"), IsValid(World));
+			Test->TestEqual(TEXT("No structure built on top of another structure"), State->StackedStructureViolationCount, 0);
+			Test->TestEqual(TEXT("No structure stuck at 0% construction progress (45s idle/unreachable or 90s total)"), State->StuckZeroProgressViolationCount, 0);
 
 			const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>();
 			Test->TestTrue(TEXT("CombatantRegistry subsystem valid"), IsValid(Registry));

@@ -51,6 +51,7 @@ private:
 		FGenericTeamId TeamId,
 		UIFStructureDataAsset* StructureData,
 		TConstArrayView<FCandidatePose> Candidates,
+		const FVector& WorkerReachFallbackOrigin,
 		EIFPlacementInvalidReason& OutInvalidReason);
 
 	void BuildBonusZoneCandidates(

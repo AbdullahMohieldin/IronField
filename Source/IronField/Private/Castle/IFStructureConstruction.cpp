@@ -1,6 +1,8 @@
 #include "Castle/IFStructure.h"
 
 #include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFNavAreas.h"
+#include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Character/IFBaseCharacter.h"
 #include "Components/SceneComponent.h"
@@ -8,6 +10,9 @@
 #include "Core/IFGameState.h"
 #include "Economy/IFEconomySubsystem.h"
 #include "Engine/World.h"
+#include "NavigationData.h"
+#include "NavigationSystem.h"
+#include "NavFilters/NavigationQueryFilter.h"
 #include "Siege/IFSiegeEngine.h"
 #include "Stats/IFHealthComponent.h"
 #include "TimerManager.h"
@@ -461,6 +466,84 @@ FVector AIFStructure::GetWorkerStandLocation(const AActor* Worker) const
 		OutwardDir = FVector::ForwardVector;
 	}
 
-	constexpr float WorkerStandOffsetCm = 75.f;
-	return SurfacePt + OutwardDir * WorkerStandOffsetCm;
+	constexpr float WorkerStandOffsetCm = 115.f;
+	const FVector PrimaryStand = SurfacePt + OutwardDir * WorkerStandOffsetCm;
+
+	const UWorld* const World = GetWorld();
+	const UNavigationSystemV1* const NavSys = IsValid(World) ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	const ANavigationData* const NavData = IsValid(NavSys) ? NavSys->GetDefaultNavDataInstance() : nullptr;
+	if (!IsValid(NavSys) || !IsValid(NavData))
+	{
+		return PrimaryStand;
+	}
+
+	const FSharedConstNavQueryFilter GroundFilter = UNavigationQueryFilter::GetQueryFilter<UIFNavFilter_GroundOnly>(*NavData);
+	FNavLocation WorkerNav;
+	const bool bHasWorkerNav = NavData->ProjectPoint(FromLoc, WorkerNav, FVector(220.f, 220.f, 220.f), GroundFilter)
+		&& FMath::Abs(WorkerNav.Location.Z - FromLoc.Z) <= 160.f;
+
+	FVector2D LocalMin = FVector2D::ZeroVector;
+	FVector2D LocalMax = FVector2D::ZeroVector;
+	IFStructureBounds::ComputeLocalFootprintBoundsXY(FootprintCollisionBoxes, StructureMesh, GetFootprintExtent(), LocalMin, LocalMax);
+	const FVector2D Mid = (LocalMin + LocalMax) * 0.5f;
+	const float HalfX = (LocalMax.X - LocalMin.X) * 0.5f;
+	const float HalfY = (LocalMax.Y - LocalMin.Y) * 0.5f;
+
+	const FTransform ActorXf = GetActorTransform();
+	TArray<FVector, TInlineAllocator<8>> PerimeterCandidates;
+	PerimeterCandidates.Add(ActorXf.TransformPosition(FVector(Mid.X, Mid.Y + HalfY + WorkerStandOffsetCm, 0.f)));
+	PerimeterCandidates.Add(ActorXf.TransformPosition(FVector(Mid.X, Mid.Y - HalfY - WorkerStandOffsetCm, 0.f)));
+	PerimeterCandidates.Add(ActorXf.TransformPosition(FVector(Mid.X + HalfX + WorkerStandOffsetCm, Mid.Y, 0.f)));
+	PerimeterCandidates.Add(ActorXf.TransformPosition(FVector(Mid.X - HalfX - WorkerStandOffsetCm, Mid.Y, 0.f)));
+	PerimeterCandidates.Add(ActorXf.TransformPosition(FVector(Mid.X + HalfX + 95.f, Mid.Y + HalfY + 95.f, 0.f)));
+	PerimeterCandidates.Add(ActorXf.TransformPosition(FVector(Mid.X + HalfX + 95.f, Mid.Y - HalfY - 95.f, 0.f)));
+	PerimeterCandidates.Add(ActorXf.TransformPosition(FVector(Mid.X - HalfX - 95.f, Mid.Y + HalfY + 95.f, 0.f)));
+	PerimeterCandidates.Add(ActorXf.TransformPosition(FVector(Mid.X - HalfX - 95.f, Mid.Y - HalfY - 95.f, 0.f)));
+
+	PerimeterCandidates.Sort([&FromLoc](const FVector& A, const FVector& B)
+	{
+		return FVector::DistSquared2D(A, FromLoc) < FVector::DistSquared2D(B, FromLoc);
+	});
+
+	TArray<FVector, TInlineAllocator<9>> Candidates;
+	Candidates.Add(PrimaryStand);
+	for (const FVector& Cand : PerimeterCandidates)
+	{
+		Candidates.Add(Cand);
+	}
+
+	bool bHasFallback = false;
+	FVector BestProjectedFallback = PrimaryStand;
+	for (const FVector& Cand : Candidates)
+	{
+		FNavLocation Projected;
+		if (!NavData->ProjectPoint(Cand, Projected, FVector(100.f, 100.f, 130.f), GroundFilter))
+		{
+			continue;
+		}
+		if (FMath::Abs(Projected.Location.Z - Center.Z) > 140.f)
+		{
+			continue;
+		}
+		if (GetHorizontalSurfaceDistance(Projected.Location) > 190.f)
+		{
+			continue;
+		}
+		if (!bHasFallback)
+		{
+			bHasFallback = true;
+			BestProjectedFallback = Projected.Location;
+		}
+		if (!bHasWorkerNav)
+		{
+			return Projected.Location;
+		}
+		FPathFindingQuery Query(nullptr, *NavData, WorkerNav.Location, Projected.Location, GroundFilter);
+		if (NavSys->TestPathSync(Query, EPathFindingMode::Regular))
+		{
+			return Projected.Location;
+		}
+	}
+
+	return bHasFallback ? BestProjectedFallback : PrimaryStand;
 }

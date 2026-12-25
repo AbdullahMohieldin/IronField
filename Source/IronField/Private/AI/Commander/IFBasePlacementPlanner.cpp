@@ -2,11 +2,15 @@
 
 #include "AI/Commander/IFCommanderBuildCatalog.h"
 #include "AI/IFCombatantRegistrySubsystem.h"
+#include "AI/IFNavAreas.h"
+#include "Castle/IFBuildingSnapInternal.h"
 #include "Castle/IFStructure.h"
 #include "Castle/IFStructureBounds.h"
 #include "Castle/IFStructureDataAsset.h"
 #include "Castle/IFStructurePlacementService.h"
 #include "Castle/IFTerritory.h"
+#include "Character/IFBaseCharacter.h"
+#include "Character/IFUnitCharacter.h"
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
 #include "Core/IFGameMode.h"
@@ -14,6 +18,9 @@
 #include "Economy/IFEconomyBonusZone.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "NavigationData.h"
+#include "NavigationSystem.h"
+#include "NavFilters/NavigationQueryFilter.h"
 
 namespace
 {
@@ -75,6 +82,185 @@ namespace
 		case EIFStructureType::Farm:           return ZoneResource == EIFResourceType::Food;
 		default:                               return false;
 		}
+	}
+
+	bool IsWorkerReachableBuildSite(
+		const UWorld* World,
+		FGenericTeamId TeamId,
+		const FVector& FallbackOrigin,
+		const UIFStructureDataAsset* StructureData,
+		const FVector& CandidateLocation,
+		float CandidateYawDegrees,
+		TArrayView<const AIFStructure* const> AllAliveStructures,
+		const AIFStructure* IgnoredStructure)
+	{
+		const UNavigationSystemV1* const NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		const ANavigationData* const NavData = IsValid(NavSys) ? NavSys->GetDefaultNavDataInstance() : nullptr;
+		if (!IsValid(NavSys) || !IsValid(NavData))
+		{
+			return true;
+		}
+
+		const FSharedConstNavQueryFilter GroundFilter = UNavigationQueryFilter::GetQueryFilter<UIFNavFilter_GroundOnly>(*NavData);
+		TArray<FIFWorldCollisionBox> OtherBoxes;
+		auto IsInsideAnyExistingStructure = [&](const FVector& Point) -> bool
+		{
+			const FVector2D Pt2D(Point.X, Point.Y);
+			for (const AIFStructure* const Existing : AllAliveStructures)
+			{
+				if (!IsValid(Existing) || Existing == IgnoredStructure || !Existing->IsStructureAlive())
+				{
+					continue;
+				}
+				if (FVector::DistSquared2D(Point, Existing->GetActorLocation()) > FMath::Square(1200.f))
+				{
+					continue;
+				}
+				OtherBoxes.Reset();
+				Existing->GetWorldCollisionBoxes(OtherBoxes);
+				if (IsPointInsideAnyBox2DLocal(Pt2D, OtherBoxes))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		TArray<FVector, TInlineAllocator<6>> GroundOrigins;
+		if (const UIFCombatantRegistrySubsystem* const Registry = World->GetSubsystem<UIFCombatantRegistrySubsystem>(); IsValid(Registry))
+		{
+			TArray<AIFBaseCharacter*> TeamChars;
+			Registry->GetCharactersForTeam(TeamId, TeamChars);
+			for (const AIFBaseCharacter* const Char : TeamChars)
+			{
+				const AIFUnitCharacter* const Unit = Cast<AIFUnitCharacter>(Char);
+				if (!IsValid(Unit) || !Unit->IsAlive() || !Unit->IsWorkerUnit())
+				{
+					continue;
+				}
+				const FVector WorkerLoc = Unit->GetActorLocation();
+				FNavLocation ProjectedOrigin;
+				if (NavData->ProjectPoint(WorkerLoc, ProjectedOrigin, FVector(220.f, 220.f, 220.f), GroundFilter)
+					&& FMath::Abs(ProjectedOrigin.Location.Z - WorkerLoc.Z) <= 150.f
+					&& !IsInsideAnyExistingStructure(ProjectedOrigin.Location))
+				{
+					GroundOrigins.Add(ProjectedOrigin.Location);
+					if (GroundOrigins.Num() >= 4)
+					{
+						break;
+					}
+				}
+			}
+		}
+
+		// Always include one clean grounded Keep-perimeter origin so a momentarily wedged worker
+		// cannot lock out every placement in the base.
+		for (int32 i = 0; i < 8; ++i)
+		{
+			const float Rad = FMath::DegreesToRadians(i * 45.f);
+			const FVector FallbackProbe = FallbackOrigin + FVector(FMath::Cos(Rad) * 650.f, FMath::Sin(Rad) * 650.f, 0.f);
+			FNavLocation ProjectedOrigin;
+			if (NavData->ProjectPoint(FallbackProbe, ProjectedOrigin, FVector(220.f, 220.f, 220.f), GroundFilter)
+				&& FMath::Abs(ProjectedOrigin.Location.Z - FallbackOrigin.Z) <= 180.f
+				&& !IsInsideAnyExistingStructure(ProjectedOrigin.Location))
+			{
+				GroundOrigins.Add(ProjectedOrigin.Location);
+				break;
+			}
+		}
+
+		if (GroundOrigins.IsEmpty())
+		{
+			return true;
+		}
+
+		FVector2D LocalMin(MAX_flt, MAX_flt);
+		FVector2D LocalMax(-MAX_flt, -MAX_flt);
+		const FIFStructureBlueprintLayout& Layout = IFStructureBounds::GetBlueprintLayout(StructureData);
+		if (!Layout.LocalCollisionBoxes.IsEmpty())
+		{
+			for (const FIFCollisionBox& LocalBox : Layout.LocalCollisionBoxes)
+			{
+				const FVector2D Center2D(LocalBox.LocalCenter.X, LocalBox.LocalCenter.Y);
+				const float BoxYaw = LocalBox.LocalRotation.Yaw;
+				const FVector2D Corners[4] = {
+					Center2D + Rotate2DLocal(FVector2D( LocalBox.HalfExtent.X,  LocalBox.HalfExtent.Y), BoxYaw),
+					Center2D + Rotate2DLocal(FVector2D( LocalBox.HalfExtent.X, -LocalBox.HalfExtent.Y), BoxYaw),
+					Center2D + Rotate2DLocal(FVector2D(-LocalBox.HalfExtent.X,  LocalBox.HalfExtent.Y), BoxYaw),
+					Center2D + Rotate2DLocal(FVector2D(-LocalBox.HalfExtent.X, -LocalBox.HalfExtent.Y), BoxYaw)
+				};
+				for (const FVector2D& C : Corners)
+				{
+					LocalMin.X = FMath::Min(LocalMin.X, C.X);
+					LocalMin.Y = FMath::Min(LocalMin.Y, C.Y);
+					LocalMax.X = FMath::Max(LocalMax.X, C.X);
+					LocalMax.Y = FMath::Max(LocalMax.Y, C.Y);
+				}
+			}
+		}
+		else
+		{
+			const FVector FootprintExtent = IFStructureBounds::GetFootprintExtent(StructureData);
+			LocalMin = FVector2D(-FootprintExtent.X, -FootprintExtent.Y);
+			LocalMax = FVector2D(FootprintExtent.X, FootprintExtent.Y);
+		}
+
+		const FVector2D Mid = (LocalMin + LocalMax) * 0.5f;
+		const float HalfX = (LocalMax.X - LocalMin.X) * 0.5f;
+		const float HalfY = (LocalMax.Y - LocalMin.Y) * 0.5f;
+
+		const FVector2D LocalProbes[8] = {
+			FVector2D(Mid.X, Mid.Y + HalfY + 115.f),
+			FVector2D(Mid.X, Mid.Y - HalfY - 115.f),
+			FVector2D(Mid.X + HalfX + 115.f, Mid.Y),
+			FVector2D(Mid.X - HalfX - 115.f, Mid.Y),
+			FVector2D(Mid.X + HalfX + 95.f, Mid.Y + HalfY + 95.f),
+			FVector2D(Mid.X + HalfX + 95.f, Mid.Y - HalfY - 95.f),
+			FVector2D(Mid.X - HalfX - 95.f, Mid.Y + HalfY + 95.f),
+			FVector2D(Mid.X - HalfX - 95.f, Mid.Y - HalfY - 95.f)
+		};
+
+		for (const FVector2D& LocalProbe : LocalProbes)
+		{
+			const FVector2D WorldOffset = Rotate2DLocal(LocalProbe, CandidateYawDegrees);
+			const FVector ProbeWorld(CandidateLocation.X + WorldOffset.X, CandidateLocation.Y + WorldOffset.Y, CandidateLocation.Z);
+			FNavLocation ProjectedWork;
+			if (!NavData->ProjectPoint(ProbeWorld, ProjectedWork, FVector(65.f, 65.f, 130.f), GroundFilter))
+			{
+				continue;
+			}
+			if (FMath::Abs(ProjectedWork.Location.Z - CandidateLocation.Z) > 130.f)
+			{
+				continue;
+			}
+
+			const FVector2D RelWorld(ProjectedWork.Location.X - CandidateLocation.X, ProjectedWork.Location.Y - CandidateLocation.Y);
+			const FVector2D RelLocal = Rotate2DLocal(RelWorld, -CandidateYawDegrees);
+			const FVector2D ClampedLocal(
+				FMath::Clamp(RelLocal.X, LocalMin.X, LocalMax.X),
+				FMath::Clamp(RelLocal.Y, LocalMin.Y, LocalMax.Y));
+			const float SurfaceDistSq = FVector2D::DistSquared(RelLocal, ClampedLocal);
+			if (SurfaceDistSq < FMath::Square(72.f) || SurfaceDistSq > FMath::Square(185.f))
+			{
+				continue;
+			}
+
+			if (IsInsideAnyExistingStructure(ProjectedWork.Location))
+			{
+				continue;
+			}
+
+			for (const FVector& Origin : GroundOrigins)
+			{
+				FPathFindingQuery Query(nullptr, *NavData, Origin, ProjectedWork.Location, GroundFilter);
+				if (NavSys->TestPathSync(Query, EPathFindingMode::Regular))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 }
 
@@ -172,10 +358,9 @@ bool FIFBasePlacementPlanner::TraceGroundSurface(
 
 	const FVector Start(QueryXY.X, QueryXY.Y, QueryXY.Z + GroundTraceHalfHeightCm);
 	const FVector End(QueryXY.X, QueryXY.Y, QueryXY.Z - GroundTraceHalfHeightCm);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(IFBasePlacementGround), false);
 
 	FHitResult Hit;
-	if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_WorldStatic, Params))
+	if (!IFBuildingSnapInternal::TraceBuildGround(World, Start, End, FName(TEXT("IFBasePlacementGround")), nullptr, nullptr, Hit))
 	{
 		return false;
 	}
@@ -261,7 +446,7 @@ AIFStructure* FIFBasePlacementPlanner::TryPlaceStructure(
 		}
 	}
 
-	AIFStructure* const Placed = TryValidateAndPlaceCandidates(World, Snapshot.TeamId, StructureData, Candidates, OutInvalidReason);
+	AIFStructure* const Placed = TryValidateAndPlaceCandidates(World, Snapshot.TeamId, StructureData, Candidates, Snapshot.HomeBaseLocation, OutInvalidReason);
 	if (!IsValid(Placed) && OutInvalidReason != EIFPlacementInvalidReason::InsufficientResources)
 	{
 		UE_LOG(LogIFCommander, Log, TEXT("[%.1fs] Team %u failed to place %s (%d candidates, reason=%d)."),
@@ -280,6 +465,7 @@ AIFStructure* FIFBasePlacementPlanner::TryValidateAndPlaceCandidates(
 	FGenericTeamId TeamId,
 	UIFStructureDataAsset* StructureData,
 	TConstArrayView<FCandidatePose> Candidates,
+	const FVector& WorkerReachFallbackOrigin,
 	EIFPlacementInvalidReason& OutInvalidReason)
 {
 	OutInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
@@ -361,6 +547,13 @@ AIFStructure* FIFBasePlacementPlanner::TryValidateAndPlaceCandidates(
 		if (!FIFBuildingSnapSolver::ValidatePlacement(ValidCtx, SnapScratch.AllAliveStructures, SnapScratch, ValidTerritory, CandidateReason))
 		{
 			OutInvalidReason = CandidateReason;
+			continue;
+		}
+
+		const AIFStructure* const IgnoredForSwap = SnapResult.bWallToGateSwap ? SnapResult.SwappedWallStructure.Get() : nullptr;
+		if (!IsWorkerReachableBuildSite(World, TeamId, WorkerReachFallbackOrigin, StructureData, SnapResult.Location, SnapResult.YawDegrees, SnapScratch.AllAliveStructures, IgnoredForSwap))
+		{
+			OutInvalidReason = EIFPlacementInvalidReason::InvalidLocation;
 			continue;
 		}
 
@@ -461,15 +654,15 @@ void FIFBasePlacementPlanner::BuildPolarRingCandidates(
 	}
 	else if (IsEconomyStructureType(StructureType))
 	{
-		// Rear arc for Economy (Farms, Supply Bays, Power Extractors)
-		AnglesDeg = { 180.f, 150.f, 210.f, 125.f, 235.f, 105.f, 255.f };
-		RadiiScale = { 0.42f, 0.62f, 0.72f };
+		// Rear arc for Economy (Farms, Supply Bays, Power Extractors), with side/inner fallbacks
+		AnglesDeg = { 180.f, 150.f, 210.f, 125.f, 235.f, 105.f, 255.f, 85.f, -85.f, 60.f, -60.f };
+		RadiiScale = { 0.42f, 0.56f, 0.70f, 0.30f };
 	}
 	else
 	{
-		// Front flanks for Barracks and field Siege engines
-		AnglesDeg = { 35.f, -35.f, 60.f, -60.f, 15.f, -15.f, 85.f, -85.f };
-		RadiiScale = { 0.44f, 0.62f, 0.72f };
+		// Front flanks for Barracks and field Siege engines, with side/rear fallbacks
+		AnglesDeg = { 35.f, -35.f, 60.f, -60.f, 15.f, -15.f, 85.f, -85.f, 110.f, -110.f, 135.f, -135.f };
+		RadiiScale = { 0.44f, 0.58f, 0.72f, 0.32f };
 	}
 
 	for (const float Scale : RadiiScale)

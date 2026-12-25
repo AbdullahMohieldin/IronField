@@ -211,7 +211,7 @@ void AIFWorkerAIController::OrderWorkOnStructure(AIFStructure* TargetStructure)
 	SyncNavigationRevision();
 	SetWorkerState(EIFWorkerAIState::MovingToWorkSite);
 	const FVector StandLoc = TargetStructure->GetWorkerStandLocation(ControlledPawn);
-	MoveToLocation(StandLoc, 60.f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
+	MoveToLocation(StandLoc, 60.f, true, true, true, true, UIFNavFilter_GroundOnly::StaticClass());
 }
 
 void AIFWorkerAIController::SetWorkerState(EIFWorkerAIState NewState)
@@ -375,7 +375,7 @@ void AIFWorkerAIController::HandleStateTick()
 		{
 			StuckPollCount = 0;
 			const FVector StandLoc = Target->GetWorkerStandLocation(ControlledPawn);
-			MoveToLocation(StandLoc, 60.f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
+			MoveToLocation(StandLoc, 60.f, true, true, true, true, UIFNavFilter_GroundOnly::StaticClass());
 		}
 		else if (!bMadeProgress || GetMoveStatus() == EPathFollowingStatus::Idle)
 		{
@@ -384,7 +384,7 @@ void AIFWorkerAIController::HandleStateTick()
 			{
 				bStuckRepathAttempted = true;
 				const FVector StandLoc = Target->GetWorkerStandLocation(ControlledPawn);
-				MoveToLocation(StandLoc, 60.f, true, true, false, true, UIFNavFilter_GroundOnly::StaticClass());
+				MoveToLocation(StandLoc, 60.f, true, true, true, true, UIFNavFilter_GroundOnly::StaticClass());
 			}
 			else if (StuckPollCount >= WorkerStuckReleasePolls)
 			{
@@ -455,11 +455,32 @@ void AIFWorkerAIController::TryAutoDispatchToWorkSite()
 		}
 	}
 
+	TArray<AIFBaseCharacter*> FriendlyChars;
+	Registry->GetCharactersForTeam(GetGenericTeamId(), FriendlyChars);
+	TMap<const AIFStructure*, int32> AssignedWorkersByStructure;
+	for (const AIFBaseCharacter* const Char : FriendlyChars)
+	{
+		if (!IsValid(Char) || !Char->IsAlive())
+		{
+			continue;
+		}
+		const AIFWorkerAIController* const OtherWorkerCtrl = Cast<AIFWorkerAIController>(Char->GetController());
+		if (!IsValid(OtherWorkerCtrl) || OtherWorkerCtrl == this)
+		{
+			continue;
+		}
+		if (const AIFStructure* const Assigned = OtherWorkerCtrl->GetAssignedStructure(); IsValid(Assigned))
+		{
+			AssignedWorkersByStructure.FindOrAdd(Assigned) += 1;
+		}
+	}
+
 	TArray<AIFStructure*> FriendlyStructures;
 	Registry->GetStructuresForTeam(GetGenericTeamId(), FriendlyStructures);
 
 	AIFStructure* BestTarget = nullptr;
-	bool bBestIsUnfinishedKeep = false;
+	int32 BestPriority = -1;
+	float BestAgeSeconds = -1.f;
 	double BestDistSq = TNumericLimits<double>::Max();
 	const FVector WorkerLoc = ControlledPawn->GetActorLocation();
 
@@ -474,13 +495,52 @@ void AIFWorkerAIController::TryAutoDispatchToWorkSite()
 		{
 			continue;
 		}
-		// Unfinished Keeps with zero active workers get top cross-map priority so one worker starts the Keep while others finish local builds.
-		const bool bIsUnfinishedKeep = Structure->IsKeep() && Structure->IsUnderConstruction() && (Structure->GetActiveWorkerCount() == 0);
+		const int32 TotalAssigned = FMath::Max(Structure->GetActiveWorkerCount(), AssignedWorkersByStructure.FindRef(Structure));
 		const double DistSq = FVector::DistSquared2D(WorkerLoc, Structure->GetActorLocation());
-		if ((bIsUnfinishedKeep && !bBestIsUnfinishedKeep)
-			|| (bIsUnfinishedKeep == bBestIsUnfinishedKeep && DistSq < BestDistSq))
+		const float AgeSeconds = Structure->GetGameTimeSinceCreation();
+		// Priority:
+		//  4 = unattended unfinished Keep (one worker claims cross-map Keep)
+		//  3 = unattended construction site (prevents 0% build waiting behind a repair or piling onto 1 site)
+		//  2 = unattended repair site
+		//  1 = site below the 3-worker speed cap (GetEffectiveWorkerSpeedMultiplier caps at 3)
+		//  0 = fallback
+		int32 Priority = 0;
+		if (Structure->IsKeep() && Structure->IsUnderConstruction() && TotalAssigned == 0)
 		{
-			bBestIsUnfinishedKeep = bIsUnfinishedKeep;
+			Priority = 4;
+		}
+		else if (Structure->NeedsWorkerConstruction() && TotalAssigned == 0)
+		{
+			Priority = 3;
+		}
+		else if (TotalAssigned == 0)
+		{
+			Priority = 2;
+		}
+		else if (TotalAssigned < 3)
+		{
+			Priority = 1;
+		}
+
+		bool bBetter = (Priority > BestPriority);
+		if (!bBetter && Priority == BestPriority)
+		{
+			if (Priority == 3)
+			{
+				// FIFO tie-break for unattended 0% construction sites so older outer walls aren't starved by newer closer builds.
+				bBetter = (AgeSeconds > BestAgeSeconds + 1.0f)
+					|| (FMath::Abs(AgeSeconds - BestAgeSeconds) <= 1.0f && DistSq < BestDistSq);
+			}
+			else
+			{
+				bBetter = (DistSq < BestDistSq);
+			}
+		}
+
+		if (bBetter)
+		{
+			BestPriority = Priority;
+			BestAgeSeconds = AgeSeconds;
 			BestDistSq = DistSq;
 			BestTarget = Structure;
 		}
