@@ -858,7 +858,20 @@ void AIFUnitAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFol
 		}
 
 		const bool bArrived = Result.IsSuccess() && !bActivePartialPath && IsAtDestination(ActiveGoalLocation, ActiveAcceptance + 2.f);
-		const bool bBlocked = Result.Code == EPathFollowingResult::Blocked || (Result.IsSuccess() && !bActivePartialPath && !bArrived);
+		const bool bInvalidatedOrOffPath =
+			(Result.Code == EPathFollowingResult::Aborted && Result.HasFlag(FPathFollowingResultFlags::InvalidPath))
+			|| Result.Code == EPathFollowingResult::OffPath;
+		if (bInvalidatedOrOffPath && !bActiveYieldPath)
+		{
+			if (const AIFUnitCharacter* const Unit = GetUnit(); IsValid(Unit)
+				&& FVector::Dist2D(ActivePathStartLocation, Unit->GetCrowdAgentLocation()) > 100.f)
+			{
+				bRetriedBlockedPath = false;
+			}
+		}
+		const bool bBlocked = Result.Code == EPathFollowingResult::Blocked
+			|| bInvalidatedOrOffPath
+			|| (Result.IsSuccess() && !bActivePartialPath && !bArrived);
 		FinishTravel(bArrived, bActiveYieldPath, bBlocked, ActiveNavRevision);
 	}
 }
